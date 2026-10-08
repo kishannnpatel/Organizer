@@ -50,13 +50,13 @@
     <h3>Températures ({data.sensors.length} capteurs)</h3>
     {#if data.sensors.length === 0}<p class="empty">Ce système n'expose aucun capteur de température.</p>{/if}
     <ul class="bars">
-      {#each data.sensors.slice(0, 12) as [label, celsius] (label)}
+      {#each data.sensors.slice(0, 12) as [label, celsius], i (i)}
         <li><span class="mono">{label}</span><span class="bar"><span style:width="{Math.min(100, celsius)}%"></span></span><span class="mono small">{celsius.toFixed(1)} °C</span></li>
       {/each}
     </ul>
     <h3>Disques</h3>
     <ul class="bars">
-      {#each data.disks as [name, free, total] (name + total)}
+      {#each data.disks as [name, free, total], i (i)}
         <li><span class="mono">{name}</span><span class="bar"><span style:width="{pct(total - free, total)}%"></span></span><span class="mono small">{formatSize(free)} libres</span></li>
       {/each}
     </ul>

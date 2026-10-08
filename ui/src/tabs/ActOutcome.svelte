@@ -8,10 +8,10 @@
 <section class="outcome" role="status">
   <h3>{plural(result.done.length, "action effectuée", "actions effectuées")}</h3>
   <ul>
-    {#each result.done as item (item.path + item.detail)}
+    {#each result.done as item, i (i)}
       <li><span class="mono">{item.path}</span> <span class="ok">— {item.detail}</span></li>
     {/each}
-    {#each [...result.failed, ...result.refused] as item (item.path + item.detail)}
+    {#each [...result.failed, ...result.refused] as item, i (i)}
       <li><span class="mono">{item.path}</span> <span class="danger-text">— {item.detail}</span></li>
     {/each}
   </ul>

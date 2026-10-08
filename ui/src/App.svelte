@@ -164,7 +164,7 @@
       {#if boot.recovered.length > 0}
         {plural(boot.recovered.length, "déplacement terminé", "déplacements terminés")} proprement.
       {/if}
-      {#each boot.attention as item (item.path + item.detail)}
+      {#each boot.attention as item, i (i)}
         <p class="mono small">{item.path} — {item.detail}</p>
       {/each}
     </section>
@@ -298,7 +298,7 @@
         <details class="left-alone">
           <summary>Laissés en place ({notProposed.length}) — et pourquoi</summary>
           <ul>
-            {#each notProposed as item (item.path + item.detail)}
+            {#each notProposed as item, i (i)}
               <li><span class="mono">{item.path}</span> <span class="muted">— {item.detail}</span></li>
             {/each}
           </ul>
@@ -323,7 +323,7 @@
       </h2>
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">
-          {#each [...outcome.data.failed, ...outcome.data.refused] as item (item.path + item.detail)}
+          {#each [...outcome.data.failed, ...outcome.data.refused] as item, i (i)}
             <li><span class="mono">{item.path}</span> <span class="danger-text">— {item.detail}</span></li>
           {/each}
         </ul>

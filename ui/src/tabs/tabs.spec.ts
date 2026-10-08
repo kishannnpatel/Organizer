@@ -144,13 +144,13 @@ describe("onglets", () => {
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {
     invoke.mockResolvedValue({
-      sensors: [["CPU die", 95.2], ["SSD", 40]],
+      sensors: [["CPU die", 95.2], ["CPU die", 94], ["SSD", 40]],
       cpu_percent: 80,
       memory_used: 8,
       memory_total: 16,
       top_processes: [["rustc", 310]],
       batteries: [[82, 82, 412]],
-      disks: [],
+      disks: [["Macintosh HD", 10, 100], ["Macintosh HD", 10, 100]],
     });
     const target = document.createElement("div");
     document.body.append(target);

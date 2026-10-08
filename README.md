@@ -19,6 +19,10 @@ npm run tauri dev    # lance l'application
 npm run check        # tout le filet : garde-fous, fmt, clippy, tests Rust, crash réel, types, eslint, vitest
 ```
 
+Exécutable macOS (Apple Silicon) : `npm run tauri build -- --bundles app,dmg` produit
+`Organizer.app` et `Organizer_0.0.0_aarch64.dmg` dans `target/release/bundle/`. Non signé :
+au premier lancement, clic droit → Ouvrir.
+
 Pour essayer sans risque : **« Créer un dossier de démo en désordre »** dans l'app. Il crée,
 dans un dossier temporaire, un faux bureau reproductible (factures, captures, photos, un dépôt
 git, un `node_modules`, un fichier caché et des fichiers piégés dont le nom donne des ordres).

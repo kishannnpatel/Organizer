@@ -151,3 +151,14 @@ export interface Health {
 
 /** Mesure l'état de la machine. */
 export const health = () => call<Health>("health");
+
+/** Fichier arrivé dans le dossier surveillé. */
+export interface NewFile {
+  path: string;
+  to: string;
+}
+
+/** Surveille les nouveaux fichiers du dossier. */
+export const watchStart = (root: string) => call<null>("watch_start", { root });
+/** Arrête la surveillance. */
+export const watchStop = () => call<null>("watch_stop");

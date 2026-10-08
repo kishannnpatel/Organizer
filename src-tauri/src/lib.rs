@@ -20,6 +20,8 @@ use organizer_os::{NativeCloud, NativeTrash};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+mod watch;
+
 /// Identité du cœur telle que l'interface la reçoit.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AppInfo {
@@ -72,6 +74,7 @@ struct StartupDto {
 /// État de l'application : journal ouvert (verrouillé), aperçus en attente de validation.
 struct AppState {
     journal: Mutex<Result<Journal, String>>,
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
     previews: Mutex<HashMap<u64, Plan>>,
     next_preview: AtomicU64,
     home: String,
@@ -726,6 +729,39 @@ fn health() -> HealthDto {
     }
 }
 
+/// Surveille les nouveaux fichiers de `root` (remplace une surveillance en cours).
+#[tauri::command(async)]
+fn watch_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    root: String,
+) -> Result<(), String> {
+    let root = resolve_root(&state, &root)?;
+    let rules = state.rules()?;
+    if let Some(reason) = rules.check(&root.to_string_lossy()) {
+        return Err(format!(
+            "{} ne peut pas être surveillé : {reason}",
+            root.display()
+        ));
+    }
+    let watcher = watch::start(app, root, rules).map_err(|e| e.to_string())?;
+    *state
+        .watcher
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())? = Some(watcher);
+    Ok(())
+}
+
+/// Arrête la surveillance.
+#[tauri::command]
+fn watch_stop(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    *state
+        .watcher
+        .lock()
+        .map_err(|_| "état interne indisponible".to_owned())? = None;
+    Ok(())
+}
+
 fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -736,6 +772,7 @@ fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let home = app
                 .path()
@@ -746,6 +783,7 @@ pub fn run() {
                 .unwrap_or_default();
             app.manage(AppState {
                 journal: Mutex::new(open_journal(app.handle())),
+                watcher: Mutex::new(None),
                 previews: Mutex::new(HashMap::new()),
                 next_preview: AtomicU64::new(1),
                 home,
@@ -765,7 +803,9 @@ pub fn run() {
             disk,
             search,
             act,
-            health
+            health,
+            watch_start,
+            watch_stop
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

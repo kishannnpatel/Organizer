@@ -19,11 +19,13 @@
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
   import HealthTab from "./tabs/HealthTab.svelte";
+  import NewFiles from "./tabs/NewFiles.svelte";
   import Search from "./tabs/Search.svelte";
   import Sensitive from "./tabs/Sensitive.svelte";
 
   const TABS = [
     ["ranger", "Ranger"],
+    ["nouveaux", "Nouveaux fichiers"],
     ["oublies", "Dossiers oubliés"],
     ["doublons", "Doublons"],
     ["sensibles", "Documents sensibles"],
@@ -194,7 +196,9 @@
     <p class="notice danger" role="alert">{error}</p>
   {/if}
 
-  {#if tab === "oublies"}
+  {#if tab === "nouveaux"}
+    <NewFiles {root} />
+  {:else if tab === "oublies"}
     <Forgotten {root} />
   {:else if tab === "doublons"}
     <Duplicates {root} />

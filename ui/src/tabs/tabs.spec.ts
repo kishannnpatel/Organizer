@@ -4,11 +4,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+const listeners = vi.hoisted(() => new Map<string, (e: { payload: unknown }) => void>());
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, cb: (e: { payload: unknown }) => void) => {
+    listeners.set(name, cb);
+    return () => listeners.delete(name);
+  }),
+}));
 
 import Duplicates from "./Duplicates.svelte";
 import DiskUsage from "./DiskUsage.svelte";
 import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
+import NewFiles from "./NewFiles.svelte";
 import Search from "./Search.svelte";
 import Sensitive from "./Sensitive.svelte";
 
@@ -152,5 +160,26 @@ describe("onglets", () => {
     expect(target.querySelector('[role="alert"]')?.textContent).toContain("rustc");
     expect(target.textContent).toContain("santé 82 %");
     expect(target.textContent).toContain("412 cycles");
+  });
+
+  it("nouveaux fichiers : un lot arrivé est proposé, rangé seulement sur demande", async () => {
+    invoke.mockImplementation(async (command: string) => (command === "act" ? DONE : null));
+    const view = await render(NewFiles);
+    click(view, "Surveiller ce dossier");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("watch_start", { root: "/tmp/demo" });
+
+    listeners.get("nouveaux-fichiers")?.({ payload: [{ path: "facture.pdf", to: "Factures/facture.pdf" }] });
+    await settle();
+    expect(view.textContent).toContain("1 nouveau fichier");
+    expect(invoke).not.toHaveBeenCalledWith("act", expect.anything());
+
+    click(view, "Ranger");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("act", {
+      root: "/tmp/demo",
+      actions: [{ kind: "move", path: "facture.pdf", to: "Factures/facture.pdf" }],
+      twice: false,
+    });
   });
 });

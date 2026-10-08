@@ -688,6 +688,44 @@ fn act(
     })
 }
 
+#[derive(Debug, Serialize)]
+struct HealthDto {
+    sensors: Vec<(String, f32)>,
+    cpu_percent: f32,
+    memory_used: u64,
+    memory_total: u64,
+    top_processes: Vec<(String, f32)>,
+    batteries: Vec<(f32, f32, Option<u32>)>,
+    disks: Vec<(String, u64, u64)>,
+}
+
+/// Santé de la machine, en lecture seule.
+#[tauri::command(async)]
+fn health() -> HealthDto {
+    let h = organizer_os::health::snapshot();
+    HealthDto {
+        sensors: h
+            .sensors
+            .into_iter()
+            .map(|s| (s.label, s.celsius))
+            .collect(),
+        cpu_percent: h.cpu_percent,
+        memory_used: h.memory_used,
+        memory_total: h.memory_total,
+        top_processes: h.top_processes,
+        batteries: h
+            .batteries
+            .into_iter()
+            .map(|b| (b.charge_percent, b.health_percent, b.cycles))
+            .collect(),
+        disks: h
+            .disks
+            .into_iter()
+            .map(|d| (d.name, d.available, d.total))
+            .collect(),
+    }
+}
+
 fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -726,7 +764,8 @@ pub fn run() {
             sensitive,
             disk,
             search,
-            act
+            act,
+            health
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

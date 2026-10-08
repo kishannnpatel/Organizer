@@ -137,3 +137,17 @@ export const search = (root: string, query: string) => call<Item[]>("search", { 
 /** Exécute des actions (revue des politiques côté cœur). */
 export const act = (root: string, actions: ActRequest[], twice: boolean) =>
   call<ActResult>("act", { root, actions, twice });
+
+/** Santé de la machine (lecture seule). */
+export interface Health {
+  sensors: [string, number][];
+  cpu_percent: number;
+  memory_used: number;
+  memory_total: number;
+  top_processes: [string, number][];
+  batteries: [number, number, number | null][];
+  disks: [string, number, number][];
+}
+
+/** Mesure l'état de la machine. */
+export const health = () => call<Health>("health");

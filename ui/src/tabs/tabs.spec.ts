@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 import Duplicates from "./Duplicates.svelte";
 import DiskUsage from "./DiskUsage.svelte";
 import Forgotten from "./Forgotten.svelte";
+import HealthTab from "./HealthTab.svelte";
 import Search from "./Search.svelte";
 import Sensitive from "./Sensitive.svelte";
 
@@ -130,5 +131,26 @@ describe("onglets", () => {
     click(view, "Chercher");
     await settle();
     expect(view.querySelector('[role="alert"]')?.textContent).toContain("introuvable");
+  });
+
+  it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {
+    invoke.mockResolvedValue({
+      sensors: [["CPU die", 95.2], ["SSD", 40]],
+      cpu_percent: 80,
+      memory_used: 8,
+      memory_total: 16,
+      top_processes: [["rustc", 310]],
+      batteries: [[82, 82, 412]],
+      disks: [],
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(HealthTab, { target });
+    await settle();
+    click(target, "Mesurer maintenant");
+    await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain("rustc");
+    expect(target.textContent).toContain("santé 82 %");
+    expect(target.textContent).toContain("412 cycles");
   });
 });

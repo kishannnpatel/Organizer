@@ -7,6 +7,8 @@ version.workspace = true
 
 [dependencies]
 organizer-core = { path = "../core" }
+sysinfo = "=0.39.6"
+starship-battery = "=0.12.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"

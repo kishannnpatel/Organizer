@@ -18,6 +18,7 @@
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
+  import HealthTab from "./tabs/HealthTab.svelte";
   import Search from "./tabs/Search.svelte";
   import Sensitive from "./tabs/Sensitive.svelte";
 
@@ -28,6 +29,7 @@
     ["sensibles", "Documents sensibles"],
     ["disque", "Espace disque"],
     ["recherche", "Recherche"],
+    ["sante", "Santé"],
   ] as const;
   let tab = $state<(typeof TABS)[number][0]>("ranger");
 
@@ -202,6 +204,8 @@
     <DiskUsage {root} />
   {:else if tab === "recherche"}
     <Search {root} />
+  {:else if tab === "sante"}
+    <HealthTab />
   {/if}
 
   {#if tab === "ranger" && current}

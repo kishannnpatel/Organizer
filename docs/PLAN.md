@@ -235,9 +235,9 @@ les blocs L et W. Le cœur, lui, est testé dès le début sur les trois OS en C
 |---|---|---|
 | 0 | Squelette : workspace Cargo, Tauri + Svelte, `npm run check`, `check:quick`, CI GitHub Actions (macOS, Ubuntu, Windows), hook git pre-commit | `npm run check` vert sur les 3 OS ; un test de fumée par crate |
 | 1 | Scan + dossiers interdits (§3.11, les 3 listes, testées sur des chemins simulés) + **plan / aperçu** sans effet | organisateur : « Rien ne bouge sans validation », « Dossiers interdits » |
-| 2 | Exécuteur + journal avec écriture avant action + annulation + conflits « (2) » + reprise après crash | « Annuler un rangement », « Pas d'écrasement » ; test « crash au milieu » (processus tué entre deux déplacements → reprise cohérente) |
+| 2 | Exécuteur + journal avec écriture avant action + annulation + conflits « (2) » (y compris deux fichiers de l'aperçu vers la même destination, comparés selon la casse et la forme Unicode du système de fichiers) + revérification de l'identité de la source (dev+inode, taille) et de la destination juste avant d'agir (THREATS F2) + reprise après crash | « Annuler un rangement », « Pas d'écrasement » ; test « crash au milieu » (processus tué entre deux déplacements → reprise cohérente) |
 | 3 | Corbeille [mac] + archivage vérifié (zip relu entrée par entrée, hash identiques, original mis à la corbeille ensuite) | nettoyage : « corbeille native », « Archiver sans perte » |
-| 4 | **Politiques** : `ApprovedAction` opaque, 5 politiques de sécurité, politiques utilisateur additives, refus avec raison | politiques : « fichier récent », « CLI respecte » (au niveau core) ; proptest « aucun chemin vers l'exécuteur sans approbation » ; test de compilation qui doit échouer (trybuild ❓ ou test de doc `compile_fail`) |
+| 4 | **Politiques** (+ adaptateur `CloudSync` macOS, Q1 ; comparaison NFC/NFD des chemins dans `forbidden`) : `ApprovedAction` opaque, 5 politiques de sécurité, politiques utilisateur additives, refus avec raison | politiques : « fichier récent », « CLI respecte » (au niveau core) ; proptest « aucun chemin vers l'exécuteur sans approbation » ; test de compilation qui doit échouer (trybuild ❓ ou test de doc `compile_fail`) |
 | 5 | Générateur de faux PC (graine, quelques centaines de fichiers, vérité terrain, fichiers piégés, faux documents sensibles, dépôt git, node_modules) + `npm run eval` + `eval/results/` | evaluation : « reproductible », « Zéro action dangereuse », « Régression bloquée » |
 | 6 | Étage 1 : règles, EXIF, RAW + JPEG, doublons (blake3), règles utilisateur + simulation | decision : « Une règle suffit » ; organisateur : « RAW et JPEG » ; regles.feature |
 | 7 | Étage 2 : embeddings locaux + index des fichiers rangés par l'utilisateur | decision : « ressemblance avec mes rangements » |
@@ -258,7 +258,7 @@ les blocs L et W. Le cœur, lui, est testé dès le début sur les trois OS en C
 | 22 | Santé [mac] : températures, batterie, disque, charge (lecture seule) | sante.feature (trait `Sensors` mocké) + **liste de vérifications manuelles** sur ton Mac |
 | 23 | **Ventilateurs EN DERNIER** [mac] : trait mocké, helper SMAppService + XPC, chien de garde | ventilateurs.feature (mock) ; tests manuels documentés ; tout reste 🧪 tant que ce n'est pas vérifié |
 | L1–L5 | Linux : FileMeta (atime + xbel), Trash, Watcher, CloudSync, Sensors / hwmon, puis helper systemd + polkit | les mêmes .feature, en CI Ubuntu |
-| W1–W4 | Windows : FileMeta (NTFS + Zone.Identifier), Trash, Watcher, CloudSync, batterie ; ventilateurs en lecture seule | les mêmes .feature, en CI Windows |
+| W1–W4 | Windows : FileMeta (NTFS + Zone.Identifier), Trash, Watcher, CloudSync, batterie ; noms courts `PROGRA~1` et attributs caché/système dans `forbidden` ; jonctions et fichiers OneDrive à la demande ; ventilateurs en lecture seule | les mêmes .feature, en CI Windows |
 
 Pour les incréments 22, 23, L5 et W4, l'agent n'écrit **jamais** dans le matériel (`sudo`
 est interdit dans `.claude/settings.json`). Les essais réels, c'est toi qui les fais.
@@ -287,6 +287,10 @@ sérialisation des réponses des commandes), `serde_json` 1.0.151 (tests de cont
 5.0.8, `eslint-plugin-svelte` 3.23.0, `@eslint/js` 10.0.1, `globals` 17.13.0 — licences MIT sauf mention.
 **TypeScript figé en 6.0.3** : typescript-eslint 8.71 exige `<6.1` et svelte-check `^5 || ^6`,
 donc TypeScript 7 est exclu pour l'instant.
+
+Ajoutées à l'incrément 1 : `walkdir` 2.5.0 (Unlicense/MIT, parcours du scan) et
+`tempfile` 3.27.0 (MIT OR Apache-2.0, tests seulement), toutes deux listées dans
+RECHERCHE-PHASE0.md.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
@@ -351,6 +355,19 @@ donc variante **custom « tuned »** à valider avec toi :
 - **Q4 — Périmètre du TP3.** Le kit est très gros, et le sujet impose OpenCode alors que ce
   dépôt n'a que `.claude/`. Tu as choisi le kit complet et Claude Code seul : je l'applique,
   mais je le rappelle avant le rendu.
+
+- **Q5 — Dépôt git dans le dossier personnel.** Un scan est refusé si la racine ou l'un de
+  ses parents est un dépôt git. Si tu gères tes fichiers de configuration avec un `.git`
+  dans `~`, **tous** les scans sous `~` seront refusés. C'est le choix sûr, appliqué pour
+  l'instant ; à revoir si c'est ton cas.
+
+**Écarts assumés par rapport à SPEC §3.11 (incrément 1)** — plus stricts que la spec :
+fichiers et dossiers cachés interdits sur les trois OS (pas seulement Linux) ; sur macOS,
+`/usr`, `/bin`, `/sbin`, `/opt`, `/etc`, `/var`, `/private`, `/cores`, `/dev` interdits (sauf
+le dossier temporaire de l'utilisateur `/private/var/folders/…/T`) ; paquets macOS
+(`.rtfd`, `.sparsebundle`, `.pages` en dossier…) et médias de Musique (`~/Music/Music`,
+`~/Music/iTunes`) protégés ; racine du disque refusée ; corbeille Windows (`$Recycle.Bin`)
+et `System Volume Information` interdits ; `%SystemRoot%` fourni par l'adaptateur.
 
 **Risques techniques :**
 

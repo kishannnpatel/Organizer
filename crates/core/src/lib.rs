@@ -3,6 +3,10 @@
 //! Ce crate ne dépend d'aucun système d'exploitation : tout ce qui est spécifique passe
 //! par des traits implémentés ailleurs (voir docs/PLAN.md §1.2).
 
+pub mod forbidden;
+pub mod plan;
+pub mod scan;
+
 /// Nom et version du cœur, affichés dans l'interface pour savoir quel binaire tourne.
 pub fn build_info() -> BuildInfo {
     BuildInfo {

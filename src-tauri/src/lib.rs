@@ -6,15 +6,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use organizer_core::analysis;
 use organizer_core::cloud::CloudSync;
 use organizer_core::exec::{self, BatchReport};
 use organizer_core::forbidden::{ForbiddenRules, Platform, UserDirs};
+use organizer_core::identity::FileIdentity;
 use organizer_core::journal::Journal;
 use organizer_core::plan::{BlockReason, Plan, Scheme};
+use organizer_core::policy::Action;
 use organizer_core::policy::{Consent, Origin, PolicyConfig, PolicyContext, Proposal, review};
 use organizer_core::scan::{Depth, SkipReason, scan};
 use organizer_os::{NativeCloud, NativeTrash};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 /// Identité du cœur telle que l'interface la reçoit.
@@ -381,6 +384,310 @@ fn create_demo() -> Result<String, String> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
+/// Racine choisie par l'utilisateur, développée et résolue.
+fn resolve_root(state: &AppState, root: &str) -> Result<PathBuf, String> {
+    let root = root.trim();
+    if root.is_empty() {
+        return Err("Choisis d'abord un dossier.".into());
+    }
+    let root = expand_home(root, &state.home);
+    if !root.is_absolute() {
+        return Err("Indique un chemin complet, par exemple /Users/toi/Téléchargements.".into());
+    }
+    root.canonicalize()
+        .map_err(|e| format!("Dossier introuvable : {e}"))
+}
+
+/// Date lisible (AAAA-MM-JJ, UTC).
+fn day(time: std::time::SystemTime) -> String {
+    let secs = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+#[derive(Debug, Serialize)]
+struct ForgottenRow {
+    path: String,
+    last_used: String,
+    source: String,
+    files: usize,
+    bytes: u64,
+    protected: bool,
+}
+
+/// Sous-dossiers dont rien n'a servi depuis `years` ans.
+#[tauri::command(async)]
+fn forgotten(
+    state: tauri::State<'_, AppState>,
+    root: String,
+    years: u32,
+) -> Result<Vec<ForgottenRow>, String> {
+    let root = resolve_root(&state, &root)?;
+    if !(1..=20).contains(&years) {
+        return Err("Le seuil doit être compris entre 1 et 20 ans.".into());
+    }
+    let rules = state.rules()?;
+    let threshold = std::time::Duration::from_secs(u64::from(years) * 365 * 86_400);
+    let found = analysis::forgotten_folders(&root, &rules, threshold, std::time::SystemTime::now())
+        .map_err(|e| e.to_string())?;
+    Ok(found
+        .into_iter()
+        .map(|f| ForgottenRow {
+            path: relative(&root, &f.path),
+            last_used: day(f.last_used),
+            source: match f.source {
+                analysis::DateSource::LastAccess => "dernière ouverture".into(),
+                analysis::DateSource::Modification => {
+                    "date de modification (dernière ouverture indisponible)".into()
+                }
+            },
+            files: f.files,
+            bytes: f.bytes,
+            protected: f.protected,
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize)]
+struct DuplicateRow {
+    keep: String,
+    copies: Vec<String>,
+    size: u64,
+}
+
+/// Doublons exacts.
+#[tauri::command(async)]
+fn duplicates(
+    state: tauri::State<'_, AppState>,
+    root: String,
+) -> Result<Vec<DuplicateRow>, String> {
+    let root = resolve_root(&state, &root)?;
+    let rules = state.rules()?;
+    let groups = analysis::duplicates(&root, &rules).map_err(|e| e.to_string())?;
+    Ok(groups
+        .into_iter()
+        .map(|g| DuplicateRow {
+            keep: relative(&root, &g.keep),
+            copies: g.copies.iter().map(|(p, _)| relative(&root, p)).collect(),
+            size: g.size,
+        })
+        .collect())
+}
+
+/// Documents sensibles qui traînent.
+#[tauri::command(async)]
+fn sensitive(state: tauri::State<'_, AppState>, root: String) -> Result<Vec<Item>, String> {
+    let root = resolve_root(&state, &root)?;
+    let rules = state.rules()?;
+    let found = analysis::sensitive_files(&root, &rules).map_err(|e| e.to_string())?;
+    Ok(found
+        .into_iter()
+        .map(|f| Item {
+            path: relative(&root, &f.path),
+            detail: match f.kind {
+                analysis::Sensitive::Iban => "IBAN valide (clé de contrôle vérifiée)".into(),
+                analysis::Sensitive::CardNumber => "numéro de carte valide (Luhn)".into(),
+                analysis::Sensitive::Secret => "mot de passe ou clé d'API".into(),
+            },
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize)]
+struct DiskDto {
+    total: u64,
+    files: usize,
+    largest_files: Vec<(String, u64)>,
+    largest_folders: Vec<(String, u64)>,
+    by_type: Vec<(String, u64)>,
+}
+
+/// Ce qui occupe la place, mesuré.
+#[tauri::command(async)]
+fn disk(state: tauri::State<'_, AppState>, root: String) -> Result<DiskDto, String> {
+    let root = resolve_root(&state, &root)?;
+    let rules = state.rules()?;
+    let usage = analysis::disk_usage(&root, &rules).map_err(|e| e.to_string())?;
+    let rel = |items: Vec<(PathBuf, u64)>| {
+        items
+            .into_iter()
+            .map(|(p, b)| (relative(&root, &p), b))
+            .collect()
+    };
+    Ok(DiskDto {
+        total: usage.total,
+        files: usage.files,
+        largest_files: rel(usage.largest_files),
+        largest_folders: rel(usage.largest_folders),
+        by_type: usage.by_type,
+    })
+}
+
+/// Recherche par mots, sans réseau.
+#[tauri::command(async)]
+fn search(
+    state: tauri::State<'_, AppState>,
+    root: String,
+    query: String,
+) -> Result<Vec<Item>, String> {
+    let root = resolve_root(&state, &root)?;
+    if query.trim().is_empty() {
+        return Err("Tape ce que tu cherches.".into());
+    }
+    let rules = state.rules()?;
+    let hits = analysis::search(&root, &rules, &query).map_err(|e| e.to_string())?;
+    Ok(hits
+        .into_iter()
+        .map(|(p, score)| Item {
+            path: relative(&root, &p),
+            detail: format!("pertinence {score}"),
+        })
+        .collect())
+}
+
+/// Une action demandée par l'interface ; elle passe par les politiques comme les autres.
+#[derive(Debug, Deserialize)]
+struct ActRequest {
+    kind: String,
+    path: String,
+    to: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ActDto {
+    done: Vec<Item>,
+    failed: Vec<Item>,
+    refused: Vec<Item>,
+    needs_second_confirmation: bool,
+}
+
+/// Exécute des corbeilles, archivages ou déplacements choisis dans une analyse.
+#[tauri::command(async)]
+fn act(
+    state: tauri::State<'_, AppState>,
+    root: String,
+    actions: Vec<ActRequest>,
+    twice: bool,
+) -> Result<ActDto, String> {
+    if actions.is_empty() {
+        return Err("Aucun élément sélectionné.".into());
+    }
+    let root = resolve_root(&state, &root)?;
+    let mut proposals = Vec::new();
+    for request in actions {
+        let path = root.join(&request.path);
+        let action = match request.kind.as_str() {
+            "trash" => Action::Trash {
+                path,
+                identity: None,
+            },
+            "archive" => Action::Archive { folder: path },
+            "move" => {
+                let to = root.join(request.to.as_deref().ok_or("Destination manquante.")?);
+                let identity = std::fs::symlink_metadata(&path)
+                    .map(|m| FileIdentity::of(&m))
+                    .map_err(|e| format!("{} : {e}", request.path))?;
+                Action::Move {
+                    from: path,
+                    to,
+                    identity,
+                }
+            }
+            other => return Err(format!("Action inconnue : {other}")),
+        };
+        proposals.push(Proposal {
+            action,
+            origin: Origin::User,
+        });
+    }
+    let rules = state.rules()?;
+    let cloud = NativeCloud;
+    let consent = if twice {
+        Consent::ValidatedTwice
+    } else {
+        Consent::Validated
+    };
+    let checked = review(&root, proposals, &policy_context(&rules, &cloud), consent);
+    let needs_second_confirmation = checked.refused.iter().any(|r| {
+        matches!(
+            r.reason,
+            organizer_core::policy::PolicyReason::NeedsSecondConfirmation { .. }
+        )
+    });
+    let refused = checked
+        .refused
+        .iter()
+        .map(|r| Item {
+            path: relative(&root, r.proposal.action.path()),
+            detail: match &r.suggestion {
+                Some(Action::Archive { .. }) => {
+                    format!("{} — proposé à la place : archiver", r.reason)
+                }
+                _ => r.reason.to_string(),
+            },
+        })
+        .collect();
+    let mut guard = state
+        .journal
+        .lock()
+        .map_err(|_| "journal indisponible".to_owned())?;
+    let journal = guard.as_mut().map_err(|error| error.clone())?;
+    let report = if checked.approved.actions().is_empty() {
+        None
+    } else {
+        Some(
+            exec::execute(journal, &rules, &NativeTrash, checked.approved)
+                .map_err(|e| e.to_string())?,
+        )
+    };
+    let mut done = Vec::new();
+    let mut failed = Vec::new();
+    if let Some(report) = report {
+        done.extend(report.moved.iter().map(|m| Item {
+            path: relative(&root, &m.from),
+            detail: format!("rangé dans {}", relative(&root, &m.to)),
+        }));
+        done.extend(
+            report
+                .archives
+                .iter()
+                .map(|(folder, archive, summary)| Item {
+                    path: relative(&root, folder),
+                    detail: format!(
+                        "archivé dans {} ({} fichiers vérifiés)",
+                        relative(&root, archive),
+                        summary.files
+                    ),
+                }),
+        );
+        done.extend(report.trashed.iter().map(|t| Item {
+            path: relative(&root, &t.original),
+            detail: "mis à la corbeille".into(),
+        }));
+        failed.extend(report.failed.iter().map(|f| Item {
+            path: relative(&root, &f.from),
+            detail: f.error.to_string(),
+        }));
+    }
+    Ok(ActDto {
+        done,
+        failed,
+        refused,
+        needs_second_confirmation,
+    })
+}
+
 fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -413,7 +720,13 @@ pub fn run() {
             preview,
             apply,
             undo,
-            create_demo
+            create_demo,
+            forgotten,
+            duplicates,
+            sensitive,
+            disk,
+            search,
+            act
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

@@ -3,6 +3,7 @@
 //! Ce crate ne dépend d'aucun système d'exploitation : tout ce qui est spécifique passe
 //! par des traits implémentés ailleurs (voir docs/PLAN.md §1.2).
 
+pub mod analysis;
 pub mod archive;
 pub mod cloud;
 pub mod demo;

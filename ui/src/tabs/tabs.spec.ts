@@ -1,0 +1,134 @@
+import { flushSync, mount, tick, unmount } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+
+import Duplicates from "./Duplicates.svelte";
+import DiskUsage from "./DiskUsage.svelte";
+import Forgotten from "./Forgotten.svelte";
+import Search from "./Search.svelte";
+import Sensitive from "./Sensitive.svelte";
+
+let app: ReturnType<typeof mount> | undefined;
+
+async function settle() {
+  for (let i = 0; i < 6; i += 1) {
+    await tick();
+    await Promise.resolve();
+  }
+  flushSync();
+}
+
+import type { Component } from "svelte";
+
+async function render(component: Component<{ root: string }>): Promise<HTMLElement> {
+  const target = document.createElement("div");
+  document.body.append(target);
+  app = mount(component, { target, props: { root: "/tmp/demo" } });
+  await settle();
+  return target;
+}
+
+function click(view: HTMLElement, text: string) {
+  const found = [...view.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+  if (!found) throw new Error(`bouton « ${text} » introuvable`);
+  found.click();
+}
+
+const DONE = { done: [{ path: "x", detail: "mis à la corbeille" }], failed: [], refused: [], needs_second_confirmation: false };
+
+afterEach(() => {
+  if (app) unmount(app);
+  document.body.innerHTML = "";
+  invoke.mockReset();
+});
+
+describe("onglets", () => {
+  it("dossiers oubliés : un dossier protégé ne peut pas être mis à la corbeille", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "forgotten"
+        ? [
+            { path: "Vacances 2015", last_used: "2016-08-01", source: "dernière ouverture", files: 120, bytes: 9e8, protected: true },
+            { path: "Vieux projet", last_used: "2019-01-01", source: "date de modification", files: 3, bytes: 900, protected: false },
+          ]
+        : DONE,
+    );
+    const view = await render(Forgotten);
+    click(view, "Chercher les dossiers oubliés");
+    await settle();
+
+    const radios = [...view.querySelectorAll<HTMLInputElement>('input[type="radio"][value="trash"]')];
+    expect(radios[0]?.disabled).toBe(true);
+    radios[1]?.click();
+    await settle();
+    click(view, "Appliquer mes choix");
+    await settle();
+
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: "/tmp/demo",
+      actions: [
+        { kind: "archive", path: "Vacances 2015" },
+        { kind: "trash", path: "Vieux projet" },
+      ],
+      twice: false,
+    });
+    expect(view.textContent).toContain("mis à la corbeille");
+  });
+
+  it("doublons : seules les copies partent, l'original est gardé ; seconde confirmation proposée", async () => {
+    invoke.mockImplementation(async (command: string, args: { twice?: boolean }) => {
+      if (command === "duplicates") return [{ keep: "a.pdf", copies: ["a (copie).pdf"], size: 10 }];
+      return args.twice ? DONE : { ...DONE, done: [], needs_second_confirmation: true };
+    });
+    const view = await render(Duplicates);
+    click(view, "Chercher les doublons");
+    await settle();
+    click(view, "Mettre les copies à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("act", { root: "/tmp/demo", actions: [{ kind: "trash", path: "a (copie).pdf" }], twice: false });
+
+    click(view, "Je confirme une seconde fois");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("act", { root: "/tmp/demo", actions: [{ kind: "trash", path: "a (copie).pdf" }], twice: true });
+  });
+
+  it("documents sensibles : rangés dans « Documents sensibles »", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "sensitive" ? [{ path: "rib.txt", detail: "IBAN valide" }] : DONE,
+    );
+    const view = await render(Sensitive);
+    click(view, "Chercher les documents sensibles");
+    await settle();
+    expect(view.textContent).toContain("IBAN valide");
+    click(view, "Ranger dans");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("act", {
+      root: "/tmp/demo",
+      actions: [{ kind: "move", path: "rib.txt", to: "Documents sensibles/rib.txt" }],
+      twice: false,
+    });
+  });
+
+  it("espace disque : affiche les tailles mesurées", async () => {
+    invoke.mockResolvedValue({ total: 2048, files: 2, largest_files: [["a.mov", 2048]], largest_folders: [], by_type: [["Vidéos", 2048]] });
+    const view = await render(DiskUsage);
+    click(view, "Mesurer l'espace");
+    await settle();
+    expect(view.textContent).toContain("2,0 Ko mesurés");
+  });
+
+  it("recherche : erreur affichée si le cœur refuse", async () => {
+    invoke.mockRejectedValue("Dossier introuvable : No such file");
+    const view = await render(Search);
+    const input = view.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("champ absent");
+    input.value = "facture";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    click(view, "Chercher");
+    await settle();
+    expect(view.querySelector('[role="alert"]')?.textContent).toContain("introuvable");
+  });
+});

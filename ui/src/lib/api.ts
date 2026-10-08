@@ -81,3 +81,59 @@ export async function pickFolder(): Promise<Result<string | null>> {
     return { ok: false, error: String(error) };
   }
 }
+
+/** Sous-dossier oublié. */
+export interface ForgottenRow {
+  path: string;
+  last_used: string;
+  source: string;
+  files: number;
+  bytes: number;
+  protected: boolean;
+}
+
+/** Groupe de doublons exacts. */
+export interface DuplicateRow {
+  keep: string;
+  copies: string[];
+  size: number;
+}
+
+/** Espace disque mesuré. */
+export interface Disk {
+  total: number;
+  files: number;
+  largest_files: [string, number][];
+  largest_folders: [string, number][];
+  by_type: [string, number][];
+}
+
+/** Action demandée sur un élément d'une analyse. */
+export interface ActRequest {
+  kind: "trash" | "archive" | "move";
+  path: string;
+  to?: string;
+}
+
+/** Bilan d'actions, après revue des politiques. */
+export interface ActResult {
+  done: Item[];
+  failed: Item[];
+  refused: Item[];
+  needs_second_confirmation: boolean;
+}
+
+/** Dossiers dont rien n'a servi depuis `years` ans. */
+export const forgotten = (root: string, years: number) =>
+  call<ForgottenRow[]>("forgotten", { root, years });
+/** Doublons exacts. */
+export const duplicates = (root: string) => call<DuplicateRow[]>("duplicates", { root });
+/** Documents sensibles qui traînent. */
+export const sensitive = (root: string) => call<Item[]>("sensitive", { root });
+/** Ce qui occupe la place. */
+export const disk = (root: string) => call<Disk>("disk", { root });
+/** Recherche par mots. */
+export const search = (root: string, query: string) => call<Item[]>("search", { root, query });
+/** Exécute des actions (revue des politiques côté cœur). */
+export const act = (root: string, actions: ActRequest[], twice: boolean) =>
+  call<ActResult>("act", { root, actions, twice });

@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { act, forgotten, type ActResult, type ForgottenRow } from "../lib/api";
+  import { formatSize, plural } from "../lib/format";
+  import ActOutcome from "./ActOutcome.svelte";
+
+  let { root }: { root: string } = $props();
+  let years = $state(2);
+  let rows = $state<ForgottenRow[] | null>(null);
+  let choice = $state<Record<string, "keep" | "archive" | "trash">>({});
+  let error = $state("");
+  let busy = $state(false);
+  let result = $state<ActResult | null>(null);
+
+  async function analyse() {
+    error = "";
+    result = null;
+    busy = true;
+    const r = await forgotten(root, years);
+    busy = false;
+    if (r.ok) {
+      rows = r.value;
+      choice = Object.fromEntries(r.value.map((f) => [f.path, f.protected ? "archive" : "keep"]));
+    } else error = r.error;
+  }
+
+  async function run(twice: boolean) {
+    const actions = Object.entries(choice)
+      .filter(([, c]) => c !== "keep")
+      .map(([path, c]) => ({ kind: c as "archive" | "trash", path }));
+    busy = true;
+    const r = await act(root, actions, twice);
+    busy = false;
+    if (r.ok) {
+      result = r.value;
+      rows = null;
+    } else error = r.error;
+  }
+</script>
+
+<div class="tab">
+  <div class="row">
+    <label class="check">Rien ouvert depuis
+      <select bind:value={years}>
+        {#each [1, 2, 3, 5, 10] as y (y)}<option value={y}>{plural(y, "an")}</option>{/each}
+      </select>
+    </label>
+    <button class="primary" onclick={analyse} disabled={busy || root.trim() === ""}>Chercher les dossiers oubliés</button>
+  </div>
+  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  {#if rows}
+    {#if rows.length === 0}<p class="empty">Aucun dossier oublié ici.</p>{/if}
+    <ul class="cards">
+      {#each rows as row (row.path)}
+        <li class="card">
+          <div>
+            <span class="mono strong">{row.path}/</span>
+            <p class="muted small">
+              {plural(row.files, "fichier")} · {formatSize(row.bytes)} · dernière utilisation {row.last_used}
+              <br />source : {row.source}{row.protected ? " · contient des documents protégés : jamais de corbeille" : ""}
+            </p>
+          </div>
+          <div class="choices">
+            <label><input type="radio" bind:group={choice[row.path]} value="keep" /> Garder</label>
+            <label><input type="radio" bind:group={choice[row.path]} value="archive" /> Archiver (.zip)</label>
+            <label class:disabled={row.protected}><input type="radio" bind:group={choice[row.path]} value="trash" disabled={row.protected} /> Corbeille</label>
+          </div>
+        </li>
+      {/each}
+    </ul>
+    {#if rows.length > 0}
+      <button class="primary" onclick={() => run(false)} disabled={busy}>Appliquer mes choix</button>
+    {/if}
+  {/if}
+  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
+</div>

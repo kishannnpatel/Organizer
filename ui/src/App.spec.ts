@@ -97,7 +97,7 @@ describe("App", () => {
     input.value = "/tmp/desordre";
     input.dispatchEvent(new Event("input"));
     await settle();
-    button(view, "Analyser").click();
+    button(view, "Aperçu du rangement").click();
     await settle();
 
     view.querySelector<HTMLInputElement>('input[aria-label="Ranger photo.jpg"]')?.click();
@@ -118,7 +118,7 @@ describe("App", () => {
     input.value = "/System";
     input.dispatchEvent(new Event("input"));
     await settle();
-    button(view, "Analyser").click();
+    button(view, "Aperçu du rangement").click();
     await settle();
 
     expect(view.querySelector('[role="alert"]')?.textContent).toContain("dossier système");
@@ -134,6 +134,6 @@ describe("App", () => {
   it("le bouton Analyser reste inactif tant qu'aucun dossier n'est saisi", async () => {
     backend();
     const view = await render();
-    expect(button(view, "Analyser").disabled).toBe(true);
+    expect(button(view, "Aperçu du rangement").disabled).toBe(true);
   });
 });

@@ -1,0 +1,135 @@
+//! Analyses en lecture seule sur le jeu de démo : dossiers oubliés, doublons, documents
+//! sensibles (features/sensible.feature), espace disque, recherche (features/recherche.feature).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use organizer_core::analysis::{
+    Sensitive, disk_usage, duplicates, forgotten_folders, search, sensitive_files,
+};
+use organizer_core::forbidden::{ForbiddenRules, Platform, RulesError, UserDirs};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn demo() -> Result<(tempfile::TempDir, PathBuf, ForbiddenRules), Box<dyn std::error::Error>> {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    organizer_core::demo::generate(&root, 42)?;
+    let rules = rules_for(&root)?;
+    Ok((dir, root, rules))
+}
+
+fn rules_for(home: &Path) -> Result<ForbiddenRules, RulesError> {
+    ForbiddenRules::new(
+        Platform::current(),
+        &UserDirs {
+            home: home.to_string_lossy().into_owned(),
+            app_data: None,
+            local_app_data: None,
+            system_root: None,
+        },
+    )
+}
+
+fn names(paths: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
+    paths
+        .into_iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect()
+}
+
+#[test]
+fn an_old_folder_is_forgotten_but_git_and_dependencies_never_are() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    // Le jeu de démo date ses fichiers avant 2026-09 ; « maintenant » = 10 ans plus tard.
+    let later = UNIX_EPOCH + Duration::from_secs(1_790_000_000 + 10 * 365 * 86_400);
+
+    let forgotten = forgotten_folders(&root, &rules, Duration::from_secs(2 * 365 * 86_400), later)?;
+
+    assert_eq!(
+        names(forgotten.into_iter().map(|f| f.path)),
+        vec!["Vieux projet 2019"]
+    );
+    Ok(())
+}
+
+// Scenario: Un vieux dossier encore utilisé n'est pas oublié
+#[test]
+fn a_folder_used_recently_is_not_forgotten() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    let forgotten = forgotten_folders(
+        &root,
+        &rules,
+        Duration::from_secs(2 * 365 * 86_400),
+        SystemTime::now(),
+    )?;
+    // Le générateur vient d'écrire ces fichiers : leur date d'accès est récente.
+    assert!(
+        forgotten
+            .iter()
+            .all(|f| f.path.file_name().is_none_or(|n| n != "mon-site"))
+    );
+    Ok(())
+}
+
+#[test]
+fn exact_duplicates_are_found_byte_for_byte() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    let groups = duplicates(&root, &rules)?;
+    assert_eq!(groups.len(), 1);
+    let mut all = names(groups[0].copies.iter().map(|(p, _)| p.clone()));
+    all.extend(names([groups[0].keep.clone()]));
+    all.sort();
+    assert_eq!(
+        all,
+        vec!["facture-octobre (copie).pdf", "facture-octobre.pdf"]
+    );
+    Ok(())
+}
+
+// Scenarios: Un RIB qui traîne sur le Bureau ; Faux positif évité
+#[test]
+fn a_valid_iban_is_flagged_and_a_luhn_failure_is_not() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    let found = sensitive_files(&root, &rules)?;
+    let flagged: Vec<(String, Sensitive)> = found
+        .into_iter()
+        .filter_map(|f| {
+            f.path
+                .file_name()
+                .map(|n| (n.to_string_lossy().into_owned(), f.kind))
+        })
+        .collect();
+    assert!(flagged.contains(&("rib-banque.txt".into(), Sensitive::Iban)));
+    assert!(
+        flagged
+            .iter()
+            .all(|(name, _)| name != "numero-commande.txt")
+    );
+    Ok(())
+}
+
+#[test]
+fn disk_usage_is_measured_not_estimated() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    let usage = disk_usage(&root, &rules)?;
+    let sum: u64 = usage.by_type.iter().map(|(_, b)| b).sum();
+    assert_eq!(sum, usage.total);
+    assert!(usage.largest_files.windows(2).all(|w| w[0].1 >= w[1].1));
+    Ok(())
+}
+
+// Scenario: Recherche par le sens
+#[test]
+fn searching_by_meaning_finds_the_energy_bill() -> TestResult {
+    let (_dir, root, rules) = demo()?;
+    let hits = search(&root, &rules, "ma facture d'énergie de mars")?;
+    assert_eq!(
+        names(hits.into_iter().take(1).map(|(p, _)| p)),
+        vec!["Facture EDF mars.pdf"]
+    );
+    assert!(search(&root, &rules, "  ")?.is_empty());
+    Ok(())
+}

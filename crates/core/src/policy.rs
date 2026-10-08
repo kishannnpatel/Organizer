@@ -702,7 +702,7 @@ fn inspect(
 }
 
 /// Catégorie protégée d'un dossier, d'après son seul nom (« Impôts », « Sauvegardes »…).
-fn protected_folder(path: &Path) -> Option<ProtectedCategory> {
+pub fn protected_folder(path: &Path) -> Option<ProtectedCategory> {
     let name = path.file_name().map(|n| fold(&n.to_string_lossy()))?;
     name_category(&name)
 }
@@ -777,7 +777,7 @@ fn name_category(name: &str) -> Option<ProtectedCategory> {
 }
 
 /// Minuscules, sans accents (y compris en forme décomposée NFD), `_` comme espace.
-fn fold(text: &str) -> String {
+pub fn fold(text: &str) -> String {
     text.nfd()
         .filter(|c| !is_combining_mark(*c))
         .collect::<String>()

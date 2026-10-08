@@ -1,0 +1,509 @@
+//! Analyses en lecture seule d'un dossier : dossiers oubliés, doublons, documents
+//! sensibles, espace disque, recherche. Aucune ne modifie le disque ; leurs propositions
+//! passent ensuite par `policy::review` puis `exec::execute`, comme le rangement.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File};
+use std::hash::{DefaultHasher, Hasher};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use crate::forbidden::ForbiddenRules;
+use crate::identity::FileIdentity;
+use crate::policy::{fold, protected_category, protected_folder};
+use crate::scan::{Depth, ScanError, SkipReason, content_rule, scan};
+
+/// D'où vient la date de « dernière utilisation » affichée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DateSource {
+    /// Date de dernier accès, plus récente que la modification : le système l'a notée.
+    LastAccess,
+    /// Repli sur la date de modification (dernier accès absent ou non mis à jour).
+    Modification,
+}
+
+/// Un sous-dossier dont rien n'a été utilisé depuis le seuil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgottenFolder {
+    pub path: PathBuf,
+    pub last_used: SystemTime,
+    pub source: DateSource,
+    pub files: usize,
+    pub bytes: u64,
+    /// Contient des photos, papiers, code ou sauvegardes : à archiver, jamais à jeter.
+    pub protected: bool,
+}
+
+/// Sous-dossiers directs de `root` dont **rien à l'intérieur** n'a servi depuis `threshold`.
+/// La date de création ne compte jamais (SPEC §3.5).
+pub fn forgotten_folders(
+    root: &Path,
+    rules: &ForbiddenRules,
+    threshold: Duration,
+    now: SystemTime,
+) -> Result<Vec<ForgottenFolder>, ScanError> {
+    let report = scan(root, rules, Depth::TopLevel)?;
+    let mut out = Vec::new();
+    let entries = fs::read_dir(&report.root).map_err(|e| ScanError::RootUnreadable {
+        root: report.root.clone(),
+        message: e.to_string(),
+    })?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_dir()
+            || rules.check(&path.to_string_lossy()).is_some()
+            || content_rule(&path, rules.platform())
+                .ok()
+                .flatten()
+                .is_some()
+        {
+            continue;
+        }
+        let Ok(inner) = scan(&path, rules, Depth::Recursive) else {
+            continue;
+        };
+        // Un dossier contenant une zone interdite (dépôt, paquet…) n'est jamais proposé.
+        if inner.skipped.iter().any(|s| {
+            matches!(
+                s.reason,
+                SkipReason::Forbidden(_) | SkipReason::Unreadable(_)
+            ) && fs::symlink_metadata(&s.path).is_ok_and(|m| m.is_dir())
+        }) {
+            continue;
+        }
+        let mut last_used: Option<(SystemTime, DateSource)> = None;
+        let mut bytes = 0u64;
+        let mut protected = protected_folder(&path).is_some();
+        for file in &inner.files {
+            bytes = bytes.saturating_add(file.identity.size);
+            protected |= protected_category(&file.path).is_some();
+            let Ok(file_meta) = fs::metadata(&file.path) else {
+                continue;
+            };
+            let modified = file_meta.modified().ok();
+            let accessed = file_meta.accessed().ok();
+            let candidate = match (accessed, modified) {
+                (Some(a), Some(m)) if a > m => Some((a, DateSource::LastAccess)),
+                (_, Some(m)) => Some((m, DateSource::Modification)),
+                (Some(a), None) => Some((a, DateSource::LastAccess)),
+                (None, None) => None,
+            };
+            if let Some((time, source)) = candidate
+                && last_used.is_none_or(|(t, _)| time > t)
+            {
+                last_used = Some((time, source));
+            }
+        }
+        let Some((last, source)) = last_used else {
+            continue;
+        };
+        if now.duration_since(last).unwrap_or(Duration::ZERO) >= threshold {
+            out.push(ForgottenFolder {
+                path,
+                last_used: last,
+                source,
+                files: inner.files.len(),
+                bytes,
+                protected,
+            });
+        }
+    }
+    out.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+    Ok(out)
+}
+
+/// Un groupe de fichiers au contenu strictement identique (comparé octet par octet).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateGroup {
+    /// Le plus ancien : celui qu'on garde.
+    pub keep: PathBuf,
+    pub copies: Vec<(PathBuf, FileIdentity)>,
+    pub size: u64,
+}
+
+/// Doublons exacts sous `root` (sous-dossiers compris, zones interdites exclues).
+pub fn duplicates(root: &Path, rules: &ForbiddenRules) -> Result<Vec<DuplicateGroup>, ScanError> {
+    let report = scan(root, rules, Depth::Recursive)?;
+    let mut by_size: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
+    for file in report.files.into_iter().filter(|f| f.identity.size > 0) {
+        by_size
+            .entry(file.identity.size)
+            .or_default()
+            .push((file.path, file.identity));
+    }
+    let mut groups = Vec::new();
+    for (size, candidates) in by_size.into_iter().filter(|(_, c)| c.len() > 1) {
+        let mut by_hash: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
+        for (path, identity) in candidates {
+            if let Ok(hash) = content_hash(&path) {
+                by_hash.entry(hash).or_default().push((path, identity));
+            }
+        }
+        for (_, mut same) in by_hash.into_iter().filter(|(_, s)| s.len() > 1) {
+            same.sort_by_key(|(path, identity)| (identity.modified, path.clone()));
+            let (keep, _) = same.remove(0);
+            // Le hachage n'est qu'un tri : l'égalité est prouvée octet par octet.
+            let copies: Vec<_> = same
+                .into_iter()
+                .filter(|(path, _)| same_bytes(&keep, path).unwrap_or(false))
+                .collect();
+            if !copies.is_empty() {
+                groups.push(DuplicateGroup { keep, copies, size });
+            }
+        }
+    }
+    groups.sort_by_key(|g| std::cmp::Reverse(g.size * g.copies.len() as u64));
+    Ok(groups)
+}
+
+fn content_hash(path: &Path) -> io::Result<u64> {
+    let mut hasher = DefaultHasher::new();
+    let mut file = File::open(path)?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(hasher.finish());
+        }
+        hasher.write(&buf[..n]);
+    }
+}
+
+fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
+    let (mut fa, mut fb) = (File::open(a)?, File::open(b)?);
+    let (mut ba, mut bb) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        let na = fa.read(&mut ba)?;
+        let mut nb = 0;
+        while nb < na {
+            let n = fb.read(&mut bb[nb..na])?;
+            if n == 0 {
+                break;
+            }
+            nb += n;
+        }
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(fb.read(&mut bb[..1])? == 0);
+        }
+    }
+}
+
+/// Ce qui rend un document sensible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sensitive {
+    Iban,
+    CardNumber,
+    Secret,
+}
+
+/// Un document sensible qui traîne, et pourquoi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SensitiveFile {
+    pub path: PathBuf,
+    pub identity: FileIdentity,
+    pub kind: Sensitive,
+}
+
+const TEXT_EXTENSIONS: [&str; 10] = [
+    "txt", "csv", "md", "json", "env", "ini", "conf", "log", "xml", "yml",
+];
+const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Documents texte de `root` contenant un IBAN valide (clé mod 97), un numéro de carte
+/// valide (Luhn) ou un secret (clé d'API, mot de passe). Détection 100 % locale.
+pub fn sensitive_files(
+    root: &Path,
+    rules: &ForbiddenRules,
+) -> Result<Vec<SensitiveFile>, ScanError> {
+    let report = scan(root, rules, Depth::Recursive)?;
+    let mut out = Vec::new();
+    for file in report.files {
+        let extension = file
+            .path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !TEXT_EXTENSIONS.contains(&extension.as_str()) || file.identity.size > MAX_TEXT_BYTES {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&file.path) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        if let Some(kind) = detect(&text) {
+            out.push(SensitiveFile {
+                path: file.path,
+                identity: file.identity,
+                kind,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Premier motif sensible trouvé dans `text`.
+pub fn detect(text: &str) -> Option<Sensitive> {
+    if contains_iban(text) {
+        Some(Sensitive::Iban)
+    } else if contains_card(text) {
+        Some(Sensitive::CardNumber)
+    } else if contains_secret(text) {
+        Some(Sensitive::Secret)
+    } else {
+        None
+    }
+}
+
+fn contains_iban(text: &str) -> bool {
+    let compact: Vec<char> = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    (0..compact.len()).any(|start| {
+        let rest = &compact[start..];
+        if rest.len() < 15
+            || !rest[0].is_ascii_uppercase()
+            || !rest[1].is_ascii_uppercase()
+            || !rest[2].is_ascii_digit()
+            || !rest[3].is_ascii_digit()
+            || (start > 0 && compact[start - 1].is_ascii_alphanumeric())
+        {
+            return false;
+        }
+        let run = rest
+            .iter()
+            .take(34)
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .count();
+        (15..=run).any(|len| iban_valid(&rest[..len]))
+    })
+}
+
+/// Clé de contrôle ISO 13616 : déplacer les 4 premiers caractères à la fin, lettres → nombres,
+/// reste de la division par 97 égal à 1.
+fn iban_valid(chars: &[char]) -> bool {
+    let rotated = chars[4..].iter().chain(&chars[..4]);
+    let mut remainder: u32 = 0;
+    for c in rotated {
+        let value = match c.to_digit(36) {
+            Some(v) => v,
+            None => return false,
+        };
+        remainder = if value >= 10 {
+            (remainder * 100 + value) % 97
+        } else {
+            (remainder * 10 + value) % 97
+        };
+    }
+    remainder == 1
+}
+
+fn contains_card(text: &str) -> bool {
+    let mut digits: Vec<u32> = Vec::new();
+    let check = |digits: &mut Vec<u32>| {
+        let ok = (13..=19).contains(&digits.len()) && luhn(digits);
+        digits.clear();
+        ok
+    };
+    for c in text.chars() {
+        match c {
+            '0'..='9' => digits.push(c as u32 - '0' as u32),
+            ' ' | '-' if !digits.is_empty() => {}
+            _ => {
+                if check(&mut digits) {
+                    return true;
+                }
+            }
+        }
+    }
+    check(&mut digits)
+}
+
+/// Algorithme de Luhn.
+fn luhn(digits: &[u32]) -> bool {
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, &d)| {
+            if i % 2 == 1 {
+                let x = d * 2;
+                if x > 9 { x - 9 } else { x }
+            } else {
+                d
+            }
+        })
+        .sum();
+    sum.is_multiple_of(10)
+}
+
+fn contains_secret(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    ["-----begin", "sk-ant-", "sk-proj-", "akia", "ghp_", "xoxb-"]
+        .iter()
+        .any(|m| lower.contains(m))
+        || [
+            "password=",
+            "password:",
+            "mot de passe",
+            "api_key",
+            "apikey",
+            "secret=",
+        ]
+        .iter()
+        .any(|m| lower.contains(m))
+}
+
+/// Ce qui prend de la place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskUsage {
+    pub total: u64,
+    pub files: usize,
+    pub largest_files: Vec<(PathBuf, u64)>,
+    pub largest_folders: Vec<(PathBuf, u64)>,
+    pub by_type: Vec<(String, u64)>,
+}
+
+/// Tailles **mesurées** sous `root` (zones interdites exclues).
+pub fn disk_usage(root: &Path, rules: &ForbiddenRules) -> Result<DiskUsage, ScanError> {
+    let report = scan(root, rules, Depth::Recursive)?;
+    let mut folders: BTreeMap<PathBuf, u64> = BTreeMap::new();
+    let mut types: BTreeMap<String, u64> = BTreeMap::new();
+    let mut total = 0u64;
+    for file in &report.files {
+        let size = file.identity.size;
+        total = total.saturating_add(size);
+        if let Ok(relative) = file.path.strip_prefix(&report.root)
+            && let Some(first) = relative.components().next()
+            && relative.components().count() > 1
+        {
+            *folders.entry(report.root.join(first)).or_default() += size;
+        }
+        let category = crate::plan::Category::of(&file.path)
+            .folder_name()
+            .to_owned();
+        *types.entry(category).or_default() += size;
+    }
+    let mut largest_files: Vec<_> = report
+        .files
+        .iter()
+        .map(|f| (f.path.clone(), f.identity.size))
+        .collect();
+    largest_files.sort_by_key(|f| std::cmp::Reverse(f.1));
+    largest_files.truncate(15);
+    let mut largest_folders: Vec<_> = folders.into_iter().collect();
+    largest_folders.sort_by_key(|f| std::cmp::Reverse(f.1));
+    largest_folders.truncate(15);
+    let mut by_type: Vec<_> = types.into_iter().collect();
+    by_type.sort_by_key(|t| std::cmp::Reverse(t.1));
+    Ok(DiskUsage {
+        total,
+        files: report.files.len(),
+        largest_files,
+        largest_folders,
+        by_type,
+    })
+}
+
+/// Rapprochements de sens simples pour la recherche (sans IA, sans réseau).
+const SYNONYMS: [(&str, &[&str]); 8] = [
+    ("energie", &["electricite", "edf", "gaz"]),
+    ("electricite", &["edf", "energie"]),
+    ("photo", &["img", "dsc", "jpg", "heic", "photos"]),
+    ("facture", &["invoice", "factures"]),
+    ("video", &["mov", "mp4", "videos"]),
+    ("musique", &["mp3", "podcast", "m4a"]),
+    ("cv", &["curriculum"]),
+    ("capture", &["screenshot", "capture d'ecran"]),
+];
+
+/// Recherche par mots dans les noms et dossiers, accents et casse ignorés, avec quelques
+/// rapprochements de sens. Renvoie les fichiers triés par pertinence.
+pub fn search(
+    root: &Path,
+    rules: &ForbiddenRules,
+    query: &str,
+) -> Result<Vec<(PathBuf, u32)>, ScanError> {
+    let report = scan(root, rules, Depth::Recursive)?;
+    let stop = [
+        "de", "du", "la", "le", "les", "ma", "mon", "mes", "d", "l", "un", "une", "des",
+    ];
+    let terms: Vec<String> = fold(query)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() > 1 && !stop.contains(t))
+        .map(str::to_owned)
+        .collect();
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut hits = Vec::new();
+    for file in report.files {
+        let relative = file.path.strip_prefix(&report.root).unwrap_or(&file.path);
+        let haystack = fold(&relative.to_string_lossy());
+        let mut score = 0;
+        for term in &terms {
+            if haystack.contains(term.as_str()) {
+                score += 3;
+            } else if let Some((_, related)) = SYNONYMS.iter().find(|(word, _)| word == term)
+                && related.iter().any(|r| haystack.contains(r))
+            {
+                score += 2;
+            } else if term.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            } else if haystack
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.len() > 3 && term.starts_with(w))
+            {
+                score += 1;
+            }
+        }
+        if score > 0 {
+            hits.push((file.path, score));
+        }
+    }
+    hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hits.truncate(50);
+    Ok(hits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iban_needs_a_valid_check_key() {
+        assert_eq!(
+            detect("RIB : FR76 3000 6000 0112 3456 7890 189"),
+            Some(Sensitive::Iban)
+        );
+        assert_eq!(detect("FR76 3000 6000 0112 3456 7890 188"), None);
+    }
+
+    // Scenario: Faux positif évité
+    #[test]
+    fn card_numbers_need_a_valid_luhn_key() {
+        assert_eq!(
+            detect("carte 4111 1111 1111 1111"),
+            Some(Sensitive::CardNumber)
+        );
+        assert_eq!(detect("commande 4111 1111 1111 1112"), None);
+    }
+
+    #[test]
+    fn secrets_are_recognised() {
+        assert_eq!(detect("api_key=abc"), Some(Sensitive::Secret));
+        assert_eq!(
+            detect("-----BEGIN OPENSSH PRIVATE KEY-----"),
+            Some(Sensitive::Secret)
+        );
+        assert_eq!(detect("liste de courses"), None);
+    }
+}

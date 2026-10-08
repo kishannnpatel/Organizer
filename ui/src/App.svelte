@@ -15,6 +15,21 @@
   } from "./lib/api";
   import { SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy, plural } from "./lib/format";
+  import DiskUsage from "./tabs/DiskUsage.svelte";
+  import Duplicates from "./tabs/Duplicates.svelte";
+  import Forgotten from "./tabs/Forgotten.svelte";
+  import Search from "./tabs/Search.svelte";
+  import Sensitive from "./tabs/Sensitive.svelte";
+
+  const TABS = [
+    ["ranger", "Ranger"],
+    ["oublies", "Dossiers oubliés"],
+    ["doublons", "Doublons"],
+    ["sensibles", "Documents sensibles"],
+    ["disque", "Espace disque"],
+    ["recherche", "Recherche"],
+  ] as const;
+  let tab = $state<(typeof TABS)[number][0]>("ranger");
 
   let root = $state("");
   let recursive = $state(false);
@@ -156,7 +171,7 @@
       />
       <button class="ghost" onclick={choose} disabled={busy !== ""}>Choisir…</button>
       <button class="primary" onclick={analyse} disabled={busy !== "" || root.trim() === ""}>
-        {busy === "analyse" ? "Analyse…" : "Analyser"}
+        {busy === "analyse" ? "Analyse…" : "Aperçu du rangement"}
       </button>
     </div>
     <div class="row options">
@@ -167,11 +182,29 @@
     </div>
   </section>
 
+  <nav class="tabs" aria-label="Fonctions">
+    {#each TABS as [id, label] (id)}
+      <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{label}</button>
+    {/each}
+  </nav>
+
   {#if error}
     <p class="notice danger" role="alert">{error}</p>
   {/if}
 
-  {#if current}
+  {#if tab === "oublies"}
+    <Forgotten {root} />
+  {:else if tab === "doublons"}
+    <Duplicates {root} />
+  {:else if tab === "sensibles"}
+    <Sensitive {root} />
+  {:else if tab === "disque"}
+    <DiskUsage {root} />
+  {:else if tab === "recherche"}
+    <Search {root} />
+  {/if}
+
+  {#if tab === "ranger" && current}
     <section class="preview" aria-label="Aperçu du rangement">
       <div class="summary">
         <h2>Aperçu</h2>
@@ -240,7 +273,7 @@
     </div>
   {/if}
 
-  {#if outcome}
+  {#if tab === "ranger" && outcome}
     <section class="outcome" aria-label="Résultat" role="status">
       <h2>
         {outcome.kind === "apply"
@@ -271,6 +304,8 @@
     padding: 0 1rem 6rem;
   }
   .bar {
+    user-select: none;
+    -webkit-user-select: none;
     display: flex;
     align-items: center;
     gap: 1rem;
@@ -307,6 +342,24 @@
   }
   .pick {
     padding: 2rem 0 1.25rem;
+  }
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .tabs button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--color-muted);
+    padding: 0.6rem 0.75rem;
+  }
+  .tabs button.active {
+    color: var(--color-ink);
+    border-bottom-color: var(--color-accent);
   }
   .row {
     display: flex;

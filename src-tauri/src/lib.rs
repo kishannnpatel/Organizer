@@ -96,6 +96,15 @@ fn relative(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
+/// `~` et `~/…` désignent le dossier personnel ; tout le reste est pris tel quel.
+fn expand_home(path: &str, home: &str) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some("") => PathBuf::from(home),
+        Some(rest) if rest.starts_with('/') => PathBuf::from(format!("{home}{rest}")),
+        _ => PathBuf::from(path),
+    }
+}
+
 fn skip_reason(reason: &SkipReason) -> String {
     match reason {
         SkipReason::Forbidden(reason) => reason.to_string(),
@@ -214,13 +223,17 @@ fn preview(
     if root.is_empty() {
         return Err("Choisis d'abord un dossier.".into());
     }
+    let root = expand_home(root, &state.home);
+    if !root.is_absolute() {
+        return Err("Indique un chemin complet, par exemple /Users/toi/Téléchargements.".into());
+    }
     let rules = state.rules()?;
     let depth = if recursive {
         Depth::Recursive
     } else {
         Depth::TopLevel
     };
-    let report = scan(Path::new(root), &rules, depth).map_err(|error| error.to_string())?;
+    let report = scan(&root, &rules, depth).map_err(|error| error.to_string())?;
     let plan = organizer_core::plan::propose(&report, Scheme::ByType, &rules);
     let root = plan.root.clone();
 
@@ -421,6 +434,20 @@ mod tests {
         assert!(json["core_version"].is_string());
         assert_eq!(json.as_object().map(|o| o.len()), Some(2));
         Ok(())
+    }
+
+    #[test]
+    fn tilde_means_home_and_nothing_else() {
+        assert_eq!(expand_home("~", "/Users/k"), PathBuf::from("/Users/k"));
+        assert_eq!(
+            expand_home("~/Téléchargements", "/Users/k"),
+            PathBuf::from("/Users/k/Téléchargements")
+        );
+        assert_eq!(
+            expand_home("~autre/x", "/Users/k"),
+            PathBuf::from("~autre/x")
+        );
+        assert!(!expand_home("Documents", "/Users/k").is_absolute());
     }
 
     #[test]

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "architect",
+  "model": "opencode/deepseek-v4-pro",
+  "small_model": "opencode/deepseek-v4-flash",
+  "instructions": ["CLAUDE.md", "docs/PLAN.md"],
+  "permission": {
+    "bash": {
+      "sudo *": "deny",
+      "rm -rf *": "deny",
+      "git push --force*": "deny"
+    },
+    "edit": {
+      "~/Desktop/**": "deny",
+      "~/Documents/**": "deny",
+      "~/Downloads/**": "deny"
+    }
+  }
+}

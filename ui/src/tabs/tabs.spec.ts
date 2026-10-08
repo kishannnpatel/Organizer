@@ -17,6 +17,7 @@ import DiskUsage from "./DiskUsage.svelte";
 import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
+import Rules from "./Rules.svelte";
 import Search from "./Search.svelte";
 import Sensitive from "./Sensitive.svelte";
 
@@ -181,5 +182,29 @@ describe("onglets", () => {
       actions: [{ kind: "move", path: "facture.pdf", to: "Factures/facture.pdf" }],
       twice: false,
     });
+  });
+
+  it("règles : ajout d'une règle et affichage des exemples appris", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "rule_add"
+        ? { rules: [["cours", "pdf", "Cours IUT"]], examples: [["releve-banque-mars.pdf", "Banque"]] }
+        : { rules: [], examples: [["releve-banque-mars.pdf", "Banque"]] },
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Rules, { target });
+    await settle();
+    expect(target.textContent).toContain("releve-banque-mars.pdf");
+    const inputs = target.querySelectorAll<HTMLInputElement>("input");
+    const values = ["cours", "pdf", "Cours IUT"];
+    inputs.forEach((input, i) => {
+      input.value = values[i] ?? "";
+      input.dispatchEvent(new Event("input"));
+    });
+    await settle();
+    click(target, "Ajouter la règle");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("rule_add", { nameContains: "cours", extension: "pdf", folder: "Cours IUT" });
+    expect(target.textContent).toContain("Cours IUT/");
   });
 });

@@ -13,13 +13,15 @@
     type Preview,
     type Startup,
   } from "./lib/api";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy, plural } from "./lib/format";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
   import HealthTab from "./tabs/HealthTab.svelte";
   import NewFiles from "./tabs/NewFiles.svelte";
+  import Rules from "./tabs/Rules.svelte";
+  import Summary from "./tabs/Summary.svelte";
   import Search from "./tabs/Search.svelte";
   import Sensitive from "./tabs/Sensitive.svelte";
 
@@ -31,7 +33,9 @@
     ["sensibles", "Documents sensibles"],
     ["disque", "Espace disque"],
     ["recherche", "Recherche"],
+    ["regles", "Règles et apprentissage"],
     ["sante", "Santé"],
+    ["bilan", "Bilan"],
   ] as const;
   let tab = $state<(typeof TABS)[number][0]>("ranger");
 
@@ -43,6 +47,8 @@
   const unchecked = new SvelteSet<number>();
   let outcome = $state<{ kind: "apply" | "undo"; data: Outcome } | null>(null);
   const opened = new SvelteSet<number>();
+  const overrides = new SvelteMap<number, string>();
+  const knownFolders = $derived(current ? [...new Set(current.moves.map((m) => m.folder))] : []);
   let boot = $state<Startup | null>(null);
 
   const selected = $derived(current ? current.moves.filter((m) => !unchecked.has(m.index)) : []);
@@ -88,6 +94,7 @@
       current = result.value;
       unchecked.clear();
       opened.clear();
+      overrides.clear();
     } else {
       current = null;
       error = result.error;
@@ -101,6 +108,7 @@
     const result = await apply(
       current.id,
       selected.map((m) => m.index),
+      [...overrides.entries()],
     );
     busy = "";
     if (result.ok) {
@@ -208,8 +216,12 @@
     <DiskUsage {root} />
   {:else if tab === "recherche"}
     <Search {root} />
+  {:else if tab === "regles"}
+    <Rules />
   {:else if tab === "sante"}
     <HealthTab />
+  {:else if tab === "bilan"}
+    <Summary />
   {/if}
 
   {#if tab === "ranger" && current}
@@ -246,20 +258,41 @@
                 />
                 <span class="before mono">{row.from}</span>
                 <span class="arrow" aria-hidden="true">→</span>
-                <span class="after mono">{row.to}</span>
+                <span class="after mono">
+                  {#if overrides.has(row.index)}{overrides.get(row.index)}/{row.from.split("/").pop()} <span class="pill">corrigé</span>{:else}{row.to}{/if}
+                </span>
                 <button class="why" onclick={() => flip(opened, row.index)} aria-expanded={opened.has(row.index)}>
                   Pourquoi&nbsp;?
                 </button>
                 {#if opened.has(row.index)}
                   <p class="explain small">
-                    <span class="pill">règle</span> {row.why} · {formatSize(row.size)} · politiques vérifiées
+                    <span class="pill">{row.stage}</span> {row.why} · {formatSize(row.size)} · politiques vérifiées
                   </p>
+                  <label class="explain small">
+                    Ranger plutôt dans
+                    <input
+                      class="mono folder-input"
+                      list="dossiers-connus"
+                      placeholder={row.folder}
+                      value={overrides.get(row.index) ?? ""}
+                      onchange={(e) => {
+                        const v = e.currentTarget.value.trim();
+                        if (v) overrides.set(row.index, v);
+                        else overrides.delete(row.index);
+                      }}
+                    />
+                    <span class="muted">(retenu comme exemple pour la prochaine fois)</span>
+                  </label>
                 {/if}
               </li>
             {/each}
           </ul>
         </div>
       {/each}
+
+      <datalist id="dossiers-connus">
+        {#each knownFolders as f (f)}<option value={f}></option>{/each}
+      </datalist>
 
       {#if notProposed.length > 0}
         <details class="left-alone">
@@ -527,6 +560,15 @@
     grid-column: 2 / -1;
     margin: 0;
     color: var(--color-ink-2);
+  }
+  .folder-input {
+    margin: 0 0.4rem;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    max-width: 14rem;
   }
   .pill {
     font-family: var(--font-mono);

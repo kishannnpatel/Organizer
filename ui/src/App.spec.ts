@@ -36,8 +36,8 @@ const PREVIEW = {
   id: 7,
   root: "/tmp/desordre",
   moves: [
-    { index: 0, from: "facture.pdf", to: "Factures/facture.pdf", folder: "Factures", why: "règle", size: 1200 },
-    { index: 1, from: "photo.jpg", to: "Images/photo.jpg", folder: "Images", why: "règle", size: 3000 },
+    { index: 0, stage: "règle", from: "facture.pdf", to: "Factures/facture.pdf", folder: "Factures", why: "règle", size: 1200 },
+    { index: 1, stage: "règle", from: "photo.jpg", to: "Images/photo.jpg", folder: "Images", why: "règle", size: 3000 },
   ],
   blocked: [],
   skipped: [{ path: "mon-site", detail: "dépôt git" }],
@@ -105,7 +105,7 @@ describe("App", () => {
     button(view, "Appliquer (1)").click();
     await settle();
 
-    expect(invoke).toHaveBeenCalledWith("apply", { id: 7, keep: [0] });
+    expect(invoke).toHaveBeenCalledWith("apply", { id: 7, keep: [0], overrides: [] });
     expect(view.textContent).toContain("1 fichier rangé");
     expect(button(view, "Annuler ce rangement")).toBeTruthy();
   });

@@ -404,6 +404,59 @@ fn record_outcome(
     Ok(())
 }
 
+/// Bilan d'un mois, **calculé** à partir du journal (SPEC §3.23).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MonthSummary {
+    /// « AAAA-MM » (UTC).
+    pub month: String,
+    pub moved: usize,
+    pub trashed: usize,
+    pub archived: usize,
+    /// Éléments revenus à leur place par une annulation.
+    pub undone: usize,
+}
+
+/// Bilan mois par mois de tout ce que l'organisateur a fait.
+pub fn monthly_summary(journal: &Journal) -> Result<Vec<MonthSummary>, ExecError> {
+    let state = State::read(journal)?;
+    let mut months: BTreeMap<String, MonthSummary> = BTreeMap::new();
+    for batch in state.batches.values() {
+        let month = month_of(batch.at_unix);
+        let entry = months.entry(month.clone()).or_insert_with(|| MonthSummary {
+            month,
+            ..MonthSummary::default()
+        });
+        match batch.direction {
+            Some(Direction::Apply) => {
+                entry.moved += batch.done.len();
+                entry.trashed += batch.trashed.len();
+                entry.archived += batch.archive_verified.len();
+            }
+            Some(Direction::Undo) => entry.undone += batch.done.len(),
+            None => {}
+        }
+    }
+    let restored: usize = state.restored.len();
+    if let Some(last) = months.values_mut().last() {
+        last.undone += restored;
+    }
+    Ok(months.into_values().rev().collect())
+}
+
+/// « AAAA-MM » d'une date Unix (UTC).
+fn month_of(at_unix: u64) -> String {
+    let days = i64::try_from(at_unix / 86_400).unwrap_or(0);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}")
+}
+
 /// Termine les déplacements interrompus par un crash, d'après le journal et l'état du disque.
 ///
 /// Ne supprime jamais un fichier. Le seul nom retiré est l'ancien nom d'un fichier qui a
@@ -1058,6 +1111,7 @@ struct Pending {
 #[derive(Default)]
 struct BatchState {
     root: PathBuf,
+    at_unix: u64,
     direction: Option<Direction>,
     undoes: Option<u64>,
     finished: bool,
@@ -1111,12 +1165,13 @@ impl State {
                     root,
                     direction,
                     undoes,
-                    ..
+                    at_unix,
                 } => {
                     let state = batches.entry(batch).or_default();
                     state.root = root;
                     state.direction = Some(direction);
                     state.undoes = undoes;
+                    state.at_unix = at_unix;
                 }
                 Record::DirCreated { batch, path } => {
                     batches.entry(batch).or_default().created_dirs.push(path);

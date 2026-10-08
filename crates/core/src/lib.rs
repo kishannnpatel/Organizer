@@ -11,6 +11,7 @@ pub mod exec;
 pub mod forbidden;
 pub mod identity;
 pub mod journal;
+pub mod learn;
 pub mod plan;
 pub mod policy;
 pub mod scan;

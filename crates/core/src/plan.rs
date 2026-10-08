@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::forbidden::{ForbiddenReason, ForbiddenRules, Platform};
 use crate::identity::FileIdentity;
+use crate::learn::{Decision, Learning};
 use crate::scan::{ScanReport, SkipReason, Skipped};
 
 /// Schéma de rangement (docs/SPEC.md §3.3). Le classement par date arrive avec l'EXIF.
@@ -111,6 +112,18 @@ pub struct PlannedMove {
     pub category: Category,
     /// Identité de la source au moment du scan, revérifiée juste avant d'agir.
     pub identity: FileIdentity,
+    /// D'où vient la destination : règle, règle de l'utilisateur ou ressemblance.
+    pub stage: Stage,
+    /// Explication affichée dans « Pourquoi ? ».
+    pub why: String,
+}
+
+/// Étage de la cascade qui a décidé (SPEC §3.13 ; pas encore d'étage LLM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Rule,
+    UserRule,
+    Similarity,
 }
 
 /// Pourquoi un déplacement n'est pas proposé alors que le fichier est candidat.
@@ -150,6 +163,16 @@ pub struct Plan {
 /// de catégorie : un aperçu ne propose jamais d'écrire à travers un lien ou dans un
 /// dossier interdit.
 pub fn propose(report: &ScanReport, scheme: Scheme, rules: &ForbiddenRules) -> Plan {
+    propose_learned(report, scheme, rules, &Learning::default())
+}
+
+/// Comme `propose`, en tenant compte des règles de l'utilisateur et de ses rangements passés.
+pub fn propose_learned(
+    report: &ScanReport,
+    scheme: Scheme,
+    rules: &ForbiddenRules,
+    learning: &Learning,
+) -> Plan {
     let Scheme::ByType = scheme;
     let case_insensitive = rules.platform() != Platform::Linux;
     let mut plan = Plan {
@@ -160,7 +183,27 @@ pub fn propose(report: &ScanReport, scheme: Scheme, rules: &ForbiddenRules) -> P
     };
     for file in &report.files {
         let category = Category::of(&file.path);
-        let folder = report.root.join(category.folder_name());
+        let (folder_name, stage, why) = match learning.decide(&file.path) {
+            Some((folder, Decision::UserRule(description))) => {
+                (folder, Stage::UserRule, description)
+            }
+            Some((folder, Decision::Similar { similar, score })) => (
+                folder.clone(),
+                Stage::Similarity,
+                format!(
+                    "ressemble à {} fichier(s) que tu as rangé(s) dans {folder}/ : {} (similarité {:.0} %)",
+                    similar.len(),
+                    similar.join(", "),
+                    score * 100.0
+                ),
+            ),
+            None => (
+                category.folder_name().to_owned(),
+                Stage::Rule,
+                category.reason().to_owned(),
+            ),
+        };
+        let folder = report.root.join(&folder_name);
         // Déjà sous son dossier de catégorie, même dans un sous-dossier choisi par
         // l'utilisateur : on n'y touche pas.
         if is_inside(&file.path, &folder, case_insensitive) {
@@ -188,6 +231,8 @@ pub fn propose(report: &ScanReport, scheme: Scheme, rules: &ForbiddenRules) -> P
                 to,
                 category,
                 identity: file.identity.clone(),
+                stage,
+                why,
             });
         }
     }
@@ -310,12 +355,16 @@ mod tests {
                     to: "/r/Documents/rapport.pdf".into(),
                     category: Category::Documents,
                     identity: identity(),
+                    stage: Stage::Rule,
+                    why: Category::Documents.reason().to_owned(),
                 },
                 PlannedMove {
                     from: "/r/photo.HEIC".into(),
                     to: "/r/Images/photo.HEIC".into(),
                     category: Category::Images,
                     identity: identity(),
+                    stage: Stage::Rule,
+                    why: Category::Images.reason().to_owned(),
                 },
             ]
         );

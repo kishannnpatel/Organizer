@@ -562,3 +562,26 @@ fn a_parent_folder_swapped_for_a_link_after_the_review_is_refused() -> TestResul
     assert!(!file.exists() || fs::read_to_string(&file)? == "pas à moi");
     Ok(())
 }
+
+// Bilan mensuel : calculé à partir du journal, jamais estimé.
+#[test]
+fn the_monthly_summary_counts_what_really_happened() -> TestResult {
+    let sandbox = Sandbox::new()?;
+    sandbox.write("a.pdf", "a")?;
+    sandbox.write("b.txt", "b")?;
+    let mut journal = sandbox.journal()?;
+    execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
+    )?;
+    undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
+
+    let months = organizer_core::exec::monthly_summary(&journal)?;
+
+    assert_eq!(months.len(), 1);
+    assert_eq!((months[0].moved, months[0].undone), (2, 2));
+    assert_eq!(months[0].month.len(), 7);
+    Ok(())
+}

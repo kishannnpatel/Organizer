@@ -12,6 +12,7 @@ use organizer_core::exec::{self, BatchReport};
 use organizer_core::forbidden::{ForbiddenRules, Platform, UserDirs};
 use organizer_core::identity::FileIdentity;
 use organizer_core::journal::Journal;
+use organizer_core::learn::{Learning, UserRule};
 use organizer_core::plan::{BlockReason, Plan, Scheme};
 use organizer_core::policy::Action;
 use organizer_core::policy::{Consent, Origin, PolicyConfig, PolicyContext, Proposal, review};
@@ -39,6 +40,7 @@ struct Item {
 /// Un déplacement proposé, tel que l'aperçu l'affiche.
 #[derive(Debug, Serialize)]
 struct MoveRow {
+    stage: String,
     index: usize,
     from: String,
     to: String,
@@ -74,6 +76,7 @@ struct StartupDto {
 /// État de l'application : journal ouvert (verrouillé), aperçus en attente de validation.
 struct AppState {
     journal: Mutex<Result<Journal, String>>,
+    learning_path: PathBuf,
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
     previews: Mutex<HashMap<u64, Plan>>,
     next_preview: AtomicU64,
@@ -81,6 +84,22 @@ struct AppState {
 }
 
 impl AppState {
+    /// Règles et exemples appris (fichier absent = rien d'appris).
+    fn learning(&self) -> Result<Learning, String> {
+        match std::fs::read_to_string(&self.learning_path) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("apprentissage illisible : {e}"))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Learning::default()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn save_learning(&self, learning: &Learning) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(learning).map_err(|e| e.to_string())?;
+        std::fs::write(&self.learning_path, text).map_err(|e| e.to_string())
+    }
+
     fn rules(&self) -> Result<ForbiddenRules, String> {
         ForbiddenRules::new(
             Platform::current(),
@@ -240,7 +259,8 @@ fn preview(
         Depth::TopLevel
     };
     let report = scan(&root, &rules, depth).map_err(|error| error.to_string())?;
-    let plan = organizer_core::plan::propose(&report, Scheme::ByType, &rules);
+    let learning = state.learning()?;
+    let plan = organizer_core::plan::propose_learned(&report, Scheme::ByType, &rules, &learning);
     let root = plan.root.clone();
 
     // Revue anticipée : ce que les politiques refuseraient est montré tout de suite.
@@ -278,8 +298,18 @@ fn preview(
             index,
             from: relative(&root, &m.from),
             to: relative(&root, &m.to),
-            folder: m.category.folder_name().to_owned(),
-            why: m.category.reason().to_owned(),
+            folder: m
+                .to
+                .parent()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            why: m.why.clone(),
+            stage: match m.stage {
+                organizer_core::plan::Stage::Rule => "règle".into(),
+                organizer_core::plan::Stage::UserRule => "ta règle".into(),
+                organizer_core::plan::Stage::Similarity => "ressemblance".into(),
+            },
             size: m.identity.size,
         })
         .collect();
@@ -314,6 +344,7 @@ fn apply(
     state: tauri::State<'_, AppState>,
     id: u64,
     keep: Vec<usize>,
+    overrides: Option<Vec<(usize, String)>>,
 ) -> Result<ResultDto, String> {
     if keep.is_empty() {
         return Err("Aucun fichier sélectionné.".into());
@@ -325,6 +356,18 @@ fn apply(
         .map_err(|_| "état interne indisponible".to_owned())?
         .remove(&id)
         .ok_or("Cet aperçu n'est plus valable : relance l'analyse.")?;
+    // Destinations corrigées par l'utilisateur : appliquées et retenues comme exemples.
+    let mut learning = state.learning()?;
+    for (index, folder) in overrides.unwrap_or_default() {
+        let folder = organizer_core::learn::valid_folder(&folder)?;
+        if let Some(m) = plan.moves.get_mut(index)
+            && let Some(name) = m.from.file_name().map(|n| n.to_os_string())
+        {
+            m.to = plan.root.join(&folder).join(&name);
+            learning.remember(&name.to_string_lossy(), &folder)?;
+        }
+    }
+    state.save_learning(&learning)?;
     plan.moves = plan
         .moves
         .into_iter()
@@ -762,6 +805,109 @@ fn watch_stop(state: tauri::State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+struct LearningDto {
+    rules: Vec<(Option<String>, Option<String>, String)>,
+    examples: Vec<(String, String)>,
+}
+
+fn learning_dto(learning: &Learning) -> LearningDto {
+    LearningDto {
+        rules: learning
+            .rules
+            .iter()
+            .map(|r| {
+                (
+                    r.name_contains.clone(),
+                    r.extension.clone(),
+                    r.folder.clone(),
+                )
+            })
+            .collect(),
+        examples: learning
+            .examples
+            .iter()
+            .map(|e| (e.name.clone(), e.folder.clone()))
+            .collect(),
+    }
+}
+
+/// Règles et exemples appris : consultables, effaçables.
+#[tauri::command]
+fn learning_get(state: tauri::State<'_, AppState>) -> Result<LearningDto, String> {
+    Ok(learning_dto(&state.learning()?))
+}
+
+/// Ajoute une règle « si … alors ranger dans … ».
+#[tauri::command]
+fn rule_add(
+    state: tauri::State<'_, AppState>,
+    name_contains: Option<String>,
+    extension: Option<String>,
+    folder: String,
+) -> Result<LearningDto, String> {
+    let mut learning = state.learning()?;
+    learning.add_rule(UserRule {
+        name_contains,
+        extension,
+        folder,
+    })?;
+    state.save_learning(&learning)?;
+    Ok(learning_dto(&learning))
+}
+
+/// Retire une règle de l'utilisateur.
+#[tauri::command]
+fn rule_remove(state: tauri::State<'_, AppState>, index: usize) -> Result<LearningDto, String> {
+    let mut learning = state.learning()?;
+    if index < learning.rules.len() {
+        learning.rules.remove(index);
+    }
+    state.save_learning(&learning)?;
+    Ok(learning_dto(&learning))
+}
+
+/// Oublie un exemple appris.
+#[tauri::command]
+fn example_remove(state: tauri::State<'_, AppState>, index: usize) -> Result<LearningDto, String> {
+    let mut learning = state.learning()?;
+    if index < learning.examples.len() {
+        learning.examples.remove(index);
+    }
+    state.save_learning(&learning)?;
+    Ok(learning_dto(&learning))
+}
+
+#[derive(Debug, Serialize)]
+struct MonthDto {
+    month: String,
+    moved: usize,
+    trashed: usize,
+    archived: usize,
+    undone: usize,
+}
+
+/// Bilan mois par mois, calculé à partir du journal.
+#[tauri::command(async)]
+fn summary(state: tauri::State<'_, AppState>) -> Result<Vec<MonthDto>, String> {
+    let guard = state
+        .journal
+        .lock()
+        .map_err(|_| "journal indisponible".to_owned())?;
+    let journal = guard.as_ref().map_err(|error| error.clone())?;
+    Ok(exec::monthly_summary(journal)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|m| MonthDto {
+            month: m.month,
+            moved: m.moved,
+            trashed: m.trashed,
+            archived: m.archived,
+            undone: m.undone,
+        })
+        .collect())
+}
+
 fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -783,6 +929,11 @@ pub fn run() {
                 .unwrap_or_default();
             app.manage(AppState {
                 journal: Mutex::new(open_journal(app.handle())),
+                learning_path: app
+                    .path()
+                    .app_data_dir()
+                    .map(|d| d.join("apprentissage.json"))
+                    .unwrap_or_else(|_| PathBuf::from("apprentissage.json")),
                 watcher: Mutex::new(None),
                 previews: Mutex::new(HashMap::new()),
                 next_preview: AtomicU64::new(1),
@@ -805,7 +956,12 @@ pub fn run() {
             act,
             health,
             watch_start,
-            watch_stop
+            watch_stop,
+            learning_get,
+            rule_add,
+            rule_remove,
+            example_remove,
+            summary
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

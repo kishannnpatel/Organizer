@@ -16,6 +16,7 @@ export interface Item {
 /** Un déplacement proposé par l'aperçu. */
 export interface MoveRow {
   index: number;
+  stage: string;
   from: string;
   to: string;
   folder: string;
@@ -65,8 +66,9 @@ export const startup = () => call<Startup>("startup");
 /** Analyse `root` et calcule l'aperçu, sans rien modifier. */
 export const preview = (root: string, recursive: boolean) =>
   call<Preview>("preview", { root, recursive });
-/** Applique l'aperçu `id`, limité aux lignes `keep`. */
-export const apply = (id: number, keep: number[]) => call<Outcome>("apply", { id, keep });
+/** Applique l'aperçu `id`, limité aux lignes `keep`, avec les dossiers corrigés à la main. */
+export const apply = (id: number, keep: number[], overrides: [number, string][] = []) =>
+  call<Outcome>("apply", { id, keep, overrides });
 /** Annule le dernier rangement. */
 export const undo = () => call<Outcome>("undo");
 /** Crée un dossier de démonstration en désordre et renvoie son chemin. */
@@ -162,3 +164,35 @@ export interface NewFile {
 export const watchStart = (root: string) => call<null>("watch_start", { root });
 /** Arrête la surveillance. */
 export const watchStop = () => call<null>("watch_stop");
+
+/** Règles « si … alors … » et exemples appris. */
+export interface Learning {
+  rules: [string | null, string | null, string][];
+  examples: [string, string][];
+}
+
+/** Ce que l'organisateur a appris. */
+export const learningGet = () => call<Learning>("learning_get");
+/** Ajoute une règle. */
+export const ruleAdd = (nameContains: string, extension: string, folder: string) =>
+  call<Learning>("rule_add", {
+    nameContains: nameContains.trim() || null,
+    extension: extension.trim() || null,
+    folder,
+  });
+/** Retire une règle. */
+export const ruleRemove = (index: number) => call<Learning>("rule_remove", { index });
+/** Oublie un exemple. */
+export const exampleRemove = (index: number) => call<Learning>("example_remove", { index });
+
+/** Bilan d'un mois, calculé à partir du journal. */
+export interface Month {
+  month: string;
+  moved: number;
+  trashed: number;
+  archived: number;
+  undone: number;
+}
+
+/** Bilan mois par mois. */
+export const summary = () => call<Month[]>("summary");

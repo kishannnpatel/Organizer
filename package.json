@@ -1,0 +1,8 @@
+{
+  "name": "organizer",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "check:quick": "bash scripts/check-quick.sh"
+  }
+}

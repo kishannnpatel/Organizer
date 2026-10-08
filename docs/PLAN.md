@@ -277,8 +277,16 @@ complet dans `docs/RECHERCHE-PHASE0.md` (crates.io et npm). Points d'attention :
   le protocole documenté par smcFanControl et MacFanControl (MIT).
 - `battery` est abandonnée depuis 2020 ⇒ `starship-battery` (son fork maintenu).
 - TypeScript 7 est sorti en juillet 2026 : la compatibilité de typescript-eslint 8.71 est à
-  vérifier à l'incrément 0. Sinon, on fige TypeScript 5.x.
+  vérifier à l'incrément 0 (résultat ci-dessous : TypeScript 6.0.3).
 - Polices d'interface embarquées dans l'app (licence OFL), pas de chargement réseau.
+
+Ajoutées à l'incrément 0, pour l'outillage seulement (vérifiées sur npm le 2026-10-08) :
+`tauri-build` 2.7.1 (Apache-2.0 OR MIT, compagnon de `tauri`), `serde` 1 (MIT OR Apache-2.0,
+sérialisation des réponses des commandes), `serde_json` 1.0.151 (tests de contrat),
+`@sveltejs/vite-plugin-svelte` 7.3.1, `jsdom` 30.1.2 (environnement des tests Vitest), `svelte-check` 4.7.6, `@tsconfig/svelte`
+5.0.8, `eslint-plugin-svelte` 3.23.0, `@eslint/js` 10.0.1, `globals` 17.13.0 — licences MIT sauf mention.
+**TypeScript figé en 6.0.3** : typescript-eslint 8.71 exige `<6.1` et svelte-check `^5 || ^6`,
+donc TypeScript 7 est exclu pour l'instant.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Bloque le commit si `npm run check` n'est pas vert. Branché par `npm install` (prepare).
+set -euo pipefail
+
+# /usr/bin/git (raccourci xcrun d'Apple) injecte SDKROOT, CPATH et LIBRARY_PATH vers le SDK
+# des Command Line Tools ; le linker de Xcode le refuse alors que le shell normal compile.
+# On rend au hook l'environnement d'un terminal ordinaire.
+unset SDKROOT CPATH LIBRARY_PATH
+# Clients git graphiques : PATH minimal, sans rustup.
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
+
+npm run -s check

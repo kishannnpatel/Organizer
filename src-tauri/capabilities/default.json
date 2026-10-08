@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Droits de la fenêtre principale : le jeu core:default de Tauri (événements, fenêtre, chemins, app — essentiellement en lecture), aucun plugin.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

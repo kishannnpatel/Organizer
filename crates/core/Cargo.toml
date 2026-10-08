@@ -1,0 +1,9 @@
+[package]
+name = "organizer-core"
+description = "Cœur de l'organisateur : aucune dépendance à un système d'exploitation."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

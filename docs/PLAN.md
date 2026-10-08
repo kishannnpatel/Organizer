@@ -295,6 +295,12 @@ RECHERCHE-PHASE0.md.
 Incrément 2 : `serde` 1 et `serde_json` 1.0.151 passent dans `organizer-core` (journal
 JSONL), en plus des tests de contrat.
 
+Incrément 3 : `zip` 8.6.0 (MIT, archives, compression deflate seule) dans le cœur ; nouveau
+crate `organizer-os` avec `objc2` 0.6.5 + `objc2-foundation` 0.3.2 (MIT, corbeille macOS)
+et `trash` 5.2.9 (MIT, corbeille freedesktop, **Linux seulement** : sous Windows la corbeille
+est désactivée jusqu'au bloc W, le Shell pouvant supprimer définitivement sur clé USB ou
+partage réseau).
+
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
 ---
@@ -391,6 +397,10 @@ et `System Volume Information` interdits ; `%SystemRoot%` fourni par l'adaptateu
   que la copie vérifiée n'existe pas. Sous Windows, sans identifiant de fichier dans `std`
   stable, l'identité se réduit à taille + date : un fichier modifié après le rangement n'y
   est plus annulable, et la reprise après crash n'y retire jamais un nom (doublons signalés).
+- **R8** — Corbeille (incrément 3) : la vraie corbeille macOS n'est testée qu'en CI (le
+  test toucherait la corbeille de la session) ; sous Linux, seuls les éléments situés sur
+  le même volume que la corbeille personnelle sont acceptés ; un élément mis à la
+  corbeille juste avant un crash est signalé mais ne peut être restauré qu'à la main.
 - **R6** — Calibration : le jeu de démo est synthétique. La précision mesurée dessus n'est
   pas la précision réelle, d'où le bilan mensuel (§3.23), qui mesure la vraie précision sur
   ton PC.

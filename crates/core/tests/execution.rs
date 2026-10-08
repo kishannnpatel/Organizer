@@ -12,11 +12,17 @@ use organizer_core::journal::{Direction, Journal, Record};
 use organizer_core::plan::{Plan, Scheme, propose};
 use organizer_core::scan::{Depth, scan};
 
+mod common;
+
+use common::DirTrash;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Sandbox {
     _dir: tempfile::TempDir,
     _journal_dir: tempfile::TempDir,
+    _trash_dir: tempfile::TempDir,
+    trash: DirTrash,
     root: PathBuf,
     journal_path: PathBuf,
     rules: ForbiddenRules,
@@ -32,7 +38,12 @@ impl Sandbox {
             .tempdir()?;
         let root = dir.path().canonicalize()?;
         let rules = rules_for(&root)?;
+        let trash_dir = tempfile::Builder::new()
+            .prefix("organizer-trash-")
+            .tempdir()?;
         Ok(Sandbox {
+            trash: DirTrash::new(trash_dir.path()),
+            _trash_dir: trash_dir,
             journal_path: journal_dir.path().join("journal.jsonl"),
             _dir: dir,
             _journal_dir: journal_dir,
@@ -96,7 +107,7 @@ fn undo_puts_the_twenty_files_back_where_they_were() -> TestResult {
     assert_eq!(applied.moved.len(), 20, "{:?}", applied.failed);
     assert!(names.iter().all(|name| !sandbox.root.join(name).exists()));
 
-    let undone = undo_last(&mut journal, &sandbox.rules)?;
+    let undone = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
     assert_eq!(undone.moved.len(), 20, "{:?}", undone.failed);
     for (i, name) in names.iter().enumerate() {
         assert_eq!(read(&sandbox.root.join(name))?, format!("contenu {i}"));
@@ -109,7 +120,7 @@ fn undo_puts_the_twenty_files_back_where_they_were() -> TestResult {
     assert!(leftovers.is_empty(), "{leftovers:?}");
     // Rien de plus à annuler.
     assert!(matches!(
-        undo_last(&mut journal, &sandbox.rules),
+        undo_last(&mut journal, &sandbox.rules, &sandbox.trash),
         Err(ExecError::NothingToUndo)
     ));
     Ok(())
@@ -234,7 +245,7 @@ fn undo_never_overwrites_a_file_that_took_the_original_place() -> TestResult {
     )?;
     sandbox.write("notes.txt", "nouvelles")?;
 
-    let report = undo_last(&mut journal, &sandbox.rules)?;
+    let report = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
 
     assert_eq!(report.moved.len(), 1);
     assert_eq!(read(&sandbox.root.join("notes.txt"))?, "nouvelles");
@@ -254,7 +265,7 @@ fn undo_keeps_a_created_folder_that_is_no_longer_empty() -> TestResult {
     )?;
     sandbox.write("Documents/ajout-utilisateur.pdf", "à garder")?;
 
-    let report = undo_last(&mut journal, &sandbox.rules)?;
+    let report = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
 
     assert_eq!(report.kept_dirs, vec![sandbox.root.join("Documents")]);
     assert_eq!(
@@ -300,7 +311,7 @@ fn after_a_crash_before_acting_the_file_is_where_it_was() -> TestResult {
         ),
         Err(ExecError::NeedsRecovery)
     ));
-    let report = recover(&mut journal)?;
+    let report = recover(&mut journal, &sandbox.trash)?;
 
     assert_eq!(report.not_started, vec![from.clone()]);
     assert_eq!(read(&from)?, "a");
@@ -328,7 +339,7 @@ fn after_a_crash_between_link_and_unlink_the_move_is_completed() -> TestResult {
     fs::create_dir(sandbox.root.join("Documents"))?;
     fs::hard_link(&from, &to)?;
 
-    let report = recover(&mut journal)?;
+    let report = recover(&mut journal, &sandbox.trash)?;
 
     assert_eq!(report.completed.len(), 1);
     assert!(!from.exists());
@@ -347,11 +358,11 @@ fn after_a_crash_once_the_move_was_done_it_is_recorded_as_done() -> TestResult {
     fs::hard_link(&from, &to)?;
     fs::remove_file(&from)?;
 
-    let report = recover(&mut journal)?;
+    let report = recover(&mut journal, &sandbox.trash)?;
 
     assert_eq!(report.completed.len(), 1);
     // Le déplacement terminé par la reprise peut être annulé comme les autres.
-    let undone = undo_last(&mut journal, &sandbox.rules)?;
+    let undone = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
     assert_eq!(undone.moved.len(), 1);
     assert_eq!(read(&from)?, "a");
     Ok(())
@@ -365,7 +376,7 @@ fn a_crash_never_deletes_a_different_file_found_at_the_destination() -> TestResu
     let mut journal = sandbox.journal()?;
     interrupted_batch(&mut journal, &sandbox.root, &from, &to)?;
 
-    let report = recover(&mut journal)?;
+    let report = recover(&mut journal, &sandbox.trash)?;
 
     assert_eq!(report.not_started, vec![from.clone()]);
     assert_eq!(read(&from)?, "le mien");
@@ -389,12 +400,12 @@ fn an_interrupted_undo_can_be_resumed_for_the_files_left_behind() -> TestResult 
     let renamed_b = sandbox.root.join("Documents/b-renomme.pdf");
     fs::rename(&moved_b, &renamed_b)?;
 
-    let first = undo_last(&mut journal, &sandbox.rules)?;
+    let first = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
     assert_eq!(first.moved.len(), 1);
     assert_eq!(first.failed[0].error, MoveError::SourceMissing);
 
     fs::rename(&renamed_b, &moved_b)?;
-    let second = undo_last(&mut journal, &sandbox.rules)?;
+    let second = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
     assert_eq!(second.moved.len(), 1, "seul b.pdf restait à faire revenir");
     assert_eq!(read(&sandbox.root.join("a.pdf"))?, "a");
     assert_eq!(read(&sandbox.root.join("b.pdf"))?, "b");
@@ -487,7 +498,7 @@ fn after_a_crash_a_new_file_at_the_old_name_does_not_hide_a_finished_move() -> T
     // L'utilisateur retélécharge un fichier du même nom.
     fs::write(&from, "retéléchargée")?;
 
-    let report = recover(&mut journal)?;
+    let report = recover(&mut journal, &sandbox.trash)?;
 
     assert_eq!(report.completed.len(), 1);
     assert_eq!(read(&from)?, "retéléchargée");

@@ -22,10 +22,13 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::archive::{self, ArchiveSummary};
 use crate::forbidden::{ForbiddenReason, ForbiddenRules};
 use crate::identity::FileIdentity;
 use crate::journal::{Direction, Journal, JournalError, Record};
 use crate::plan::Plan;
+use crate::scan::{self, Depth, ScanError, SkipReason};
+use crate::trash::{RestoreError, Trash, TrashedItem};
 
 /// Nombre maximal de noms essayés (« (2) », « (3) »…) avant d'abandonner un fichier.
 const MAX_NUMBERED_NAMES: u32 = 999;
@@ -56,6 +59,12 @@ pub enum MoveError {
     /// Nom de fichier non UTF-8 : le journal ne saurait pas le noter fidèlement.
     NotUtf8,
     TooManyNameConflicts,
+    /// Le dossier contient une zone interdite (dépôt git, paquet macOS…).
+    ForbiddenContent(PathBuf, ForbiddenReason),
+    /// La corbeille du système a refusé ; l'élément est resté en place.
+    TrashFailed(String),
+    /// L'archive n'a pas pu être écrite ou ne correspond pas au dossier ; l'original est intact.
+    Archive(String),
     /// Le fichier existe sous ses deux noms ; `recover` terminera le déplacement.
     Interrupted(String),
     Io(String),
@@ -86,6 +95,15 @@ impl fmt::Display for MoveError {
             ),
             MoveError::NotUtf8 => f.write_str("nom de fichier non pris en charge (non UTF-8)"),
             MoveError::TooManyNameConflicts => f.write_str("trop de fichiers du même nom"),
+            MoveError::ForbiddenContent(path, reason) => {
+                write!(
+                    f,
+                    "contient une zone interdite ({reason}) : {}",
+                    path.display()
+                )
+            }
+            MoveError::TrashFailed(message) => write!(f, "corbeille indisponible : {message}"),
+            MoveError::Archive(message) => write!(f, "archivage impossible : {message}"),
             MoveError::Interrupted(message) => write!(
                 f,
                 "déplacement interrompu, le fichier existe sous ses deux noms (reprise \
@@ -111,6 +129,10 @@ pub struct BatchReport {
     pub failed: Vec<Failed>,
     /// Dossiers créés par le rangement et laissés en place à l'annulation (non vides).
     pub kept_dirs: Vec<PathBuf>,
+    /// Éléments mis à la corbeille par ce lot.
+    pub trashed: Vec<TrashedItem>,
+    /// Archives écrites et vérifiées : (dossier, archive, contenu).
+    pub archives: Vec<(PathBuf, PathBuf, ArchiveSummary)>,
 }
 
 impl BatchReport {
@@ -120,8 +142,31 @@ impl BatchReport {
             moved: Vec::new(),
             failed: Vec::new(),
             kept_dirs: Vec::new(),
+            trashed: Vec::new(),
+            archives: Vec::new(),
         }
     }
+}
+
+/// Accord explicite de l'utilisateur, exigé pour toute mise à la corbeille et tout
+/// archivage. L'interface ou la CLI ne le construisent qu'après avoir montré la liste
+/// exacte des éléments concernés.
+#[derive(Debug)]
+pub struct UserConfirmation(());
+
+impl UserConfirmation {
+    /// L'utilisateur a vu la liste et confirmé.
+    pub fn given() -> Self {
+        UserConfirmation(())
+    }
+}
+
+/// Un élément à mettre à la corbeille. Pour un fichier, l'identité vue dans l'aperçu est
+/// revérifiée ; un dossier est réinspecté (aucune zone interdite à l'intérieur).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashRequest {
+    pub path: PathBuf,
+    pub identity: Option<FileIdentity>,
 }
 
 /// Un cas que la reprise n'a pas tranché seule.
@@ -225,12 +270,17 @@ pub fn apply(
 /// place d'origine (avec « (2) » si elle a été reprise entre-temps), puis les dossiers
 /// créés par le rangement sont retirés s'ils sont vides. Une annulation partielle (fichier
 /// modifié, crash…) peut être relancée : seuls les fichiers pas encore revenus sont traités.
-pub fn undo_last(journal: &mut Journal, rules: &ForbiddenRules) -> Result<BatchReport, ExecError> {
+pub fn undo_last(
+    journal: &mut Journal,
+    rules: &ForbiddenRules,
+    trash: &dyn Trash,
+) -> Result<BatchReport, ExecError> {
     ensure_clean(journal)?;
     let state = State::read(journal)?;
     let target = state.last_undoable().ok_or(ExecError::NothingToUndo)?;
     let info = &state.batches[&target];
     let remaining = state.remaining_moves(target);
+    let to_restore = state.remaining_trashed(target);
 
     let mut batch = Batch::start(journal, rules, &info.root, Direction::Undo, Some(target))?;
     let mut report = BatchReport::new(batch.id);
@@ -238,6 +288,60 @@ pub fn undo_last(journal: &mut Journal, rules: &ForbiddenRules) -> Result<BatchR
         // Même fichier physique qu'au rangement (l'utilisateur a pu le modifier depuis).
         let result = batch.move_file(&current, &original, |now| now.same_file_as(&identity));
         record_outcome(&mut report, &current, result)?;
+    }
+    let mut restored_originals: BTreeSet<PathBuf> = BTreeSet::new();
+    for (seq, item) in to_restore.into_iter().rev() {
+        let from = item
+            .in_trash
+            .clone()
+            .unwrap_or_else(|| item.original.clone());
+        match trash.restore(&item) {
+            Ok(()) => {
+                batch.journal.append(&Record::Restored {
+                    batch: batch.id,
+                    target_batch: target,
+                    target_seq: seq,
+                })?;
+                restored_originals.insert(item.original.clone());
+                report.moved.push(Moved {
+                    from,
+                    to: item.original.clone(),
+                });
+            }
+            Err(error) => {
+                if let RestoreError::Gone(_) = error {
+                    // Plus restaurable : on ne bloquera pas les annulations suivantes.
+                    batch.journal.append(&Record::RestoreGivenUp {
+                        batch: batch.id,
+                        target_batch: target,
+                        target_seq: seq,
+                    })?;
+                }
+                report.failed.push(Failed {
+                    from,
+                    error: MoveError::TrashFailed(error.to_string()),
+                });
+            }
+        }
+    }
+    // Une archive n'a plus lieu d'être quand **son** dossier vient d'être restauré : elle part
+    // à la corbeille, si c'est bien le fichier créé par le rangement.
+    for (folder, archive_path, created) in &info.verified_archives() {
+        let ours = fs::symlink_metadata(archive_path).is_ok_and(|meta| {
+            created
+                .as_ref()
+                .is_some_and(|created| FileIdentity::of(&meta).same_file_as(created))
+        });
+        if restored_originals.contains(folder) && ours {
+            match batch.trash_one(trash, archive_path, None) {
+                Ok(item) => report.trashed.push(item),
+                Err(Failure::File(error)) => report.failed.push(Failed {
+                    from: archive_path.clone(),
+                    error,
+                }),
+                Err(Failure::Journal(error)) => return Err(error.into()),
+            }
+        }
     }
     for dir in info.created_dirs.iter().rev() {
         // Un journal modifié à la main ne doit pas faire retirer un dossier ailleurs.
@@ -257,6 +361,70 @@ pub fn undo_last(journal: &mut Journal, rules: &ForbiddenRules) -> Result<BatchR
         if fs::remove_dir(dir).is_err() {
             report.kept_dirs.push(dir.clone());
         }
+    }
+    batch.finish()?;
+    Ok(report)
+}
+
+/// Met à la corbeille du système les éléments demandés, après accord de l'utilisateur.
+/// Ne supprime jamais définitivement et ne vide jamais la corbeille.
+pub fn trash_items(
+    journal: &mut Journal,
+    rules: &ForbiddenRules,
+    trash: &dyn Trash,
+    root: &Path,
+    items: &[TrashRequest],
+    _confirmation: UserConfirmation,
+) -> Result<BatchReport, ExecError> {
+    ensure_clean(journal)?;
+    let mut batch = Batch::start(journal, rules, root, Direction::Apply, None)?;
+    let mut report = BatchReport::new(batch.id);
+    for item in items {
+        match batch.trash_one(trash, &item.path, item.identity.as_ref()) {
+            Ok(trashed) => report.trashed.push(trashed),
+            Err(Failure::File(error)) => report.failed.push(Failed {
+                from: item.path.clone(),
+                error,
+            }),
+            Err(Failure::Journal(error)) => return Err(error.into()),
+        }
+    }
+    batch.finish()?;
+    Ok(report)
+}
+
+/// Archive `folder` en `.zip` à côté de lui, relit l'archive, et seulement si elle est
+/// identique au dossier, met le dossier à la corbeille (jamais de suppression).
+pub fn archive_folder(
+    journal: &mut Journal,
+    rules: &ForbiddenRules,
+    trash: &dyn Trash,
+    root: &Path,
+    folder: &Path,
+    _confirmation: UserConfirmation,
+) -> Result<BatchReport, ExecError> {
+    ensure_clean(journal)?;
+    let mut batch = Batch::start(journal, rules, root, Direction::Apply, None)?;
+    let mut report = BatchReport::new(batch.id);
+    match batch.archive_one(trash, folder) {
+        Ok((archive_path, summary, trashed)) => {
+            report
+                .archives
+                .push((folder.to_path_buf(), archive_path, summary));
+            match trashed {
+                Ok(item) => report.trashed.push(item),
+                // Archive vérifiée, mais le dossier n'a pas pu partir : les deux restent.
+                Err(error) => report.failed.push(Failed {
+                    from: folder.to_path_buf(),
+                    error,
+                }),
+            }
+        }
+        Err(Failure::File(error)) => report.failed.push(Failed {
+            from: folder.to_path_buf(),
+            error,
+        }),
+        Err(Failure::Journal(error)) => return Err(error.into()),
     }
     batch.finish()?;
     Ok(report)
@@ -285,10 +453,12 @@ fn record_outcome(
 ///
 /// Ne supprime jamais un fichier. Le seul nom retiré est l'ancien nom d'un fichier qui a
 /// déjà son nouveau nom, et seulement quand l'inode prouve qu'il s'agit du même fichier.
-pub fn recover(journal: &mut Journal) -> Result<RecoveryReport, ExecError> {
+pub fn recover(journal: &mut Journal, trash: &dyn Trash) -> Result<RecoveryReport, ExecError> {
     let state = State::read(journal)?;
     let mut report = RecoveryReport::default();
     let mut still_open: BTreeSet<u64> = BTreeSet::new();
+    recover_trash(journal, &state, &mut report)?;
+    recover_archives(journal, &state, trash, &mut report)?;
     for pending in state.pending_intents() {
         let done = Record::Done {
             batch: pending.batch,
@@ -375,9 +545,86 @@ pub fn recover(journal: &mut Journal) -> Result<RecoveryReport, ExecError> {
     Ok(report)
 }
 
+/// Mises à la corbeille interrompues : l'élément est-il encore là ?
+fn recover_trash(
+    journal: &mut Journal,
+    state: &State,
+    report: &mut RecoveryReport,
+) -> Result<(), JournalError> {
+    for (batch, seq, path, identity) in state.pending_trash() {
+        if fs::symlink_metadata(&path).is_ok() {
+            report.not_started.push(path);
+            journal.append(&Record::Abandoned { batch, seq })?;
+        } else {
+            // Parti à la corbeille juste avant le crash, sans que l'OS ait dit où : on
+            // l'inscrit, mais seule une restauration à la main est sûre.
+            let item = TrashedItem {
+                original: path.clone(),
+                in_trash: None,
+                os_id: None,
+                identity,
+                at_unix: 0,
+            };
+            report.needs_attention.push(Attention {
+                from: path.clone(),
+                to: path,
+                message: "mis à la corbeille juste avant l'interruption : à restaurer à la \
+                          main depuis la corbeille si besoin"
+                    .into(),
+            });
+            journal.append(&Record::Trashed { batch, seq, item })?;
+        }
+    }
+    Ok(())
+}
+
+/// Archivages interrompus avant la fin de la vérification : l'archive, peut-être incomplète,
+/// part à la corbeille ; le dossier d'origine n'a pas été touché.
+fn recover_archives(
+    journal: &mut Journal,
+    state: &State,
+    trash: &dyn Trash,
+    report: &mut RecoveryReport,
+) -> Result<(), JournalError> {
+    for (batch, seq, folder, archive_path, created) in state.pending_archives() {
+        let current = fs::symlink_metadata(&archive_path)
+            .ok()
+            .map(|meta| FileIdentity::of(&meta));
+        // On ne jette que le fichier que l'organisateur a lui-même créé (identité notée).
+        let ours = matches!(
+            (&current, &created),
+            (Some(now), Some(created)) if now.same_file_as(created)
+        );
+        if ours {
+            let message = match trash.trash(&archive_path) {
+                Ok(_) => "archive incomplète mise à la corbeille".to_owned(),
+                Err(error) => format!("archive peut-être incomplète, à vérifier : {error}"),
+            };
+            report.needs_attention.push(Attention {
+                from: folder.clone(),
+                to: archive_path,
+                message,
+            });
+        }
+        report.not_started.push(folder);
+        journal.append(&Record::Abandoned { batch, seq })?;
+    }
+    Ok(())
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 fn ensure_clean(journal: &Journal) -> Result<(), ExecError> {
     let state = State::read(journal)?;
-    if state.pending_intents().next().is_some() || !state.unfinished_batches().is_empty() {
+    if state.pending_intents().next().is_some()
+        || !state.pending_trash().is_empty()
+        || !state.pending_archives().is_empty()
+        || !state.unfinished_batches().is_empty()
+    {
         return Err(ExecError::NeedsRecovery);
     }
     Ok(())
@@ -392,9 +639,7 @@ impl<'a> Batch<'a> {
         undoes: Option<u64>,
     ) -> Result<Self, JournalError> {
         let id = journal.next_batch()?;
-        let at_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
+        let at_unix = now_unix();
         journal.append(&Record::BatchStarted {
             batch: id,
             root: root.to_path_buf(),
@@ -538,6 +783,161 @@ impl<'a> Batch<'a> {
         Ok(candidate.to_path_buf())
     }
 
+    /// Met `path` à la corbeille après les mêmes contrôles qu'un déplacement.
+    fn trash_one(
+        &mut self,
+        trash: &dyn Trash,
+        path: &Path,
+        identity: Option<&FileIdentity>,
+    ) -> Result<TrashedItem, Failure> {
+        if path.to_str().is_none() {
+            return Err(MoveError::NotUtf8.into());
+        }
+        self.check_inside_root(path)?;
+        if let Some(reason) = self.rules.check(&path.to_string_lossy()) {
+            return Err(MoveError::ForbiddenSource(reason).into());
+        }
+        let meta = fs::symlink_metadata(path).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => MoveError::SourceMissing,
+            _ => MoveError::Io(error.to_string()),
+        })?;
+        let current = FileIdentity::of(&meta);
+        if meta.is_dir() {
+            // Un dossier change de date dès qu'on y touche : seul l'inode le désigne.
+            if identity.is_some_and(|expected| expected.inode != current.inode) {
+                return Err(MoveError::SourceChanged.into());
+            }
+            forbidden_inside(path, self.rules)?;
+        } else if !meta.is_file() || identity.is_some_and(|expected| expected != &current) {
+            return Err(MoveError::SourceChanged.into());
+        }
+        self.seq += 1;
+        let seq = self.seq;
+        self.journal.append(&Record::TrashIntent {
+            batch: self.id,
+            seq,
+            path: path.to_path_buf(),
+            identity: Some(current.clone()),
+        })?;
+        match trash.trash(path) {
+            Ok(mut item) => {
+                item.identity = Some(current);
+                crash_point("after_trash");
+                self.journal.append(&Record::Trashed {
+                    batch: self.id,
+                    seq,
+                    item: item.clone(),
+                })?;
+                Ok(item)
+            }
+            Err(error) if fs::symlink_metadata(path).is_ok() => {
+                self.journal.append(&Record::Abandoned {
+                    batch: self.id,
+                    seq,
+                })?;
+                Err(MoveError::TrashFailed(error).into())
+            }
+            // Erreur annoncée mais l'élément n'est plus là : `recover` tranchera.
+            Err(error) => Err(MoveError::Interrupted(error).into()),
+        }
+    }
+
+    /// Écrit et vérifie l'archive de `folder`, puis met le dossier à la corbeille.
+    fn archive_one(
+        &mut self,
+        trash: &dyn Trash,
+        folder: &Path,
+    ) -> Result<(PathBuf, ArchiveSummary, Result<TrashedItem, MoveError>), Failure> {
+        let name = folder
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(MoveError::NotUtf8)?
+            .to_owned();
+        self.check_inside_root(folder)?;
+        if let Some(reason) = self.rules.check(&folder.to_string_lossy()) {
+            return Err(MoveError::ForbiddenSource(reason).into());
+        }
+        check_real_dir(folder).map_err(|_| MoveError::SourceChanged)?;
+        forbidden_inside(folder, self.rules)?;
+        archive::check_archivable(folder).map_err(|error| MoveError::Archive(error.to_string()))?;
+        let base = folder.with_file_name(format!("{name}.zip"));
+
+        for n in 1..=MAX_NUMBERED_NAMES {
+            let candidate = numbered(&base, n);
+            if let Some(reason) = self.rules.check(&candidate.to_string_lossy()) {
+                return Err(MoveError::ForbiddenDestination(reason).into());
+            }
+            self.seq += 1;
+            let seq = self.seq;
+            self.journal.append(&Record::ArchiveIntent {
+                batch: self.id,
+                seq,
+                folder: folder.to_path_buf(),
+                archive: candidate.clone(),
+            })?;
+            let file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => file,
+                Err(error) => {
+                    self.journal.append(&Record::Abandoned {
+                        batch: self.id,
+                        seq,
+                    })?;
+                    if error.kind() == ErrorKind::AlreadyExists {
+                        continue;
+                    }
+                    return Err(MoveError::Archive(error.to_string()).into());
+                }
+            };
+            let created = file
+                .metadata()
+                .map(|meta| FileIdentity::of(&meta))
+                .map_err(|error| MoveError::Archive(error.to_string()))?;
+            self.journal.append(&Record::ArchiveCreated {
+                batch: self.id,
+                seq,
+                identity: created,
+            })?;
+            crash_point("archive_created");
+            return match archive::write_and_verify(folder, file, &candidate) {
+                Ok(summary) => {
+                    self.journal.append(&Record::ArchiveVerified {
+                        batch: self.id,
+                        seq,
+                    })?;
+                    let folder_identity = fs::symlink_metadata(folder)
+                        .map(|meta| FileIdentity::of(&meta))
+                        .ok();
+                    let trashed = match self.trash_one(trash, folder, folder_identity.as_ref()) {
+                        Ok(item) => Ok(item),
+                        Err(Failure::File(error)) => Err(error),
+                        Err(Failure::Journal(error)) => return Err(Failure::Journal(error)),
+                    };
+                    Ok((candidate, summary, trashed))
+                }
+                Err(error) => {
+                    // Archive non conforme : elle part à la corbeille (jamais annulable), le
+                    // dossier reste intact.
+                    let cleanup = match trash.trash(&candidate) {
+                        Ok(_) => String::new(),
+                        Err(trash_error) => {
+                            format!(" ; archive non conforme laissée sur place : {trash_error}")
+                        }
+                    };
+                    self.journal.append(&Record::Abandoned {
+                        batch: self.id,
+                        seq,
+                    })?;
+                    Err(MoveError::Archive(format!("{error}{cleanup}")).into())
+                }
+            };
+        }
+        Err(MoveError::TooManyNameConflicts.into())
+    }
+
     /// `path` doit être sous la racine du lot, sans `..` ni composant spécial après elle.
     fn check_inside_root(&self, path: &Path) -> Result<(), MoveError> {
         let relative = path
@@ -587,6 +987,35 @@ impl<'a> Batch<'a> {
         }
         Ok(())
     }
+}
+
+/// Un dossier à archiver ou à jeter ne doit contenir aucune zone interdite. Les fichiers
+/// cachés (`.DS_Store`…) et les liens symboliques n'empêchent pas la corbeille.
+fn forbidden_inside(dir: &Path, rules: &ForbiddenRules) -> Result<(), MoveError> {
+    let report = match scan::scan(dir, rules, Depth::Recursive) {
+        Ok(report) => report,
+        Err(ScanError::ForbiddenRoot { root, reason }) => {
+            return Err(MoveError::ForbiddenContent(root, reason));
+        }
+        Err(error) => return Err(MoveError::Io(error.to_string())),
+    };
+    for skipped in &report.skipped {
+        let refused = match &skipped.reason {
+            // Un fichier caché (`.DS_Store`) passe ; un dossier caché peut cacher un dépôt,
+            // des clés (`.ssh`)… : refusé.
+            SkipReason::Forbidden(ForbiddenReason::Hidden) => fs::symlink_metadata(&skipped.path)
+                .is_ok_and(|meta| meta.is_dir())
+                .then_some(ForbiddenReason::Hidden),
+            SkipReason::Forbidden(reason) => Some(*reason),
+            // Contenu illisible : impossible de garantir qu'il n'y a rien d'interdit dedans.
+            SkipReason::Unreadable(_) => Some(ForbiddenReason::Unresolved),
+            SkipReason::SymbolicLink | SkipReason::NotARegularFile => None,
+        };
+        if let Some(reason) = refused {
+            return Err(MoveError::ForbiddenContent(skipped.path.clone(), reason));
+        }
+    }
+    Ok(())
 }
 
 fn check_real_dir(path: &Path) -> Result<(), MoveError> {
@@ -652,6 +1081,11 @@ struct BatchState {
     intents: BTreeMap<u32, (PathBuf, PathBuf, FileIdentity)>,
     done: Vec<u32>,
     abandoned: Vec<u32>,
+    trash_intents: BTreeMap<u32, (PathBuf, Option<FileIdentity>)>,
+    trashed: BTreeMap<u32, TrashedItem>,
+    archive_intents: BTreeMap<u32, (PathBuf, PathBuf)>,
+    archive_created: BTreeMap<u32, FileIdentity>,
+    archive_verified: Vec<u32>,
 }
 
 impl BatchState {
@@ -662,16 +1096,30 @@ impl BatchState {
             .filter_map(|seq| self.intents.get(seq).cloned())
             .collect()
     }
+
+    /// (dossier, archive, identité à la création) des archives écrites et vérifiées.
+    fn verified_archives(&self) -> Vec<(PathBuf, PathBuf, Option<FileIdentity>)> {
+        self.archive_verified
+            .iter()
+            .filter_map(|seq| {
+                let (folder, archive) = self.archive_intents.get(seq)?.clone();
+                Some((folder, archive, self.archive_created.get(seq).cloned()))
+            })
+            .collect()
+    }
 }
 
 /// État reconstitué à partir du journal.
 struct State {
     batches: BTreeMap<u64, BatchState>,
+    /// (lot, numéro) des éléments sortis de la corbeille par une annulation.
+    restored: BTreeSet<(u64, u32)>,
 }
 
 impl State {
     fn read(journal: &Journal) -> Result<Self, JournalError> {
         let mut batches: BTreeMap<u64, BatchState> = BTreeMap::new();
+        let mut restored: BTreeSet<(u64, u32)> = BTreeSet::new();
         for record in journal.records()? {
             match record {
                 Record::BatchStarted {
@@ -709,9 +1157,62 @@ impl State {
                 Record::BatchFinished { batch } => {
                     batches.entry(batch).or_default().finished = true;
                 }
+                Record::TrashIntent {
+                    batch,
+                    seq,
+                    path,
+                    identity,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .trash_intents
+                        .insert(seq, (path, identity));
+                }
+                Record::Trashed { batch, seq, item } => {
+                    batches.entry(batch).or_default().trashed.insert(seq, item);
+                }
+                Record::Restored {
+                    target_batch,
+                    target_seq,
+                    ..
+                }
+                | Record::RestoreGivenUp {
+                    target_batch,
+                    target_seq,
+                    ..
+                } => {
+                    restored.insert((target_batch, target_seq));
+                }
+                Record::ArchiveCreated {
+                    batch,
+                    seq,
+                    identity,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .archive_created
+                        .insert(seq, identity);
+                }
+                Record::ArchiveIntent {
+                    batch,
+                    seq,
+                    folder,
+                    archive,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .archive_intents
+                        .insert(seq, (folder, archive));
+                }
+                Record::ArchiveVerified { batch, seq } => {
+                    batches.entry(batch).or_default().archive_verified.push(seq);
+                }
             }
         }
-        Ok(State { batches })
+        Ok(State { batches, restored })
     }
 
     fn pending_intents(&self) -> impl Iterator<Item = Pending> + '_ {
@@ -727,6 +1228,54 @@ impl State {
                     to: to.clone(),
                     identity: identity.clone(),
                 })
+        })
+    }
+
+    /// (lot, numéro, chemin, identité) des mises à la corbeille sans issue.
+    fn pending_trash(&self) -> Vec<(u64, u32, PathBuf, Option<FileIdentity>)> {
+        self.batches
+            .iter()
+            .flat_map(|(batch, state)| {
+                state
+                    .trash_intents
+                    .iter()
+                    .filter(|(seq, _)| {
+                        !state.trashed.contains_key(seq) && !state.abandoned.contains(seq)
+                    })
+                    .map(|(seq, (path, identity))| (*batch, *seq, path.clone(), identity.clone()))
+            })
+            .collect()
+    }
+
+    /// (lot, numéro, dossier, archive, identité à la création) des archivages ni vérifiés
+    /// ni abandonnés.
+    fn pending_archives(&self) -> Vec<(u64, u32, PathBuf, PathBuf, Option<FileIdentity>)> {
+        self.batches
+            .iter()
+            .flat_map(|(batch, state)| {
+                state
+                    .archive_intents
+                    .iter()
+                    .filter(|(seq, _)| {
+                        !state.archive_verified.contains(seq) && !state.abandoned.contains(seq)
+                    })
+                    .map(|(seq, (folder, archive))| {
+                        let created = state.archive_created.get(seq).cloned();
+                        (*batch, *seq, folder.clone(), archive.clone(), created)
+                    })
+            })
+            .collect()
+    }
+
+    /// Éléments mis à la corbeille par `target` et pas encore restaurés.
+    fn remaining_trashed(&self, target: u64) -> Vec<(u32, TrashedItem)> {
+        self.batches.get(&target).map_or_else(Vec::new, |state| {
+            state
+                .trashed
+                .iter()
+                .filter(|(seq, _)| !self.restored.contains(&(target, **seq)))
+                .map(|(seq, item)| (*seq, item.clone()))
+                .collect()
         })
     }
 
@@ -765,7 +1314,8 @@ impl State {
             .find(|(batch, state)| {
                 state.direction == Some(Direction::Apply)
                     && state.finished
-                    && !self.remaining_moves(**batch).is_empty()
+                    && (!self.remaining_moves(**batch).is_empty()
+                        || !self.remaining_trashed(**batch).is_empty())
             })
             .map(|(batch, _)| *batch)
     }

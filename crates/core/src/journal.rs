@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::identity::FileIdentity;
+use crate::trash::TrashedItem;
 
 /// Sens d'une opération : rangement, ou annulation d'un rangement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +59,51 @@ pub enum Record {
     BatchFinished {
         batch: u64,
     },
+    /// Intention, écrite avant d'agir : mettre `path` à la corbeille.
+    TrashIntent {
+        batch: u64,
+        seq: u32,
+        path: PathBuf,
+        identity: Option<FileIdentity>,
+    },
+    /// L'intention `seq` a abouti ; `item` permet de restaurer.
+    Trashed {
+        batch: u64,
+        seq: u32,
+        item: TrashedItem,
+    },
+    /// Annulation : l'élément `target_seq` du lot `target_batch` est revenu en place.
+    Restored {
+        batch: u64,
+        target_batch: u64,
+        target_seq: u32,
+    },
+    /// Intention, écrite avant d'agir : archiver `folder` dans `archive`.
+    ArchiveIntent {
+        batch: u64,
+        seq: u32,
+        folder: PathBuf,
+        archive: PathBuf,
+    },
+    /// Le fichier d'archive de l'intention `seq` a été créé par l'organisateur (identité
+    /// notée juste après `create_new`) : seul celui-là pourra être jeté après un crash.
+    ArchiveCreated {
+        batch: u64,
+        seq: u32,
+        identity: FileIdentity,
+    },
+    /// Annulation : l'élément `target_seq` du lot `target_batch` n'est plus restaurable
+    /// (corbeille vidée…) ; il ne sera plus recherché.
+    RestoreGivenUp {
+        batch: u64,
+        target_batch: u64,
+        target_seq: u32,
+    },
+    /// L'archive `seq` a été écrite et relue : elle contient exactement le dossier.
+    ArchiveVerified {
+        batch: u64,
+        seq: u32,
+    },
 }
 
 impl Record {
@@ -68,7 +114,14 @@ impl Record {
             | Record::Intent { batch, .. }
             | Record::Done { batch, .. }
             | Record::Abandoned { batch, .. }
-            | Record::BatchFinished { batch } => *batch,
+            | Record::BatchFinished { batch }
+            | Record::TrashIntent { batch, .. }
+            | Record::Trashed { batch, .. }
+            | Record::Restored { batch, .. }
+            | Record::ArchiveIntent { batch, .. }
+            | Record::ArchiveVerified { batch, .. }
+            | Record::ArchiveCreated { batch, .. }
+            | Record::RestoreGivenUp { batch, .. } => *batch,
         }
     }
 }

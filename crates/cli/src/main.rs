@@ -18,6 +18,8 @@ use organizer_core::policy::{
 use organizer_core::scan::{Depth, scan};
 use organizer_os::{NativeCloud, NativeTrash};
 
+mod mcp;
+
 const USAGE: &str = "organizer — rangement sûr, mêmes politiques que l'application
 
 Usage :
@@ -31,7 +33,8 @@ Usage :
   organizer disk <dossier>                          espace occupé, mesuré
   organizer search <dossier> <requête>              recherche locale
   organizer demo <dossier-vide>                     crée un faux bureau en désordre
-  organizer eval [--write-baseline]                 banc d'évaluation sur le jeu de démo";
+  organizer eval [--write-baseline]                 banc d'évaluation sur le jeu de démo
+  organizer mcp                                     serveur MCP (stdio), outils en lecture seule";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -215,6 +218,11 @@ fn run(args: &[String]) -> Result<(), Failure> {
             Ok(())
         }
         Some("eval") => eval(flag("--write-baseline")),
+        Some("mcp") => Ok(mcp::serve(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            &rules()?,
+        )?),
         _ => Err(Failure::Usage),
     }
 }

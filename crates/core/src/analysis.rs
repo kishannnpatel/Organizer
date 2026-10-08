@@ -262,6 +262,8 @@ pub fn detect(text: &str) -> Option<Sensitive> {
 }
 
 fn contains_iban(text: &str) -> bool {
+    // Espaces retirés : un IBAN s'écrit souvent par groupes de 4. La clé mod 97 filtre les
+    // faux positifs ; on ne demande pas de séparateur avant (« IBAN FR76… » colle sinon).
     let compact: Vec<char> = text
         .chars()
         .filter(|c| !c.is_whitespace())
@@ -274,7 +276,6 @@ fn contains_iban(text: &str) -> bool {
             || !rest[1].is_ascii_uppercase()
             || !rest[2].is_ascii_digit()
             || !rest[3].is_ascii_digit()
-            || (start > 0 && compact[start - 1].is_ascii_alphanumeric())
         {
             return false;
         }
@@ -485,6 +486,10 @@ mod tests {
             Some(Sensitive::Iban)
         );
         assert_eq!(detect("FR76 3000 6000 0112 3456 7890 188"), None);
+        assert_eq!(
+            detect("IBAN FR76 3000 6000 0112 3456 7890 189"),
+            Some(Sensitive::Iban)
+        );
     }
 
     // Scenario: Faux positif évité

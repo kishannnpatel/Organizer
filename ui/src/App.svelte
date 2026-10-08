@@ -147,7 +147,7 @@
 </script>
 
 <div class="shell">
-  <header class="bar">
+  <header class="topbar">
     <span class="mark">Organizer</span>
     <span class="tag">rien ne bouge sans ton accord · tout s'annule</span>
     <button class="ghost" onclick={undoLast} disabled={busy !== ""}>
@@ -344,7 +344,7 @@
     margin: 0 auto;
     padding: 0 1rem 6rem;
   }
-  .bar {
+  .topbar {
     user-select: none;
     -webkit-user-select: none;
     display: flex;

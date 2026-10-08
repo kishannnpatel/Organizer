@@ -1,6 +1,6 @@
 [package]
 name = "organizer-os"
-description = "Adaptateurs par système : corbeille native (et, plus tard, métadonnées, capteurs…)."
+description = "Adaptateurs par système : corbeille native, capteurs, Spotlight, transport HTTPS vers Claude."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,6 +9,8 @@ version.workspace = true
 organizer-core = { path = "../core" }
 sysinfo = "=0.39.6"
 starship-battery = "=0.12.0"
+serde_json = "=1.0.151"
+ureq = "=3.4.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"

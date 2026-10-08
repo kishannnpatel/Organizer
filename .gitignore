@@ -6,3 +6,4 @@ dist/
 src-tauri/gen/
 coverage/
 livrable/
+src-tauri/binaries/

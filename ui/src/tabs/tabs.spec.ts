@@ -12,7 +12,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
+import FansTab from "./FansTab.svelte";
+import HistoryTab from "./HistoryTab.svelte";
 import DiskUsage from "./DiskUsage.svelte";
 import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
@@ -206,5 +209,102 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("rule_add", { nameContains: "cours", extension: "pdf", folder: "Cours IUT" });
     expect(target.textContent).toContain("Cours IUT/");
+  });
+
+  it("assistant : une question d'exemple donne une réponse avec les chemins, moteur local par défaut", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "assistant_settings")
+        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false };
+      if (command === "ask")
+        return {
+          text: "1 fichier contient « code wifi » :",
+          engine: "local",
+          note: null,
+          findings: [{ path: "/tmp/demo/Notes/maison.txt", name: "maison.txt", detail: "contient : « code wifi : chaton42 »", source: "content" }],
+        };
+      return null;
+    });
+    const view = await render(Assistant);
+    expect(view.textContent).toContain("rien ne sort de ton ordinateur");
+    click(view, "Quel fichier contient « code wifi » ?");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("ask", { root: "/tmp/demo", question: "Quel fichier contient « code wifi » ?" });
+    expect(view.textContent).toContain("/tmp/demo/Notes/maison.txt");
+    expect(view.textContent).toContain("chaton42");
+    click(view, "Montrer");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("reveal", { path: "/tmp/demo/Notes/maison.txt" });
+  });
+
+  it("assistant : sans accord coché, la clé enregistrée n'active pas Claude", async () => {
+    invoke.mockImplementation(async (command: string, args: { consent?: boolean; key?: string | null }) => {
+      if (command === "assistant_configure")
+        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: args.consent, key_hint: "…abcd", key_from_env: false };
+      return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false };
+    });
+    const view = await render(Assistant);
+    click(view, "Réglages de l'IA");
+    await settle();
+    const key = view.querySelector<HTMLInputElement>('input[type="password"]');
+    if (!key) throw new Error("champ de clé absent");
+    key.value = "sk-ant-test-0000000000000000abcd";
+    key.dispatchEvent(new Event("input"));
+    await settle();
+    click(view, "Enregistrer");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("assistant_configure", {
+      model: "claude-sonnet-5-5",
+      consent: false,
+      key: "sk-ant-test-0000000000000000abcd",
+    });
+    expect(view.textContent).toContain("Moteur : local");
+  });
+
+  it("où sont mes fichiers : applications à part, place actuelle de chaque fichier", async () => {
+    invoke.mockResolvedValue({
+      moved: [{ name: "facture.pdf", original: "/d/facture.pdf", now: "/d/Factures/facture.pdf", status: "rangé", detail: "rangé le 2026-10-09", date: "2026-10-09", still_there: true }],
+      left: [{ name: "Calculette.app", original: "/d/Calculette.app", now: "/d/Calculette.app", status: "laissé en place", detail: "application", date: "2026-10-09", still_there: true }],
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(HistoryTab, { target });
+    await settle();
+    expect(target.textContent).toContain("Applications (1)");
+    expect(target.textContent).toContain("/d/Calculette.app");
+    expect(target.textContent).toContain("/d/Factures/facture.pdf");
+  });
+
+  it("ventilateur : machine sans ventilateur, message clair et rien à régler", async () => {
+    invoke.mockResolvedValue({ fans: [], controllable: false, reason: "Ce Mac n'a pas de ventilateur.", session: false, conflicts: [] });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(FansTab, { target });
+    await settle();
+    expect(target.textContent).toContain("Ce Mac n'a pas de ventilateur.");
+    expect(target.querySelector('input[type="range"]')).toBeNull();
+  });
+
+  it("ventilateur : en manuel, un curseur par ventilateur borné au min et au max ; refus si un autre pilote tourne", async () => {
+    invoke.mockResolvedValue({
+      fans: [
+        { id: 0, actual: 2400, min: 1200, max: 6000, target: null, manual: false },
+        { id: 1, actual: 2300, min: 1200, max: 5800, target: null, manual: false },
+      ],
+      controllable: true,
+      reason: "Macs Fan Control pilote déjà le ventilateur",
+      session: false,
+      conflicts: ["Macs Fan Control"],
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(FansTab, { target });
+    await settle();
+    const manual = target.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+    manual?.click();
+    await settle();
+    const sliders = [...target.querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    expect(sliders.map((s) => [s.min, s.max])).toEqual([["1200", "6000"], ["1200", "5800"]]);
+    const applyButton = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Appliquer cette vitesse"));
+    expect(applyButton?.disabled).toBe(true);
   });
 });

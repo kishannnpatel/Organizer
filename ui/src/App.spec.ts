@@ -58,9 +58,16 @@ function backend(overrides: Record<string, unknown> = {}) {
       case "preview":
         return PREVIEW;
       case "apply":
-        return { moved: [{ path: "facture.pdf", detail: "Factures/facture.pdf" }], failed: [], refused: [], kept_dirs: [] };
+        return {
+          root: "/tmp/demo",
+          moved: [{ path: "facture.pdf", detail: "Factures/facture.pdf" }],
+          failed: [],
+          refused: [],
+          left: [{ path: "Calculette.app", detail: "application : Organizer ne déplace jamais une application, elle reste ici" }],
+          kept_dirs: [],
+        };
       case "undo":
-        return { moved: [{ path: "a", detail: "b" }], failed: [], refused: [], kept_dirs: [] };
+        return { root: "", moved: [{ path: "a", detail: "b" }], failed: [], refused: [], left: [], kept_dirs: [] };
       default:
         throw `commande inattendue : ${command}`;
     }
@@ -107,6 +114,10 @@ describe("App", () => {
 
     expect(invoke).toHaveBeenCalledWith("apply", { id: 7, keep: [0], overrides: [] });
     expect(view.textContent).toContain("1 fichier rangé");
+    // Le rapport dit où sont les fichiers et où sont restées les applications.
+    expect(view.textContent).toContain("Où sont tes fichiers maintenant");
+    expect(view.textContent).toContain("Factures/");
+    expect(view.textContent).toContain("/tmp/demo/Calculette.app");
     expect(button(view, "Annuler ce rangement")).toBeTruthy();
   });
 

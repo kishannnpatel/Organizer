@@ -20,6 +20,7 @@ if [ -n "$violations" ]; then
   echo "✘ suppression ou écrasement hors de l'exécuteur (voir docs/THREATS.md F1, F7)"; exit 1
 fi
 step "cargo fmt --check";  cargo fmt --all --check
+step "helper ventilateurs"; bash scripts/helper.sh   # exigé par tauri-build (externalBin)
 step "cargo clippy";       cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test"
 # Sous Linux, la corbeille freedesktop des tests vit dans un dossier temporaire.

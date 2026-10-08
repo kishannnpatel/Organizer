@@ -426,6 +426,94 @@ const SYNONYMS: [(&str, &[&str]); 8] = [
     ("capture", &["screenshot", "capture d'ecran"]),
 ];
 
+/// Mots vides ignorés dans une recherche ou une question (« où est ma facture ? »).
+const STOP_WORDS: [&str; 52] = [
+    "de",
+    "du",
+    "la",
+    "le",
+    "les",
+    "ma",
+    "mon",
+    "mes",
+    "un",
+    "une",
+    "des",
+    "ou",
+    "est",
+    "sont",
+    "fichier",
+    "fichiers",
+    "document",
+    "documents",
+    "passe",
+    "passee",
+    "passes",
+    "trouve",
+    "trouver",
+    "retrouve",
+    "retrouver",
+    "cherche",
+    "chercher",
+    "range",
+    "rangee",
+    "ranges",
+    "mis",
+    "mise",
+    "quel",
+    "quelle",
+    "quels",
+    "quelles",
+    "il",
+    "elle",
+    "en",
+    "et",
+    "au",
+    "aux",
+    "sur",
+    "dans",
+    "pour",
+    "par",
+    "qui",
+    "que",
+    "je",
+    "me",
+    "ton",
+    "tes",
+];
+
+/// Mots significatifs d'une requête, sans accents ni majuscules.
+pub(crate) fn query_terms(query: &str) -> Vec<String> {
+    fold(query)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() > 1 && !STOP_WORDS.contains(t))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Pertinence d'un texte déjà replié (`fold`) pour ces mots : 3 par mot présent, 2 par
+/// rapprochement de sens, 1 par début de mot commun.
+pub(crate) fn relevance(haystack: &str, terms: &[String]) -> u32 {
+    let mut score = 0;
+    for term in terms {
+        if haystack.contains(term.as_str()) {
+            score += 3;
+        } else if let Some((_, related)) = SYNONYMS.iter().find(|(word, _)| word == term)
+            && related.iter().any(|r| haystack.contains(r))
+        {
+            score += 2;
+        } else if term.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        } else if haystack
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.len() > 3 && term.starts_with(w))
+        {
+            score += 1;
+        }
+    }
+    score
+}
+
 /// Recherche par mots dans les noms et dossiers, accents et casse ignorés, avec quelques
 /// rapprochements de sens. Renvoie les fichiers triés par pertinence.
 pub fn search(
@@ -434,38 +522,14 @@ pub fn search(
     query: &str,
 ) -> Result<Vec<(PathBuf, u32)>, ScanError> {
     let report = scan(root, rules, Depth::Recursive)?;
-    let stop = [
-        "de", "du", "la", "le", "les", "ma", "mon", "mes", "d", "l", "un", "une", "des",
-    ];
-    let terms: Vec<String> = fold(query)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| t.len() > 1 && !stop.contains(t))
-        .map(str::to_owned)
-        .collect();
+    let terms = query_terms(query);
     if terms.is_empty() {
         return Ok(Vec::new());
     }
     let mut hits = Vec::new();
     for file in report.files {
         let relative = file.path.strip_prefix(&report.root).unwrap_or(&file.path);
-        let haystack = fold(&relative.to_string_lossy());
-        let mut score = 0;
-        for term in &terms {
-            if haystack.contains(term.as_str()) {
-                score += 3;
-            } else if let Some((_, related)) = SYNONYMS.iter().find(|(word, _)| word == term)
-                && related.iter().any(|r| haystack.contains(r))
-            {
-                score += 2;
-            } else if term.chars().all(|c| c.is_ascii_digit()) {
-                continue;
-            } else if haystack
-                .split(|c: char| !c.is_alphanumeric())
-                .any(|w| w.len() > 3 && term.starts_with(w))
-            {
-                score += 1;
-            }
-        }
+        let score = relevance(&fold(&relative.to_string_lossy()), &terms);
         if score > 0 {
             hits.push((file.path, score));
         }

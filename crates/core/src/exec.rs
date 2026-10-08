@@ -443,8 +443,99 @@ pub fn monthly_summary(journal: &Journal) -> Result<Vec<MonthSummary>, ExecError
     Ok(months.into_values().rev().collect())
 }
 
+/// Où se trouve aujourd'hui un élément que l'organisateur a touché.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Rangé : il est à ce chemin.
+    At(PathBuf),
+    /// Revenu à sa place d'origine après une annulation.
+    BackInPlace,
+    /// Mis à la corbeille (restaurable tant qu'elle n'est pas vidée).
+    InTrash,
+    /// Dossier archivé : son contenu est dans ce `.zip`, vérifié octet par octet.
+    Archived(PathBuf),
+}
+
+/// Trace d'un élément, reconstituée à partir du journal (SPEC §3.23 : rien n'est estimé).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Whereabout {
+    /// Chemin où l'élément était avant le premier passage de l'organisateur.
+    pub original: PathBuf,
+    pub place: Place,
+    /// Date de la dernière opération sur cet élément (secondes Unix).
+    pub at_unix: u64,
+    /// Vrai si le chemin annoncé existe encore sur le disque à l'instant de la lecture.
+    pub still_there: bool,
+}
+
+/// Où sont passés les fichiers : pour chaque élément touché, sa place actuelle, du plus
+/// récent au plus ancien. Lecture seule ; le disque n'est consulté que pour `still_there`.
+pub fn whereabouts(journal: &Journal) -> Result<Vec<Whereabout>, ExecError> {
+    let state = State::read(journal)?;
+    // Chemin actuel → (chemin d'origine, place, date).
+    let mut tracks: BTreeMap<PathBuf, (PathBuf, Place, u64)> = BTreeMap::new();
+    for (batch_id, batch) in &state.batches {
+        let at = batch.at_unix;
+        for (from, to, _) in batch.done_moves() {
+            let original = tracks.remove(&from).map_or_else(|| from.clone(), |t| t.0);
+            let place = if to == original {
+                Place::BackInPlace
+            } else {
+                Place::At(to.clone())
+            };
+            tracks.insert(to, (original, place, at));
+        }
+        for (seq, item) in &batch.trashed {
+            let original = tracks
+                .remove(&item.original)
+                .map_or_else(|| item.original.clone(), |t| t.0);
+            let place = if state.restored.contains(&(*batch_id, *seq))
+                && fs::symlink_metadata(&item.original).is_ok()
+            {
+                Place::BackInPlace
+            } else {
+                Place::InTrash
+            };
+            tracks.insert(item.original.clone(), (original, place, at));
+        }
+        for (folder, archive, _) in batch.verified_archives() {
+            let original = tracks
+                .remove(&folder)
+                .map_or_else(|| folder.clone(), |t| t.0);
+            tracks.insert(archive.clone(), (original, Place::Archived(archive), at));
+        }
+    }
+    let mut out: Vec<Whereabout> = tracks
+        .into_values()
+        .map(|(original, place, at_unix)| {
+            let still_there = match &place {
+                Place::At(path) | Place::Archived(path) => fs::symlink_metadata(path).is_ok(),
+                Place::BackInPlace => fs::symlink_metadata(&original).is_ok(),
+                Place::InTrash => false,
+            };
+            Whereabout {
+                original,
+                place,
+                at_unix,
+                still_there,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.at_unix
+            .cmp(&a.at_unix)
+            .then_with(|| a.original.cmp(&b.original))
+    });
+    Ok(out)
+}
+
 /// « AAAA-MM » d'une date Unix (UTC).
 fn month_of(at_unix: u64) -> String {
+    civil_date(at_unix)[..7].to_owned()
+}
+
+/// « AAAA-MM-JJ » d'une date Unix (UTC), sans dépendance de calendrier.
+pub fn civil_date(at_unix: u64) -> String {
     let days = i64::try_from(at_unix / 86_400).unwrap_or(0);
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -452,9 +543,10 @@ fn month_of(at_unix: u64) -> String {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}")
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Termine les déplacements interrompus par un crash, d'après le journal et l'état du disque.

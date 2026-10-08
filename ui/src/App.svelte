@@ -6,6 +6,7 @@
     createDemo,
     pickFolder,
     preview,
+    reveal,
     startup,
     undo,
     type Item,
@@ -15,7 +16,10 @@
   } from "./lib/api";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy, plural } from "./lib/format";
+  import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
+  import FansTab from "./tabs/FansTab.svelte";
+  import HistoryTab from "./tabs/HistoryTab.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
   import HealthTab from "./tabs/HealthTab.svelte";
@@ -27,6 +31,8 @@
 
   const TABS = [
     ["ranger", "Ranger"],
+    ["demander", "Demander à l'IA"],
+    ["historique", "Où sont mes fichiers"],
     ["nouveaux", "Nouveaux fichiers"],
     ["oublies", "Dossiers oubliés"],
     ["doublons", "Doublons"],
@@ -35,6 +41,7 @@
     ["recherche", "Recherche"],
     ["regles", "Règles et apprentissage"],
     ["sante", "Santé"],
+    ["ventilateur", "Ventilateur"],
     ["bilan", "Bilan"],
   ] as const;
   let tab = $state<(typeof TABS)[number][0]>("ranger");
@@ -133,6 +140,17 @@
     }
   }
 
+  async function show(path: string) {
+    const r = await reveal(path);
+    if (!r.ok) error = r.error;
+  }
+
+  const join = (base: string, rel: string) => (base ? `${base.replace(/\/$/, "")}/${rel}` : rel);
+  const folderOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "");
+  const movedGroups = $derived(outcome ? groupBy(outcome.data.moved, (m) => folderOf(m.detail)) : []);
+  const leftApps = $derived(outcome ? outcome.data.left.filter((l) => l.path.toLowerCase().endsWith(".app")) : []);
+  const leftOthers = $derived(outcome ? outcome.data.left.filter((l) => !l.path.toLowerCase().endsWith(".app")) : []);
+
   function flip(set: SvelteSet<number>, index: number) {
     if (set.has(index)) set.delete(index);
     else set.add(index);
@@ -204,7 +222,13 @@
     <p class="notice danger" role="alert">{error}</p>
   {/if}
 
-  {#if tab === "nouveaux"}
+  {#if tab === "demander"}
+    <Assistant {root} />
+  {:else if tab === "historique"}
+    <HistoryTab />
+  {:else if tab === "ventilateur"}
+    <FansTab />
+  {:else if tab === "nouveaux"}
     <NewFiles {root} />
   {:else if tab === "oublies"}
     <Forgotten {root} />
@@ -328,8 +352,51 @@
           {/each}
         </ul>
       {/if}
+      {#if outcome.kind === "apply" && outcome.data.moved.length > 0}
+        <h3>Où sont tes fichiers maintenant</h3>
+        <p class="muted small mono">{outcome.data.root}</p>
+        {#each movedGroups as [folder, items] (folder)}
+          <div class="report-group">
+            <div class="report-head">
+              <span class="folder">{folder || "(racine)"}/</span>
+              <span class="muted small">{plural(items.length, "fichier")}</span>
+              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", items[0]?.detail ?? ""))}>Montrer dans le Finder</button>
+            </div>
+            <ul>
+              {#each items as item, i (i)}
+                <li class="mono small">{item.detail.split("/").pop()} <span class="muted">← {item.path}</span></li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      {/if}
+      {#if leftApps.length > 0}
+        <h3>Applications ({leftApps.length})</h3>
+        <p class="muted small">Organizer ne déplace jamais une application : elles sont restées ici.</p>
+        <ul>
+          {#each leftApps as item, i (i)}
+            <li class="report-line">
+              <span class="mono small">{join(outcome.data.root, item.path)}</span>
+              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", item.path))}>Montrer</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if leftOthers.length > 0}
+        <details class="left-alone">
+          <summary>Laissés à leur place ({leftOthers.length}) — et pourquoi</summary>
+          <ul>
+            {#each leftOthers as item, i (i)}
+              <li><span class="mono">{item.path}</span> <span class="muted">— {item.detail}</span></li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
       {#if outcome.data.kept_dirs.length > 0}
         <p class="muted small">Dossiers gardés car non vides : {outcome.data.kept_dirs.join(", ")}</p>
+      {/if}
+      {#if outcome.kind === "apply"}
+        <p class="muted small">Tout reste retrouvable plus tard dans « Où sont mes fichiers », ou en demandant à l'IA.</p>
       {/if}
       {#if outcome.kind === "apply" && outcome.data.moved.length > 0}
         <button class="ghost" onclick={undoLast} disabled={busy !== ""}>Annuler ce rangement</button>
@@ -617,6 +684,43 @@
   }
   .outcome button {
     margin-top: 0.75rem;
+  }
+  .outcome h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    color: var(--color-ink);
+    margin: 1.25rem 0 0.25rem;
+    font-size: 1rem;
+  }
+  .outcome p {
+    margin: 0.25rem 0;
+  }
+  .outcome .link {
+    margin-top: 0;
+  }
+  .report-group {
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius);
+    background: var(--color-paper);
+    margin: 0.5rem 0;
+  }
+  .report-head {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    flex-wrap: wrap;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .report-group li {
+    padding: 0.3rem 0.75rem;
+  }
+  .report-line {
+    display: flex;
+    gap: 0.75rem;
+    align-items: baseline;
+    flex-wrap: wrap;
+    padding: 0.25rem 0;
   }
   @media (max-width: 640px) {
     .group li {

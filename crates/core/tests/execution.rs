@@ -585,3 +585,48 @@ fn the_monthly_summary_counts_what_really_happened() -> TestResult {
     assert_eq!(months[0].month.len(), 7);
     Ok(())
 }
+
+// « Même plus tard, je veux savoir où sont mes fichiers » : la trace vient du journal.
+#[test]
+fn whereabouts_follow_a_file_through_apply_undo_and_apply_again() -> TestResult {
+    use organizer_core::exec::{Place, whereabouts};
+    let sandbox = Sandbox::new()?;
+    sandbox.write("facture-mars.pdf", "a")?;
+    let mut journal = sandbox.journal()?;
+    let approve = |s: &Sandbox| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(approve_plan(&s.rules, &s.plan(Depth::TopLevel)?))
+    };
+    execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve(&sandbox)?,
+    )?;
+
+    let first = whereabouts(&journal)?;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].original, sandbox.root.join("facture-mars.pdf"));
+    let Place::At(now) = &first[0].place else {
+        return Err(format!("{:?}", first[0].place).into());
+    };
+    assert!(now.ends_with("facture-mars.pdf") && now != &first[0].original);
+    assert!(first[0].still_there);
+
+    undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
+    let back = whereabouts(&journal)?;
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].place, Place::BackInPlace);
+    assert!(back[0].still_there);
+
+    execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve(&sandbox)?,
+    )?;
+    let again = whereabouts(&journal)?;
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].original, sandbox.root.join("facture-mars.pdf"));
+    assert!(matches!(again[0].place, Place::At(_)));
+    Ok(())
+}

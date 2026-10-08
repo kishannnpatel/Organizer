@@ -27,7 +27,7 @@
       <select bind:value={threshold}>{#each [70, 80, 90, 95] as t (t)}<option value={t}>{t} °C</option>{/each}</select>
     </label>
   </div>
-  <p class="muted small">Lecture seule : rien n'est écrit dans le matériel. Pilotage des ventilateurs : non proposé dans cette version.</p>
+  <p class="muted small">Lecture seule : rien n'est écrit dans le matériel. Le réglage du ventilateur est dans l'onglet Ventilateur.</p>
   {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
   {#if data}
     {#if hot.length > 0}

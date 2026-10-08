@@ -2,7 +2,7 @@
 //! système, charge, mémoire, applications gourmandes, batterie, espace des disques.
 //! Rien n'est écrit dans le matériel.
 
-use sysinfo::{Components, Disks, MINIMUM_CPU_UPDATE_INTERVAL, System};
+use sysinfo::{Components, Disks, MINIMUM_CPU_UPDATE_INTERVAL, ProcessesToUpdate, System};
 
 /// Un capteur de température.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +100,40 @@ pub fn snapshot() -> Health {
         batteries,
         disks,
     }
+}
+
+/// Température la plus haute exposée par le système (garde-fou du ventilateur manuel).
+pub fn max_temperature() -> Option<f32> {
+    Components::new_with_refreshed_list()
+        .iter()
+        .filter_map(|c| c.temperature())
+        .filter(|t| t.is_finite() && *t > 0.0 && *t < 150.0)
+        .reduce(f32::max)
+}
+
+/// Applications connues qui pilotent déjà les ventilateurs : deux pilotes en même temps se
+/// disputeraient la consigne, donc le mode manuel est refusé tant qu'elles tournent.
+const FAN_CONTROLLERS: [&str; 4] = ["Macs Fan Control", "TG Pro", "smcFanControl", "FanControl"];
+
+/// Noms des pilotes de ventilateur tiers en cours d'exécution.
+pub fn other_fan_controllers() -> Vec<String> {
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::All, true);
+    // macOS tronque les noms de processus à 15 ou 16 caractères : un préfixe long suffit.
+    let mut found: Vec<String> = system
+        .processes()
+        .values()
+        .filter_map(|p| {
+            let name = p.name().to_string_lossy().into_owned();
+            FAN_CONTROLLERS
+                .iter()
+                .find(|c| name == **c || (name.len() >= 12 && c.starts_with(name.as_str())))
+                .map(|c| (*c).to_owned())
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 #[cfg(test)]

@@ -48,9 +48,11 @@ fn an_old_folder_is_forgotten_but_git_and_dependencies_never_are() -> TestResult
 
     let forgotten = forgotten_folders(&root, &rules, Duration::from_secs(2 * 365 * 86_400), later)?;
 
+    // Dix ans plus tard, les notes aussi sont oubliées ; le dépôt git, les dépendances et
+    // l'application (Calculette.app) ne le sont jamais.
     assert_eq!(
         names(forgotten.into_iter().map(|f| f.path)),
-        vec!["Vieux projet 2019"]
+        vec!["Notes", "Vieux projet 2019"]
     );
     Ok(())
 }

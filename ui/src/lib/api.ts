@@ -35,9 +35,13 @@ export interface Preview {
 
 /** Bilan d'un rangement ou d'une annulation, constaté sur le disque. */
 export interface Outcome {
+  /** Racine du rangement (chemin complet) ; vide pour une annulation. */
+  root: string;
   moved: Item[];
   failed: Item[];
   refused: Item[];
+  /** Laissés à leur place, avec la raison (applications, dépôts git, décochés…). */
+  left: Item[];
   kept_dirs: string[];
 }
 
@@ -196,3 +200,89 @@ export interface Month {
 
 /** Bilan mois par mois. */
 export const summary = () => call<Month[]>("summary");
+
+/** Une trouvaille de l'assistant (chemin complet). */
+export interface Finding {
+  path: string;
+  name: string;
+  detail: string;
+  source: "folder" | "content" | "history" | "left_in_place" | "spotlight";
+}
+
+/** Réponse de l'assistant. */
+export interface Answer {
+  text: string;
+  /** « local » ou le modèle Claude utilisé. */
+  engine: string;
+  findings: Finding[];
+  /** Message à afficher avant la réponse (ex. Claude injoignable, repli local). */
+  note: string | null;
+}
+
+/** Réglages de l'assistant ; la clé n'en sort jamais, seulement sa fin. */
+export interface AssistantSettings {
+  model: string;
+  models: string[];
+  consent: boolean;
+  key_hint: string | null;
+  key_from_env: boolean;
+}
+
+/** Pose une question sur l'emplacement ou le contenu des fichiers (lecture seule). */
+export const ask = (root: string, question: string) =>
+  call<Answer>("ask", { root: root.trim() || null, question });
+/** Réglages de l'assistant. */
+export const assistantSettings = () => call<AssistantSettings>("assistant_settings");
+/** Enregistre modèle, accord et, si fournie, une nouvelle clé. */
+export const assistantConfigure = (model: string, consent: boolean, key: string) =>
+  call<AssistantSettings>("assistant_configure", { model, consent, key: key.trim() || null });
+/** Oublie la clé enregistrée. */
+export const assistantForgetKey = () => call<AssistantSettings>("assistant_forget_key");
+
+/** Une ligne de l'historique : où est passé un élément. */
+export interface HistoryRow {
+  name: string;
+  original: string;
+  now: string | null;
+  status: string;
+  detail: string;
+  date: string;
+  still_there: boolean;
+}
+
+/** Historique complet : éléments touchés et éléments laissés en place. */
+export interface History {
+  moved: HistoryRow[];
+  left: HistoryRow[];
+}
+
+/** Où sont passés les fichiers. */
+export const history = () => call<History>("history");
+/** Montre un fichier dans le Finder. */
+export const reveal = (path: string) => call<null>("reveal", { path });
+
+/** Un ventilateur (tours par minute). */
+export interface Fan {
+  id: number;
+  actual: number;
+  min: number;
+  max: number;
+  target: number | null;
+  manual: boolean;
+}
+
+/** État des ventilateurs. */
+export interface Fans {
+  fans: Fan[];
+  controllable: boolean;
+  reason: string;
+  session: boolean;
+  conflicts: string[];
+}
+
+/** Lit les ventilateurs. */
+export const fansRead = () => call<Fans>("fans_read");
+/** Mode manuel : fixe la vitesse (mot de passe administrateur la première fois). */
+export const fansSet = (fan: number, rpm: number) => call<Fans>("fans_set", { fan, rpm });
+/** Rend la main au mode automatique. */
+export const fansAuto = () => call<Fans>("fans_auto");

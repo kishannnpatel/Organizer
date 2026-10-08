@@ -5,8 +5,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "bash scripts/helper.sh && npm run dev",
+    "beforeBuildCommand": "bash scripts/helper.sh release && npm run build"
   },
   "app": {
     "windows": [
@@ -31,6 +31,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/organizer-fan"
     ]
   }
 }

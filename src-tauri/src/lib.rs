@@ -21,6 +21,8 @@ use organizer_os::{NativeCloud, NativeTrash};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+mod assistant;
+mod fans;
 mod watch;
 
 /// Identité du cœur telle que l'interface la reçoit.
@@ -60,9 +62,13 @@ struct PreviewDto {
 
 #[derive(Debug, Serialize)]
 struct ResultDto {
+    /// Racine du rangement (chemin complet) ; vide pour une annulation.
+    root: String,
     moved: Vec<Item>,
     failed: Vec<Item>,
     refused: Vec<Item>,
+    /// Laissés à leur place, avec la raison (applications, dépôts git, décochés…).
+    left: Vec<Item>,
     kept_dirs: Vec<String>,
 }
 
@@ -76,6 +82,8 @@ struct StartupDto {
 /// État de l'application : journal ouvert (verrouillé), aperçus en attente de validation.
 struct AppState {
     journal: Mutex<Result<Journal, String>>,
+    /// Dossier des données de l'app (journal, apprentissage, rapports, réglages).
+    data_dir: PathBuf,
     learning_path: PathBuf,
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
     previews: Mutex<HashMap<u64, Plan>>,
@@ -130,6 +138,18 @@ fn expand_home(path: &str, home: &str) -> PathBuf {
     }
 }
 
+/// Pourquoi un élément reste à sa place ; une application le dit clairement.
+fn left_reason(path: &Path, reason: &SkipReason) -> String {
+    let is_app = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    if is_app {
+        "application : Organizer ne déplace jamais une application, elle reste ici".into()
+    } else {
+        skip_reason(reason)
+    }
+}
+
 fn skip_reason(reason: &SkipReason) -> String {
     match reason {
         SkipReason::Forbidden(reason) => reason.to_string(),
@@ -159,8 +179,10 @@ fn policy_context<'a>(rules: &'a ForbiddenRules, cloud: &'a dyn CloudSync) -> Po
     }
 }
 
-fn result_dto(root: &Path, report: &BatchReport, refused: Vec<Item>) -> ResultDto {
+fn result_dto(root: &Path, report: &BatchReport, refused: Vec<Item>, left: Vec<Item>) -> ResultDto {
     ResultDto {
+        root: root.to_string_lossy().into_owned(),
+        left,
         moved: report
             .moved
             .iter()
@@ -318,7 +340,7 @@ fn preview(
         .iter()
         .map(|s| Item {
             path: relative(&root, &s.path),
-            detail: skip_reason(&s.reason),
+            detail: left_reason(&s.path, &s.reason),
         })
         .collect();
 
@@ -368,6 +390,29 @@ fn apply(
         }
     }
     state.save_learning(&learning)?;
+    // Ce qui reste à sa place, noté pour le rapport et pour « où est… ? » plus tard.
+    let mut left: Vec<(PathBuf, String)> = plan
+        .skipped
+        .iter()
+        .map(|s| (s.path.clone(), left_reason(&s.path, &s.reason)))
+        .collect();
+    left.extend(
+        plan.blocked
+            .iter()
+            .map(|b| (b.from.clone(), block_reason(&b.reason))),
+    );
+    left.extend(
+        plan.moves
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !keep.contains(index))
+            .map(|(_, m)| {
+                (
+                    m.from.clone(),
+                    "décoché par toi : reste à sa place".to_owned(),
+                )
+            }),
+    );
     plan.moves = plan
         .moves
         .into_iter()
@@ -383,12 +428,16 @@ fn apply(
         &policy_context(&rules, &cloud),
         Consent::Validated,
     );
-    let refused = checked
+    let checked_refusals: Vec<(PathBuf, String)> = checked
         .refused
         .iter()
-        .map(|r| Item {
-            path: relative(&plan.root, r.proposal.action.path()),
-            detail: r.reason.to_string(),
+        .map(|r| (r.proposal.action.path().to_path_buf(), r.reason.to_string()))
+        .collect();
+    let refused = checked_refusals
+        .iter()
+        .map(|(path, why)| Item {
+            path: relative(&plan.root, path),
+            detail: why.clone(),
         })
         .collect();
     let mut guard = state
@@ -398,7 +447,41 @@ fn apply(
     let journal = guard.as_mut().map_err(|error| error.clone())?;
     let report = exec::execute(journal, &rules, &NativeTrash, checked.approved)
         .map_err(|e| e.to_string())?;
-    Ok(result_dto(&plan.root, &report, refused))
+    drop(guard);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let failed_or_refused: Vec<(PathBuf, String)> = report
+        .failed
+        .iter()
+        .map(|f| (f.from.clone(), f.error.to_string()))
+        .chain(
+            checked_refusals
+                .iter()
+                .map(|(p, why)| (p.clone(), why.clone())),
+        )
+        .collect();
+    let records: Vec<organizer_core::assistant::LeftItem> = left
+        .iter()
+        .chain(failed_or_refused.iter())
+        .map(|(path, reason)| organizer_core::assistant::LeftItem {
+            path: path.clone(),
+            reason: reason.clone(),
+            at_unix: now,
+        })
+        .collect();
+    // Le rangement est fait : un rapport non écrit ne doit pas le faire passer pour un échec.
+    if let Err(error) = state.record_left(&records) {
+        eprintln!("organizer : rapport non enregistré : {error}");
+    }
+    let left = left
+        .iter()
+        .map(|(path, reason)| Item {
+            path: relative(&plan.root, path),
+            detail: reason.clone(),
+        })
+        .collect();
+    Ok(result_dto(&plan.root, &report, refused, left))
 }
 
 /// Annule le dernier rangement.
@@ -412,7 +495,7 @@ fn undo(state: tauri::State<'_, AppState>) -> Result<ResultDto, String> {
     let journal = guard.as_mut().map_err(|error| error.clone())?;
     let report = exec::undo_last(journal, &rules, &NativeTrash).map_err(|e| e.to_string())?;
     // Chemins absolus : l'annulation ne connaît pas la racine affichée.
-    Ok(result_dto(Path::new(""), &report, Vec::new()))
+    Ok(result_dto(Path::new(""), &report, Vec::new(), Vec::new()))
 }
 
 /// Crée un dossier de démonstration en désordre (dossier temporaire, graine fixe).
@@ -431,7 +514,7 @@ fn create_demo() -> Result<String, String> {
 }
 
 /// Racine choisie par l'utilisateur, développée et résolue.
-fn resolve_root(state: &AppState, root: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_root(state: &AppState, root: &str) -> Result<PathBuf, String> {
     let root = root.trim();
     if root.is_empty() {
         return Err("Choisis d'abord un dossier.".into());
@@ -916,9 +999,10 @@ fn open_journal(app: &tauri::AppHandle) -> Result<Journal, String> {
 
 /// Démarre l'application.
 pub fn run() {
-    let result = tauri::Builder::default()
+    let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(fans::FanState::default())
         .setup(|app| {
             let home = app
                 .path()
@@ -927,13 +1011,14 @@ pub fn run() {
                 .and_then(|h| h.canonicalize().ok())
                 .map(|h| h.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
             app.manage(AppState {
                 journal: Mutex::new(open_journal(app.handle())),
-                learning_path: app
-                    .path()
-                    .app_data_dir()
-                    .map(|d| d.join("apprentissage.json"))
-                    .unwrap_or_else(|_| PathBuf::from("apprentissage.json")),
+                learning_path: data_dir.join("apprentissage.json"),
+                data_dir,
                 watcher: Mutex::new(None),
                 previews: Mutex::new(HashMap::new()),
                 next_preview: AtomicU64::new(1),
@@ -961,12 +1046,29 @@ pub fn run() {
             rule_add,
             rule_remove,
             example_remove,
-            summary
+            summary,
+            assistant::ask,
+            assistant::assistant_settings,
+            assistant::assistant_configure,
+            assistant::assistant_forget_key,
+            assistant::history,
+            assistant::reveal,
+            fans::fans_read,
+            fans::fans_set,
+            fans::fans_auto
         ])
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("organizer : l'application n'a pas pu démarrer : {error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match built {
+        // À la fermeture, le ventilateur est rendu au mode automatique du constructeur.
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                fans::shutdown(handle);
+            }
+        }),
+        Err(error) => {
+            eprintln!("organizer : l'application n'a pas pu démarrer : {error}");
+            std::process::exit(1);
+        }
     }
 }
 

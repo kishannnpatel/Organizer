@@ -1,0 +1,23 @@
+[package]
+name = "organizer-fan"
+description = "Helper ventilateurs : seul binaire qui écrit dans le SMC, trois commandes, retour automatique."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "organizer-fan"
+path = "src/main.rs"
+
+[dependencies]
+
+# Pas de `lints.workspace` : ce crate est le SEUL autorisé à appeler IOKit (FFI), et tout
+# son code `unsafe` est confiné dans smc.rs. Le reste du dépôt garde `unsafe_code = forbid`.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+undocumented_unsafe_blocks = "deny"

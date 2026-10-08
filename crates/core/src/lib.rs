@@ -5,6 +5,7 @@
 
 pub mod analysis;
 pub mod archive;
+pub mod assistant;
 pub mod cloud;
 pub mod demo;
 pub mod exec;

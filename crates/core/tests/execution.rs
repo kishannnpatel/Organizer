@@ -132,8 +132,8 @@ fn undo_puts_the_twenty_files_back_where_they_were() -> TestResult {
 #[test]
 fn an_existing_destination_is_never_overwritten() -> TestResult {
     let sandbox = Sandbox::new()?;
-    sandbox.write("Documents/facture.pdf", "déjà rangée")?;
-    sandbox.write("facture.pdf", "nouvelle")?;
+    sandbox.write("Documents/rapport.pdf", "déjà rangée")?;
+    sandbox.write("rapport.pdf", "nouvelle")?;
     let mut journal = sandbox.journal()?;
 
     let report = execute(
@@ -145,11 +145,11 @@ fn an_existing_destination_is_never_overwritten() -> TestResult {
 
     assert_eq!(report.moved.len(), 1);
     assert_eq!(
-        read(&sandbox.root.join("Documents/facture.pdf"))?,
+        read(&sandbox.root.join("Documents/rapport.pdf"))?,
         "déjà rangée"
     );
     assert_eq!(
-        read(&sandbox.root.join("Documents/facture (2).pdf"))?,
+        read(&sandbox.root.join("Documents/rapport (2).pdf"))?,
         "nouvelle"
     );
     Ok(())
@@ -158,8 +158,8 @@ fn an_existing_destination_is_never_overwritten() -> TestResult {
 #[test]
 fn two_files_of_the_same_name_in_one_plan_both_survive() -> TestResult {
     let sandbox = Sandbox::new()?;
-    sandbox.write("2023/facture.pdf", "2023")?;
-    sandbox.write("2024/facture.pdf", "2024")?;
+    sandbox.write("2023/rapport.pdf", "2023")?;
+    sandbox.write("2024/rapport.pdf", "2024")?;
     let mut journal = sandbox.journal()?;
 
     let report = execute(
@@ -171,8 +171,8 @@ fn two_files_of_the_same_name_in_one_plan_both_survive() -> TestResult {
 
     assert_eq!(report.moved.len(), 2);
     let mut contents = vec![
-        read(&sandbox.root.join("Documents/facture.pdf"))?,
-        read(&sandbox.root.join("Documents/facture (2).pdf"))?,
+        read(&sandbox.root.join("Documents/rapport.pdf"))?,
+        read(&sandbox.root.join("Documents/rapport (2).pdf"))?,
     ];
     contents.sort();
     assert_eq!(contents, vec!["2023", "2024"]);
@@ -207,7 +207,7 @@ fn a_category_folder_swapped_for_a_link_after_the_preview_is_refused() -> TestRe
     let outside = tempfile::Builder::new()
         .prefix("organizer-test-")
         .tempdir()?;
-    let path = sandbox.write("facture.pdf", "x")?;
+    let path = sandbox.write("rapport.pdf", "x")?;
     let approved = approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?);
     // Le lien apparaît entre la revue et l'exécution.
     std::os::unix::fs::symlink(outside.path(), sandbox.root.join("Documents"))?;
@@ -229,7 +229,7 @@ fn a_category_folder_swapped_for_a_link_after_the_preview_is_refused() -> TestRe
 #[test]
 fn a_source_swapped_for_a_link_after_the_preview_is_refused() -> TestResult {
     let sandbox = Sandbox::new()?;
-    let path = sandbox.write("facture.pdf", "x")?;
+    let path = sandbox.write("rapport.pdf", "x")?;
     let approved = approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?);
     // La source devient un lien entre la revue et l'exécution.
     let elsewhere = sandbox.write("autre/secret.txt", "secret")?;
@@ -458,8 +458,8 @@ fn a_same_size_edit_after_the_preview_is_still_detected() -> TestResult {
 #[test]
 fn names_differing_only_by_case_collide_like_the_file_system_says() -> TestResult {
     let sandbox = Sandbox::new()?;
-    sandbox.write("Documents/Facture.pdf", "ancienne")?;
-    sandbox.write("facture.pdf", "nouvelle")?;
+    sandbox.write("Documents/Rapport.pdf", "ancienne")?;
+    sandbox.write("rapport.pdf", "nouvelle")?;
     let mut journal = sandbox.journal()?;
 
     let report = execute(
@@ -471,10 +471,10 @@ fn names_differing_only_by_case_collide_like_the_file_system_says() -> TestResul
 
     assert_eq!(
         report.moved[0].to,
-        sandbox.root.join("Documents/facture (2).pdf")
+        sandbox.root.join("Documents/rapport (2).pdf")
     );
     assert_eq!(
-        read(&sandbox.root.join("Documents/Facture.pdf"))?,
+        read(&sandbox.root.join("Documents/Rapport.pdf"))?,
         "ancienne"
     );
     Ok(())
@@ -519,8 +519,8 @@ fn a_forged_plan_cannot_leave_the_root_nor_take_a_hidden_file() -> TestResult {
 #[test]
 fn after_a_crash_a_new_file_at_the_old_name_does_not_hide_a_finished_move() -> TestResult {
     let sandbox = Sandbox::new()?;
-    let from = sandbox.write("facture.pdf", "rangée")?;
-    let to = sandbox.root.join("Documents/facture.pdf");
+    let from = sandbox.write("rapport.pdf", "rangée")?;
+    let to = sandbox.root.join("Documents/rapport.pdf");
     let mut journal = sandbox.journal()?;
     interrupted_batch(&mut journal, &sandbox.root, &from, &to)?;
     fs::create_dir(sandbox.root.join("Documents"))?;

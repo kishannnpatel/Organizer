@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod cloud;
+pub mod demo;
 pub mod exec;
 pub mod forbidden;
 pub mod identity;

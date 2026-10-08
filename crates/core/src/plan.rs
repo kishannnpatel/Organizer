@@ -15,6 +15,8 @@ pub enum Scheme {
 /// Catégorie d'un fichier, d'après son extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {
+    Screenshots,
+    Invoices,
     Images,
     Videos,
     Audio,
@@ -28,6 +30,8 @@ impl Category {
     /// Nom du dossier de destination, sous la racine.
     pub fn folder_name(self) -> &'static str {
         match self {
+            Category::Screenshots => "Captures d'écran",
+            Category::Invoices => "Factures",
             Category::Images => "Images",
             Category::Videos => "Vidéos",
             Category::Audio => "Musique",
@@ -35,6 +39,44 @@ impl Category {
             Category::Archives => "Archives",
             Category::Installers => "Installeurs",
             Category::Other => "Autres",
+        }
+    }
+
+    /// Catégorie d'un fichier : règles par nom d'abord (captures d'écran, factures), puis
+    /// extension.
+    pub fn of(path: &Path) -> Self {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase().replace('’', "'"))
+            .unwrap_or_default();
+        let extension = path.extension().and_then(|e| e.to_str());
+        let by_extension = Category::from_extension(extension);
+        let screenshot = [
+            "capture d'écran",
+            "capture d’écran",
+            "screenshot",
+            "screen shot",
+        ]
+        .iter()
+        .any(|marker| name.starts_with(marker));
+        if screenshot && by_extension == Category::Images {
+            Category::Screenshots
+        } else if (name.contains("facture") || name.contains("invoice"))
+            && extension.is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        {
+            Category::Invoices
+        } else {
+            by_extension
+        }
+    }
+
+    /// Explication courte, affichée dans « Pourquoi ? ».
+    pub fn reason(self) -> &'static str {
+        match self {
+            Category::Screenshots => "nom de capture d'écran (règle)",
+            Category::Invoices => "PDF dont le nom contient « facture » (règle)",
+            Category::Other => "extension inconnue",
+            _ => "extension du fichier (règle)",
         }
     }
 
@@ -117,11 +159,7 @@ pub fn propose(report: &ScanReport, scheme: Scheme, rules: &ForbiddenRules) -> P
         skipped: report.skipped.clone(),
     };
     for file in &report.files {
-        let category = Category::from_extension(
-            file.path
-                .extension()
-                .and_then(|extension| extension.to_str()),
-        );
+        let category = Category::of(&file.path);
         let folder = report.root.join(category.folder_name());
         // Déjà sous son dossier de catégorie, même dans un sous-dossier choisi par
         // l'utilisateur : on n'y touche pas.
@@ -208,6 +246,21 @@ mod tests {
         assert_eq!(Category::from_extension(None), Category::Other);
     }
 
+    #[test]
+    fn name_rules_come_before_the_extension() {
+        let of = |name: &str| Category::of(Path::new(name));
+        assert_eq!(
+            of("/r/Capture d’écran 2026-03-01 à 10.12.33.png"),
+            Category::Screenshots
+        );
+        assert_eq!(of("/r/Screenshot 2026-03-01.PNG"), Category::Screenshots);
+        assert_eq!(of("/r/facture-octobre.pdf"), Category::Invoices);
+        assert_eq!(of("/r/Invoice_123.PDF"), Category::Invoices);
+        // Une « facture » qui n'est pas un PDF reste rangée par extension.
+        assert_eq!(of("/r/facture.xlsx"), Category::Documents);
+        assert_eq!(of("/r/capture.mp4"), Category::Videos);
+    }
+
     fn rules(platform: Platform) -> Result<ForbiddenRules, RulesError> {
         ForbiddenRules::new(
             platform,
@@ -245,7 +298,7 @@ mod tests {
     #[test]
     fn loose_files_go_to_their_category_folder_under_the_root() -> Result<(), RulesError> {
         let plan = propose(
-            &report("/r", &["facture.pdf", "photo.HEIC"]),
+            &report("/r", &["rapport.pdf", "photo.HEIC"]),
             Scheme::ByType,
             &rules(Platform::Linux)?,
         );
@@ -253,8 +306,8 @@ mod tests {
             plan.moves,
             vec![
                 PlannedMove {
-                    from: "/r/facture.pdf".into(),
-                    to: "/r/Documents/facture.pdf".into(),
+                    from: "/r/rapport.pdf".into(),
+                    to: "/r/Documents/rapport.pdf".into(),
                     category: Category::Documents,
                     identity: identity(),
                 },

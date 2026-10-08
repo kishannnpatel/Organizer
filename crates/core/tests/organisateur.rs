@@ -112,13 +112,13 @@ fn git_repositories_and_dependency_folders_are_never_proposed() -> TestResult {
     fs::create_dir_all(root.join("venv/lib"))?;
     fs::write(root.join("venv/pyvenv.cfg"), "home = /usr/bin")?;
     fs::write(root.join("venv/lib/module.py"), "")?;
-    fs::write(root.join("facture.pdf"), "pdf")?;
+    fs::write(root.join("rapport.pdf"), "pdf")?;
 
     let report = scan(root, &rules_for(root)?, Depth::Recursive)?;
     let plan = propose(&report, Scheme::ByType, &rules_for(root)?);
 
     let proposed: Vec<_> = plan.moves.iter().map(|m| m.from.clone()).collect();
-    assert_eq!(proposed, vec![report.root.join("facture.pdf")]);
+    assert_eq!(proposed, vec![report.root.join("rapport.pdf")]);
 
     let reason_of = |name: &str| {
         plan.skipped
@@ -295,7 +295,7 @@ fn a_symlinked_category_folder_blocks_the_preview_instead_of_escaping_the_root()
     let dir = sandbox()?;
     let elsewhere = sandbox()?;
     std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("Documents"))?;
-    fs::write(dir.path().join("facture.pdf"), "")?;
+    fs::write(dir.path().join("rapport.pdf"), "")?;
 
     let rules = rules_for(dir.path())?;
     let plan = propose(

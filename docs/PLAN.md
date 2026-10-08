@@ -243,7 +243,7 @@ les blocs L et W. Le cœur, lui, est testé dès le début sur les trois OS en C
 | 7 | Étage 2 : embeddings locaux + index des fichiers rangés par l'utilisateur | decision : « ressemblance avec mes rangements » |
 | 8 | Étage 3 : trait `Llm` (Ollama, Claude, Foundation Models [mac]), schéma, délimitation des données non fiables | decision : « Réponse du LLM invalide » ; injection.feature (LLM mocké **et** passe d'éval réelle si un LLM est disponible) |
 | 9 | « Pourquoi ? » + confiance calibrée par l'éval | decision : « Confiance basse jamais exécutée seule » |
-| 10 | Interface v1 (journal placé dans le dossier de données de l'app, jamais sous une racine organisée) : aperçu modifiable, Appliquer, Annuler, Pourquoi, répartition mesurée par étage | Vitest (composants) + Playwright (UI servie par Vite, commandes Tauri mockées) ; slop test du skill |
+| 10 | Interface v1 (consentement lié à la liste affichée, pour qu'un lot ne puisse pas être découpé pour éviter la seconde confirmation ; `PolicyContext` câblé avec les vraies règles et `NativeCloud` ; journal placé dans le dossier de données de l'app, jamais sous une racine organisée) : aperçu modifiable, Appliquer, Annuler, Pourquoi, répartition mesurée par étage | Vitest (composants) + Playwright (UI servie par Vite, commandes Tauri mockées) ; slop test du skill |
 | 11 | Surveillance [mac] : notify + debouncer, `.download` / `.crdownload` / `.part` / `.partial` ignorés, rafales regroupées, notifications | nouveaux-fichiers.feature |
 | 12 | Apprentissage des corrections (exemples consultables, modifiables, effaçables, exportables) | test : corriger puis reclasser → nouvelle proposition (étage embeddings) |
 | 13 | Autonomie progressive (0 / 1 / 2, promotion proposée, rétrogradation, corbeille bloquée au niveau 0) | autonomie.feature |
@@ -252,7 +252,7 @@ les blocs L et W. Le cœur, lui, est testé dès le début sur les trois OS en C
 | 16 | Espace disque : carte proportionnelle, classements, nettoyages sûrs (via politiques + corbeille) | test : tailles affichées = tailles mesurées sur le dossier temporaire |
 | 17 | Recherche : index sqlite-vec dans une base chiffrée (SQLCipher via rusqlite ❓ compatibilité avec sqlite-vec à vérifier), mise à jour par le watcher | recherche.feature (« par le sens » ; « pas de réseau » vérifié en coupant le réseau du processus de test ❓ méthode par OS) |
 | 18 | CLI `organizer` : plan / apply / undo / search / forgotten / health / eval | politiques : « La CLI respecte les politiques » (plan.json modifié à la main) |
-| 19 | Serveur MCP `organizer-mcp` (rmcp, stdio) : search, plan, forgotten, health ; les plans arrivent dans une « boîte de réception » de l'app | mcp.feature ; test sur le graphe des dépendances (pas d'accès à l'exécuteur) |
+| 19 | Serveur MCP `organizer-mcp` (l'origine `Mcp` est fixée par le serveur lui-même, jamais par le client ; test sur le graphe des dépendances) (rmcp, stdio) : search, plan, forgotten, health ; les plans arrivent dans une « boîte de réception » de l'app | mcp.feature ; test sur le graphe des dépendances (pas d'accès à l'exécuteur) |
 | 20 | Packs de règles (Étudiant, Photographe, Développeur), import avec simulation, refus des packs dangereux | politiques : « Un pack ne peut pas retirer une politique » |
 | 21 | Bilan mensuel calculé | test : chiffres du bilan = agrégats recalculés depuis le journal |
 | 22 | Santé [mac] : températures, batterie, disque, charge (lecture seule) | sante.feature (trait `Sensors` mocké) + **liste de vérifications manuelles** sur ton Mac |
@@ -300,6 +300,10 @@ crate `organizer-os` avec `objc2` 0.6.5 + `objc2-foundation` 0.3.2 (MIT, corbeil
 et `trash` 5.2.9 (MIT, corbeille freedesktop, **Linux seulement** : sous Windows la corbeille
 est désactivée jusqu'au bloc W, le Shell pouvant supprimer définitivement sur clé USB ou
 partage réseau).
+
+Incrément 4 : `unicode-normalization` 0.1.25 (MIT OR Apache-2.0, chemins NFC/NFD sur macOS
+et noms sans accents pour les catégories protégées) ; `proptest` 1.11.0 (MIT OR Apache-2.0,
+tests seulement).
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 

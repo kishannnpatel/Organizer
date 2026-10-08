@@ -8,15 +8,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use organizer_core::exec::{apply, recover, undo_last};
+use organizer_core::exec::{execute, recover, undo_last};
 use organizer_core::forbidden::{ForbiddenRules, Platform, RulesError, UserDirs};
 use organizer_core::journal::Journal;
 use organizer_core::plan::{Scheme, propose};
+use organizer_core::policy::Action;
 use organizer_core::scan::{Depth, scan};
 
 mod common;
 
-use common::DirTrash;
+use common::{DirTrash, approve, approve_plan, make_old};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -51,7 +52,15 @@ fn child_apply_until_crash() -> TestResult {
         &rules,
     );
     let mut journal = Journal::open(Path::new(&journal))?;
-    apply(&mut journal, &rules, &plan)?;
+    let trash_dir = tempfile::Builder::new()
+        .prefix("organizer-trash-")
+        .tempdir()?;
+    execute(
+        &mut journal,
+        &rules,
+        &DirTrash::new(trash_dir.path()),
+        approve_plan(&rules, &plan),
+    )?;
     Ok(())
 }
 
@@ -137,14 +146,14 @@ fn child_archive_until_crash() -> TestResult {
     let rules = rules_for(&root)?;
     let trash = DirTrash::new(Path::new(&trash));
     let mut journal = Journal::open(Path::new(&journal))?;
-    organizer_core::exec::archive_folder(
-        &mut journal,
-        &rules,
-        &trash,
+    let approved = approve(
         &root,
-        &root.join("dossier"),
-        organizer_core::exec::UserConfirmation::given(),
-    )?;
+        &rules,
+        vec![Action::Archive {
+            folder: root.join("dossier"),
+        }],
+    );
+    execute(&mut journal, &rules, &trash, approved)?;
     Ok(())
 }
 
@@ -163,6 +172,7 @@ fn a_process_killed_while_archiving_leaves_the_folder_untouched() -> TestResult 
     let journal_path = journal_dir.path().join("journal.jsonl");
     fs::create_dir(root.join("dossier"))?;
     fs::write(root.join("dossier/a.txt"), "a")?;
+    make_old(&root.join("dossier"), 400)?;
 
     let status = Command::new(std::env::current_exe()?)
         .args(["child_archive_until_crash", "--exact", "--test-threads=1"])
@@ -204,17 +214,15 @@ fn child_trash_until_crash() -> TestResult {
     let rules = rules_for(&root)?;
     let trash = DirTrash::new(Path::new(&trash));
     let mut journal = Journal::open(Path::new(&journal))?;
-    let request = organizer_core::exec::TrashRequest {
-        path: root.join("vieux.pdf"),
+    let action = Action::Trash {
+        path: root.join("vieux.txt"),
         identity: None,
     };
-    organizer_core::exec::trash_items(
+    execute(
         &mut journal,
         &rules,
         &trash,
-        &root,
-        &[request],
-        organizer_core::exec::UserConfirmation::given(),
+        approve(&root, &rules, vec![action]),
     )?;
     Ok(())
 }
@@ -232,7 +240,8 @@ fn a_process_killed_right_after_trashing_is_reported_not_lost() -> TestResult {
         .tempdir()?;
     let root = dir.path().canonicalize()?;
     let journal_path = journal_dir.path().join("journal.jsonl");
-    fs::write(root.join("vieux.pdf"), "v")?;
+    fs::write(root.join("vieux.txt"), "v")?;
+    make_old(&root.join("vieux.txt"), 400)?;
 
     let status = Command::new(std::env::current_exe()?)
         .args(["child_trash_until_crash", "--exact", "--test-threads=1"])

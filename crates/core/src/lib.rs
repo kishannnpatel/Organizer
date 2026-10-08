@@ -4,11 +4,13 @@
 //! par des traits implémentés ailleurs (voir docs/PLAN.md §1.2).
 
 pub mod archive;
+pub mod cloud;
 pub mod exec;
 pub mod forbidden;
 pub mod identity;
 pub mod journal;
 pub mod plan;
+pub mod policy;
 pub mod scan;
 pub mod trash;
 

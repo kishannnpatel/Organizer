@@ -65,3 +65,74 @@ impl Trash for DirTrash {
         fs::rename(from, &item.original).map_err(|e| RestoreError::Other(e.to_string()))
     }
 }
+
+use std::time::{Duration, SystemTime};
+
+use organizer_core::cloud::NoCloud;
+use organizer_core::forbidden::ForbiddenRules;
+use organizer_core::plan::Plan;
+use organizer_core::policy::{
+    Action, ApprovedBatch, Consent, Origin, PolicyConfig, PolicyContext, Proposal, Review, review,
+};
+
+/// Revue des politiques avec le consentement donné (cloud : aucun).
+pub fn review_with(
+    root: &Path,
+    rules: &ForbiddenRules,
+    actions: Vec<Action>,
+    consent: Consent,
+) -> Review {
+    let ctx = PolicyContext {
+        rules,
+        cloud: &NoCloud,
+        config: PolicyConfig::default(),
+    };
+    let proposals = actions
+        .into_iter()
+        .map(|action| Proposal {
+            action,
+            origin: Origin::User,
+        })
+        .collect();
+    review(root, proposals, &ctx, consent)
+}
+
+/// Fait approuver des actions que le test sait conformes aux politiques.
+pub fn approve(root: &Path, rules: &ForbiddenRules, actions: Vec<Action>) -> ApprovedBatch {
+    let review = review_with(root, rules, actions, Consent::ValidatedTwice);
+    assert!(
+        review.refused.is_empty(),
+        "refus inattendus : {:?}",
+        review.refused
+    );
+    review.approved
+}
+
+/// Les déplacements d'un aperçu, approuvés.
+pub fn approve_plan(rules: &ForbiddenRules, plan: &Plan) -> ApprovedBatch {
+    let actions = Proposal::from_plan(plan, Origin::User)
+        .into_iter()
+        .map(|p| p.action)
+        .collect();
+    approve(&plan.root, rules, actions)
+}
+
+/// Vieillit un fichier ou un dossier (et tout son contenu) de `days` jours, pour passer la
+/// politique « pas de corbeille avant 30 jours ».
+pub fn make_old(path: &Path, days: u64) -> std::io::Result<()> {
+    let past = SystemTime::now() - Duration::from_secs(days * 86_400);
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for entry in fs::read_dir(path)? {
+            make_old(&entry?.path(), days)?;
+        }
+    }
+    // Écriture requise pour changer la date d'un fichier (Windows) ; un dossier s'ouvre
+    // en lecture (Unix).
+    let handle = if meta.is_dir() {
+        fs::File::open(path)?
+    } else {
+        fs::File::options().write(true).open(path)?
+    };
+    handle.set_modified(past)
+}

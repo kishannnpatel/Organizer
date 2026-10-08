@@ -5,16 +5,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use organizer_core::exec::{ExecError, MoveError, apply, recover, undo_last};
-use organizer_core::forbidden::{ForbiddenRules, Platform, RulesError, UserDirs};
+use organizer_core::exec::{ExecError, MoveError, execute, recover, undo_last};
+use organizer_core::forbidden::{ForbiddenReason, ForbiddenRules, Platform, RulesError, UserDirs};
 use organizer_core::identity::FileIdentity;
 use organizer_core::journal::{Direction, Journal, Record};
 use organizer_core::plan::{Plan, Scheme, propose};
+use organizer_core::policy::{Action, Consent, PolicyReason};
 use organizer_core::scan::{Depth, scan};
 
 mod common;
 
-use common::DirTrash;
+use common::{DirTrash, approve_plan, review_with};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -99,10 +100,11 @@ fn undo_puts_the_twenty_files_back_where_they_were() -> TestResult {
     }
     let mut journal = sandbox.journal()?;
 
-    let applied = apply(
+    let applied = execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
     assert_eq!(applied.moved.len(), 20, "{:?}", applied.failed);
     assert!(names.iter().all(|name| !sandbox.root.join(name).exists()));
@@ -134,10 +136,11 @@ fn an_existing_destination_is_never_overwritten() -> TestResult {
     sandbox.write("facture.pdf", "nouvelle")?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(
+    let report = execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
 
     assert_eq!(report.moved.len(), 1);
@@ -159,10 +162,11 @@ fn two_files_of_the_same_name_in_one_plan_both_survive() -> TestResult {
     sandbox.write("2024/facture.pdf", "2024")?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(
+    let report = execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::Recursive)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::Recursive)?),
     )?;
 
     assert_eq!(report.moved.len(), 2);
@@ -183,7 +187,12 @@ fn a_file_changed_after_the_preview_stays_put() -> TestResult {
     fs::write(&path, "version 2, plus longue")?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(&mut journal, &sandbox.rules, &plan)?;
+    let report = execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &plan),
+    )?;
 
     assert!(report.moved.is_empty());
     assert_eq!(report.failed[0].error, MoveError::SourceChanged);
@@ -199,11 +208,12 @@ fn a_category_folder_swapped_for_a_link_after_the_preview_is_refused() -> TestRe
         .prefix("organizer-test-")
         .tempdir()?;
     let path = sandbox.write("facture.pdf", "x")?;
-    let plan = sandbox.plan(Depth::TopLevel)?;
+    let approved = approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?);
+    // Le lien apparaît entre la revue et l'exécution.
     std::os::unix::fs::symlink(outside.path(), sandbox.root.join("Documents"))?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(&mut journal, &sandbox.rules, &plan)?;
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
 
     assert!(report.moved.is_empty());
     assert!(matches!(
@@ -220,13 +230,14 @@ fn a_category_folder_swapped_for_a_link_after_the_preview_is_refused() -> TestRe
 fn a_source_swapped_for_a_link_after_the_preview_is_refused() -> TestResult {
     let sandbox = Sandbox::new()?;
     let path = sandbox.write("facture.pdf", "x")?;
-    let plan = sandbox.plan(Depth::TopLevel)?;
+    let approved = approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?);
+    // La source devient un lien entre la revue et l'exécution.
     let elsewhere = sandbox.write("autre/secret.txt", "secret")?;
     fs::remove_file(&path)?;
     std::os::unix::fs::symlink(&elsewhere, &path)?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(&mut journal, &sandbox.rules, &plan)?;
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
 
     assert!(report.moved.is_empty());
     assert_eq!(report.failed[0].error, MoveError::SourceChanged);
@@ -238,10 +249,11 @@ fn undo_never_overwrites_a_file_that_took_the_original_place() -> TestResult {
     let sandbox = Sandbox::new()?;
     sandbox.write("notes.txt", "rangées")?;
     let mut journal = sandbox.journal()?;
-    apply(
+    execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
     sandbox.write("notes.txt", "nouvelles")?;
 
@@ -258,10 +270,11 @@ fn undo_keeps_a_created_folder_that_is_no_longer_empty() -> TestResult {
     let sandbox = Sandbox::new()?;
     sandbox.write("a.pdf", "a")?;
     let mut journal = sandbox.journal()?;
-    apply(
+    execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
     sandbox.write("Documents/ajout-utilisateur.pdf", "à garder")?;
 
@@ -304,10 +317,11 @@ fn after_a_crash_before_acting_the_file_is_where_it_was() -> TestResult {
     interrupted_batch(&mut journal, &sandbox.root, &from, &to)?;
 
     assert!(matches!(
-        apply(
+        execute(
             &mut journal,
             &sandbox.rules,
-            &sandbox.plan(Depth::TopLevel)?
+            &sandbox.trash,
+            approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?)
         ),
         Err(ExecError::NeedsRecovery)
     ));
@@ -317,10 +331,11 @@ fn after_a_crash_before_acting_the_file_is_where_it_was() -> TestResult {
     assert_eq!(read(&from)?, "a");
     // Le journal est de nouveau propre : un rangement peut reprendre.
     assert_eq!(
-        apply(
+        execute(
             &mut journal,
             &sandbox.rules,
-            &sandbox.plan(Depth::TopLevel)?
+            &sandbox.trash,
+            approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?)
         )?
         .moved
         .len(),
@@ -390,10 +405,11 @@ fn an_interrupted_undo_can_be_resumed_for_the_files_left_behind() -> TestResult 
     sandbox.write("a.pdf", "a")?;
     sandbox.write("b.pdf", "b")?;
     let mut journal = sandbox.journal()?;
-    apply(
+    execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
     // L'utilisateur a renommé b.pdf entre-temps : la première annulation ne le trouve pas.
     let moved_b = sandbox.root.join("Documents/b.pdf");
@@ -426,7 +442,12 @@ fn a_same_size_edit_after_the_preview_is_still_detected() -> TestResult {
         .set_modified(later)?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(&mut journal, &sandbox.rules, &plan)?;
+    let report = execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &plan),
+    )?;
 
     assert_eq!(report.failed[0].error, MoveError::SourceChanged);
     assert_eq!(read(&path)?, "version B");
@@ -441,10 +462,11 @@ fn names_differing_only_by_case_collide_like_the_file_system_says() -> TestResul
     sandbox.write("facture.pdf", "nouvelle")?;
     let mut journal = sandbox.journal()?;
 
-    let report = apply(
+    let report = execute(
         &mut journal,
         &sandbox.rules,
-        &sandbox.plan(Depth::TopLevel)?,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
     )?;
 
     assert_eq!(
@@ -463,22 +485,31 @@ fn a_forged_plan_cannot_leave_the_root_nor_take_a_hidden_file() -> TestResult {
     let sandbox = Sandbox::new()?;
     sandbox.write("a.pdf", "a")?;
     let hidden = sandbox.write(".secret/cle.txt", "clé")?;
-    let mut plan = sandbox.plan(Depth::TopLevel)?;
+    let plan = sandbox.plan(Depth::TopLevel)?;
     let mut escape = plan.moves[0].clone();
     escape.to = sandbox.root.join("Documents/../../evade.pdf");
     let mut stolen = plan.moves[0].clone();
     stolen.from = hidden.clone();
     stolen.identity = FileIdentity::of(&fs::symlink_metadata(&hidden)?);
-    plan.moves = vec![escape, stolen];
-    let mut journal = sandbox.journal()?;
+    let actions = [escape, stolen]
+        .into_iter()
+        .map(|m| Action::Move {
+            from: m.from,
+            to: m.to,
+            identity: m.identity,
+        })
+        .collect();
 
-    let report = apply(&mut journal, &sandbox.rules, &plan)?;
+    let review = review_with(&sandbox.root, &sandbox.rules, actions, Consent::Validated);
 
-    assert!(report.moved.is_empty());
-    assert!(matches!(report.failed[0].error, MoveError::OutsideRoot(_)));
+    assert!(review.approved.actions().is_empty());
     assert!(matches!(
-        report.failed[1].error,
-        MoveError::ForbiddenSource(_)
+        review.refused[0].reason,
+        PolicyReason::OutsideRoot(_)
+    ));
+    assert!(matches!(
+        review.refused[1].reason,
+        PolicyReason::Forbidden(_, ForbiddenReason::Hidden)
     ));
     assert_eq!(read(&hidden)?, "clé");
     Ok(())
@@ -503,5 +534,31 @@ fn after_a_crash_a_new_file_at_the_old_name_does_not_hide_a_finished_move() -> T
     assert_eq!(report.completed.len(), 1);
     assert_eq!(read(&from)?, "retéléchargée");
     assert_eq!(read(&to)?, "rangée");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_folder_swapped_for_a_link_after_the_review_is_refused() -> TestResult {
+    let sandbox = Sandbox::new()?;
+    let outside = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let file = sandbox.write("sous/rapport.pdf", "le mien")?;
+    let approved = approve_plan(&sandbox.rules, &sandbox.plan(Depth::Recursive)?);
+    // « sous » devient un lien vers un dossier ailleurs, qui contient un fichier homonyme.
+    fs::rename(sandbox.root.join("sous"), sandbox.root.join("sous-reel"))?;
+    fs::write(outside.path().join("rapport.pdf"), "pas à moi")?;
+    std::os::unix::fs::symlink(outside.path(), sandbox.root.join("sous"))?;
+    let mut journal = sandbox.journal()?;
+
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
+
+    assert!(report.moved.is_empty());
+    assert_eq!(
+        fs::read_to_string(outside.path().join("rapport.pdf"))?,
+        "pas à moi"
+    );
+    assert!(!file.exists() || fs::read_to_string(&file)? == "pas à moi");
     Ok(())
 }

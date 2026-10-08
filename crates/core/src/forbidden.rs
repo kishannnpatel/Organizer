@@ -9,11 +9,12 @@
 //! résolus), comme ceux que produit le scan ; sinon un préfixe comme `~/Library` ne
 //! correspondrait plus.
 //!
-//! Limites connues, traitées plus tard (docs/PLAN.md §5) : formes Unicode NFC/NFD et
-//! dossiers cloud (incrément 4) ; noms courts Windows `PROGRA~1` et attributs caché/système
+//! Limites connues, traitées plus tard (docs/PLAN.md §5) : noms courts Windows `PROGRA~1` et attributs caché/système
 //! (bloc W).
 
 use std::fmt;
+
+use unicode_normalization::UnicodeNormalization;
 
 /// Système dont on applique les listes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,11 +34,6 @@ impl Platform {
         } else {
             Platform::Linux
         }
-    }
-
-    /// APFS (par défaut) et NTFS ignorent la casse : les comparaisons aussi.
-    const fn case_insensitive(self) -> bool {
-        matches!(self, Platform::MacOs | Platform::Windows)
     }
 }
 
@@ -307,10 +303,12 @@ impl ForbiddenRules {
 /// finaux retirés comme le fait Win32. macOS et Windows : casse ignorée. Unix : premier
 /// composant vide (la racine `/`). `.` est ignoré ; `..` rend le chemin non résolu.
 fn normalize(platform: Platform, path: &str) -> Option<Vec<String>> {
-    let path = if platform.case_insensitive() {
-        path.to_lowercase()
-    } else {
-        path.to_owned()
+    let path = match platform {
+        // APFS ignore la casse et la forme Unicode : « Thèse » en NFC ou en NFD (Finder,
+        // clavier) désigne le même dossier.
+        Platform::MacOs => path.nfc().collect::<String>().to_lowercase(),
+        Platform::Windows => path.to_lowercase(),
+        Platform::Linux => path.to_owned(),
     };
     let (root, rest) = match platform {
         Platform::Windows => {
@@ -425,6 +423,18 @@ mod tests {
         assert_eq!(
             r.check("/Users/kim/Downloads/Outil.APP/x"),
             Some(ForbiddenReason::Package)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn macos_ignores_unicode_normalization_like_apfs() -> R {
+        let mut r = mac()?;
+        // Exclusion saisie en NFD (e + accent combinant), chemin vu en NFC.
+        r.exclude("/Users/kim/Documents/The\u{300}se")?;
+        assert_eq!(
+            r.check("/Users/kim/Documents/Thèse/a.pdf"),
+            Some(ForbiddenReason::UserExclusion)
         );
         Ok(())
     }

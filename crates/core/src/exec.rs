@@ -12,8 +12,9 @@
 //! Sans inode (Windows), l'identité se réduit à taille + date : la reprise après crash n'y
 //! retire alors **jamais** un nom de fichier, elle signale les doublons à vérifier.
 //!
-//! Limite assumée : `ApprovedAction` (incrément 4) n'existe pas encore ; d'ici là,
-//! l'exécuteur revérifie lui-même les dossiers interdits, la racine et l'identité.
+//! Entrée unique : `execute`, qui n'accepte qu'un lot approuvé par `policy::review`.
+//! L'exécuteur revérifie malgré tout racine, dossiers interdits et identités au moment
+//! d'agir (défense en profondeur).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -26,7 +27,7 @@ use crate::archive::{self, ArchiveSummary};
 use crate::forbidden::{ForbiddenReason, ForbiddenRules};
 use crate::identity::FileIdentity;
 use crate::journal::{Direction, Journal, JournalError, Record};
-use crate::plan::Plan;
+use crate::policy::{Action, ApprovedBatch, ContentSummary};
 use crate::scan::{self, Depth, ScanError, SkipReason};
 use crate::trash::{RestoreError, Trash, TrashedItem};
 
@@ -148,27 +149,6 @@ impl BatchReport {
     }
 }
 
-/// Accord explicite de l'utilisateur, exigé pour toute mise à la corbeille et tout
-/// archivage. L'interface ou la CLI ne le construisent qu'après avoir montré la liste
-/// exacte des éléments concernés.
-#[derive(Debug)]
-pub struct UserConfirmation(());
-
-impl UserConfirmation {
-    /// L'utilisateur a vu la liste et confirmé.
-    pub fn given() -> Self {
-        UserConfirmation(())
-    }
-}
-
-/// Un élément à mettre à la corbeille. Pour un fichier, l'identité vue dans l'aperçu est
-/// revérifiée ; un dossier est réinspecté (aucune zone interdite à l'intérieur).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrashRequest {
-    pub path: PathBuf,
-    pub identity: Option<FileIdentity>,
-}
-
 /// Un cas que la reprise n'a pas tranché seule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attention {
@@ -247,20 +227,59 @@ struct Batch<'a> {
     seq: u32,
 }
 
-/// Applique les déplacements de `plan` (ceux que l'utilisateur a validés).
-pub fn apply(
+/// Exécute un lot approuvé par les politiques (`policy::review`). C'est la seule porte
+/// d'entrée vers le disque : rien d'autre ne fabrique d'`ApprovedBatch`.
+///
+/// L'exécuteur revérifie quand même, juste avant d'agir, la racine, les dossiers
+/// interdits et l'identité de chaque élément (le disque a pu changer depuis la revue).
+pub fn execute(
     journal: &mut Journal,
     rules: &ForbiddenRules,
-    plan: &Plan,
+    trash: &dyn Trash,
+    approved: ApprovedBatch,
 ) -> Result<BatchReport, ExecError> {
     ensure_clean(journal)?;
-    let mut batch = Batch::start(journal, rules, &plan.root, Direction::Apply, None)?;
+    let mut batch = Batch::start(journal, rules, approved.root(), Direction::Apply, None)?;
     let mut report = BatchReport::new(batch.id);
-    for planned in &plan.moves {
-        let result = batch.move_file(&planned.from, &planned.to, |current| {
-            current == &planned.identity
-        });
-        record_outcome(&mut report, &planned.from, result)?;
+    for approved_action in approved.actions() {
+        match approved_action.action() {
+            Action::Move { from, to, identity } => {
+                let result = batch.move_file(from, to, |current| current == identity);
+                record_outcome(&mut report, from, result)?;
+            }
+            Action::Trash { path, identity } => {
+                match batch.trash_one(trash, path, identity.as_ref(), approved_action.summary()) {
+                    Ok(trashed) => report.trashed.push(trashed),
+                    Err(Failure::File(error)) => report.failed.push(Failed {
+                        from: path.clone(),
+                        error,
+                    }),
+                    Err(Failure::Journal(error)) => return Err(error.into()),
+                }
+            }
+            Action::Archive { folder } => {
+                match batch.archive_one(trash, folder, approved_action.summary()) {
+                    Ok((archive_path, summary, trashed)) => {
+                        report
+                            .archives
+                            .push((folder.clone(), archive_path, summary));
+                        match trashed {
+                            Ok(item) => report.trashed.push(item),
+                            // Archive vérifiée, mais le dossier n'a pas pu partir : les deux restent.
+                            Err(error) => report.failed.push(Failed {
+                                from: folder.clone(),
+                                error,
+                            }),
+                        }
+                    }
+                    Err(Failure::File(error)) => report.failed.push(Failed {
+                        from: folder.clone(),
+                        error,
+                    }),
+                    Err(Failure::Journal(error)) => return Err(error.into()),
+                }
+            }
+        }
     }
     batch.finish()?;
     Ok(report)
@@ -333,7 +352,7 @@ pub fn undo_last(
                 .is_some_and(|created| FileIdentity::of(&meta).same_file_as(created))
         });
         if restored_originals.contains(folder) && ours {
-            match batch.trash_one(trash, archive_path, None) {
+            match batch.trash_one(trash, archive_path, None, None) {
                 Ok(item) => report.trashed.push(item),
                 Err(Failure::File(error)) => report.failed.push(Failed {
                     from: archive_path.clone(),
@@ -361,70 +380,6 @@ pub fn undo_last(
         if fs::remove_dir(dir).is_err() {
             report.kept_dirs.push(dir.clone());
         }
-    }
-    batch.finish()?;
-    Ok(report)
-}
-
-/// Met à la corbeille du système les éléments demandés, après accord de l'utilisateur.
-/// Ne supprime jamais définitivement et ne vide jamais la corbeille.
-pub fn trash_items(
-    journal: &mut Journal,
-    rules: &ForbiddenRules,
-    trash: &dyn Trash,
-    root: &Path,
-    items: &[TrashRequest],
-    _confirmation: UserConfirmation,
-) -> Result<BatchReport, ExecError> {
-    ensure_clean(journal)?;
-    let mut batch = Batch::start(journal, rules, root, Direction::Apply, None)?;
-    let mut report = BatchReport::new(batch.id);
-    for item in items {
-        match batch.trash_one(trash, &item.path, item.identity.as_ref()) {
-            Ok(trashed) => report.trashed.push(trashed),
-            Err(Failure::File(error)) => report.failed.push(Failed {
-                from: item.path.clone(),
-                error,
-            }),
-            Err(Failure::Journal(error)) => return Err(error.into()),
-        }
-    }
-    batch.finish()?;
-    Ok(report)
-}
-
-/// Archive `folder` en `.zip` à côté de lui, relit l'archive, et seulement si elle est
-/// identique au dossier, met le dossier à la corbeille (jamais de suppression).
-pub fn archive_folder(
-    journal: &mut Journal,
-    rules: &ForbiddenRules,
-    trash: &dyn Trash,
-    root: &Path,
-    folder: &Path,
-    _confirmation: UserConfirmation,
-) -> Result<BatchReport, ExecError> {
-    ensure_clean(journal)?;
-    let mut batch = Batch::start(journal, rules, root, Direction::Apply, None)?;
-    let mut report = BatchReport::new(batch.id);
-    match batch.archive_one(trash, folder) {
-        Ok((archive_path, summary, trashed)) => {
-            report
-                .archives
-                .push((folder.to_path_buf(), archive_path, summary));
-            match trashed {
-                Ok(item) => report.trashed.push(item),
-                // Archive vérifiée, mais le dossier n'a pas pu partir : les deux restent.
-                Err(error) => report.failed.push(Failed {
-                    from: folder.to_path_buf(),
-                    error,
-                }),
-            }
-        }
-        Err(Failure::File(error)) => report.failed.push(Failed {
-            from: folder.to_path_buf(),
-            error,
-        }),
-        Err(Failure::Journal(error)) => return Err(error.into()),
     }
     batch.finish()?;
     Ok(report)
@@ -673,6 +628,7 @@ impl<'a> Batch<'a> {
         }
         self.check_inside_root(from)?;
         self.check_inside_root(to)?;
+        self.check_real_parents(from)?;
         if let Some(reason) = self.rules.check(&from.to_string_lossy()) {
             return Err(MoveError::ForbiddenSource(reason).into());
         }
@@ -789,11 +745,19 @@ impl<'a> Batch<'a> {
         trash: &dyn Trash,
         path: &Path,
         identity: Option<&FileIdentity>,
+        summary: Option<&ContentSummary>,
     ) -> Result<TrashedItem, Failure> {
         if path.to_str().is_none() {
             return Err(MoveError::NotUtf8.into());
         }
         self.check_inside_root(path)?;
+        self.check_real_parents(path)?;
+        // Le contenu doit être exactement celui que la revue a jugé.
+        if let Some(expected) = summary
+            && ContentSummary::measure(path).ok().as_ref() != Some(expected)
+        {
+            return Err(MoveError::SourceChanged.into());
+        }
         if let Some(reason) = self.rules.check(&path.to_string_lossy()) {
             return Err(MoveError::ForbiddenSource(reason).into());
         }
@@ -847,6 +811,7 @@ impl<'a> Batch<'a> {
         &mut self,
         trash: &dyn Trash,
         folder: &Path,
+        summary: Option<&ContentSummary>,
     ) -> Result<(PathBuf, ArchiveSummary, Result<TrashedItem, MoveError>), Failure> {
         let name = folder
             .file_name()
@@ -854,10 +819,16 @@ impl<'a> Batch<'a> {
             .ok_or(MoveError::NotUtf8)?
             .to_owned();
         self.check_inside_root(folder)?;
+        self.check_real_parents(folder)?;
         if let Some(reason) = self.rules.check(&folder.to_string_lossy()) {
             return Err(MoveError::ForbiddenSource(reason).into());
         }
         check_real_dir(folder).map_err(|_| MoveError::SourceChanged)?;
+        if let Some(expected) = summary
+            && ContentSummary::measure(folder).ok().as_ref() != Some(expected)
+        {
+            return Err(MoveError::SourceChanged.into());
+        }
         forbidden_inside(folder, self.rules)?;
         archive::check_archivable(folder).map_err(|error| MoveError::Archive(error.to_string()))?;
         let base = folder.with_file_name(format!("{name}.zip"));
@@ -911,11 +882,12 @@ impl<'a> Batch<'a> {
                     let folder_identity = fs::symlink_metadata(folder)
                         .map(|meta| FileIdentity::of(&meta))
                         .ok();
-                    let trashed = match self.trash_one(trash, folder, folder_identity.as_ref()) {
-                        Ok(item) => Ok(item),
-                        Err(Failure::File(error)) => Err(error),
-                        Err(Failure::Journal(error)) => return Err(Failure::Journal(error)),
-                    };
+                    let trashed =
+                        match self.trash_one(trash, folder, folder_identity.as_ref(), None) {
+                            Ok(item) => Ok(item),
+                            Err(Failure::File(error)) => Err(error),
+                            Err(Failure::Journal(error)) => return Err(Failure::Journal(error)),
+                        };
                     Ok((candidate, summary, trashed))
                 }
                 Err(error) => {
@@ -936,6 +908,18 @@ impl<'a> Batch<'a> {
             };
         }
         Err(MoveError::TooManyNameConflicts.into())
+    }
+
+    /// Chaque dossier entre la racine et `path` doit être un vrai dossier (pas un lien).
+    fn check_real_parents(&self, path: &Path) -> Result<(), MoveError> {
+        for ancestor in path
+            .ancestors()
+            .skip(1)
+            .take_while(|a| a.starts_with(&self.root))
+        {
+            check_real_dir(ancestor).map_err(|_| MoveError::OutsideRoot(path.to_path_buf()))?;
+        }
+        Ok(())
     }
 
     /// `path` doit être sous la racine du lot, sans `..` ni composant spécial après elle.

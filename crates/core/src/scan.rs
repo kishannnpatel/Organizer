@@ -193,7 +193,7 @@ pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanRep
 ///
 /// Une erreur de lecture remonte (et vaut refus chez l'appelant) : `exists()` la
 /// confondrait avec « absent » et laisserait entrer dans un dépôt illisible.
-fn content_rule(dir: &Path, platform: Platform) -> std::io::Result<Option<ForbiddenReason>> {
+pub fn content_rule(dir: &Path, platform: Platform) -> std::io::Result<Option<ForbiddenReason>> {
     let name = dir.file_name().map(|name| name.to_string_lossy());
     if name.as_deref() == Some("node_modules") {
         return Ok(Some(ForbiddenReason::NodeModules));

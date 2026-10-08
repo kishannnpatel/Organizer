@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Droits de la fenêtre principale : le jeu core:default de Tauri (événements, fenêtre, chemins, app — essentiellement en lecture), aucun plugin.",
+  "description": "Droits de la fenêtre principale : le jeu core:default de Tauri et le seul sélecteur de dossier (dialog:allow-open). Aucun accès direct au disque depuis l'interface : tout passe par les commandes Rust, donc par les politiques.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

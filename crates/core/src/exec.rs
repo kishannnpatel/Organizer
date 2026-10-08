@@ -185,9 +185,9 @@ impl fmt::Display for ExecError {
         match self {
             ExecError::Journal(error) => error.fmt(f),
             ExecError::NeedsRecovery => {
-                f.write_str("un rangement précédent a été interrompu : reprise nécessaire")
+                f.write_str("Un rangement précédent a été interrompu : relance l'application pour le reprendre.")
             }
-            ExecError::NothingToUndo => f.write_str("aucun rangement à annuler"),
+            ExecError::NothingToUndo => f.write_str("Aucun rangement à annuler."),
         }
     }
 }

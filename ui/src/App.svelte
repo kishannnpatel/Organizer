@@ -1,51 +1,531 @@
 <script lang="ts">
-  import { fetchAppInfo } from "./lib/api";
+  /* Hallmark · genre modern-minimal, base Cobalt, variante graphite pour le thème sombre.
+     Parti pris : l'aperçu se lit comme un diff du disque (avant → après). */
+  import {
+    apply,
+    createDemo,
+    pickFolder,
+    preview,
+    startup,
+    undo,
+    type Item,
+    type Outcome,
+    type Preview,
+    type Startup,
+  } from "./lib/api";
+  import { SvelteSet } from "svelte/reactivity";
+  import { formatSize, groupBy, plural } from "./lib/format";
 
-  const info = fetchAppInfo();
+  let root = $state("");
+  let recursive = $state(false);
+  let busy = $state<"" | "analyse" | "apply" | "undo" | "demo">("");
+  let error = $state("");
+  let current = $state<Preview | null>(null);
+  const unchecked = new SvelteSet<number>();
+  let outcome = $state<{ kind: "apply" | "undo"; data: Outcome } | null>(null);
+  const opened = new SvelteSet<number>();
+  let boot = $state<Startup | null>(null);
+
+  const selected = $derived(current ? current.moves.filter((m) => !unchecked.has(m.index)) : []);
+  const selectedBytes = $derived(selected.reduce((sum, m) => sum + m.size, 0));
+  const groups = $derived(current ? groupBy(current.moves, (m) => m.folder) : []);
+  const notProposed = $derived<Item[]>(current ? [...current.blocked, ...current.skipped] : []);
+
+  startup().then((result) => {
+    if (result.ok) boot = result.value;
+    else error = result.error;
+  });
+
+  async function choose() {
+    error = "";
+    const result = await pickFolder();
+    if (!result.ok) error = result.error;
+    else if (result.value) {
+      root = result.value;
+      await analyse();
+    }
+  }
+
+  async function demo() {
+    error = "";
+    busy = "demo";
+    const result = await createDemo();
+    busy = "";
+    if (!result.ok) {
+      error = result.error;
+      return;
+    }
+    root = result.value;
+    await analyse();
+  }
+
+  async function analyse() {
+    error = "";
+    outcome = null;
+    busy = "analyse";
+    const result = await preview(root, recursive);
+    busy = "";
+    if (result.ok) {
+      current = result.value;
+      unchecked.clear();
+      opened.clear();
+    } else {
+      current = null;
+      error = result.error;
+    }
+  }
+
+  async function confirmApply() {
+    if (!current || selected.length === 0) return;
+    error = "";
+    busy = "apply";
+    const result = await apply(
+      current.id,
+      selected.map((m) => m.index),
+    );
+    busy = "";
+    if (result.ok) {
+      outcome = { kind: "apply", data: result.value };
+      current = null;
+    } else {
+      error = result.error;
+    }
+  }
+
+  async function undoLast() {
+    error = "";
+    busy = "undo";
+    const result = await undo();
+    busy = "";
+    if (result.ok) {
+      outcome = { kind: "undo", data: result.value };
+      current = null;
+    } else {
+      outcome = null;
+      error = result.error;
+    }
+  }
+
+  function flip(set: SvelteSet<number>, index: number) {
+    if (set.has(index)) set.delete(index);
+    else set.add(index);
+  }
+
+  function toggleGroup(indexes: number[], on: boolean) {
+    for (const index of indexes) {
+      if (on) unchecked.delete(index);
+      else unchecked.add(index);
+    }
+  }
 </script>
 
-<main>
-  <header>
-    <h1>Organizer</h1>
+<div class="shell">
+  <header class="bar">
+    <span class="mark">Organizer</span>
+    <span class="tag">rien ne bouge sans ton accord · tout s'annule</span>
+    <button class="ghost" onclick={undoLast} disabled={busy !== ""}>
+      {busy === "undo" ? "Annulation…" : "Annuler le dernier rangement"}
+    </button>
   </header>
-  <p class="status" role="status">
-    {#await info}
-      Connexion au cœur…
-    {:then result}
-      {#if result.ok}
-        Cœur {result.value.core_name} {result.value.core_version} — aucun module actif pour l'instant.
-      {:else}
-        <span class="error">Le cœur ne répond pas : {result.error}</span>
+
+  {#if boot?.journal_error}
+    <p class="notice danger" role="alert">Journal indisponible : {boot.journal_error}</p>
+  {/if}
+  {#if boot && boot.recovered.length + boot.attention.length > 0}
+    <section class="notice" aria-label="Reprise après interruption">
+      <strong>Un rangement avait été interrompu.</strong>
+      {#if boot.recovered.length > 0}
+        {plural(boot.recovered.length, "déplacement terminé", "déplacements terminés")} proprement.
       {/if}
-    {/await}
-  </p>
-</main>
+      {#each boot.attention as item (item.path + item.detail)}
+        <p class="mono small">{item.path} — {item.detail}</p>
+      {/each}
+    </section>
+  {/if}
+
+  <section class="pick" aria-label="Dossier à ranger">
+    <h1>Quel dossier ranger&nbsp;?</h1>
+    <div class="row">
+      <input
+        class="path mono"
+        type="text"
+        placeholder="/Users/toi/Téléchargements"
+        bind:value={root}
+        onkeydown={(e) => e.key === "Enter" && busy === "" && analyse()}
+        aria-label="Chemin du dossier"
+      />
+      <button class="ghost" onclick={choose} disabled={busy !== ""}>Choisir…</button>
+      <button class="primary" onclick={analyse} disabled={busy !== "" || root.trim() === ""}>
+        {busy === "analyse" ? "Analyse…" : "Analyser"}
+      </button>
+    </div>
+    <div class="row options">
+      <label class="check"><input type="checkbox" bind:checked={recursive} /> Inclure les sous-dossiers</label>
+      <button class="link" onclick={demo} disabled={busy !== ""}>
+        {busy === "demo" ? "Création…" : "Pas d'idée ? Créer un dossier de démo en désordre"}
+      </button>
+    </div>
+  </section>
+
+  {#if error}
+    <p class="notice danger" role="alert">{error}</p>
+  {/if}
+
+  {#if current}
+    <section class="preview" aria-label="Aperçu du rangement">
+      <div class="summary">
+        <h2>Aperçu</h2>
+        <p class="muted">
+          {plural(current.moves.length, "fichier")} à ranger · {plural(notProposed.length, "élément laissé", "éléments laissés")} en place ·
+          <span class="mono">{current.root}</span>
+        </p>
+      </div>
+
+      {#if current.moves.length === 0}
+        <p class="empty">Rien à ranger ici : tout est déjà à sa place, ou protégé.</p>
+      {/if}
+
+      {#each groups as [folder, rows] (folder)}
+        {@const indexes = rows.map((r) => r.index)}
+        {@const allOn = indexes.every((i) => !unchecked.has(i))}
+        <div class="group">
+          <label class="group-head">
+            <input type="checkbox" checked={allOn} onchange={(e) => toggleGroup(indexes, e.currentTarget.checked)} />
+            <span class="folder">{folder}/</span>
+            <span class="muted small">{plural(rows.length, "fichier")}</span>
+          </label>
+          <ul>
+            {#each rows as row (row.index)}
+              <li class:off={unchecked.has(row.index)}>
+                <input
+                  type="checkbox"
+                  checked={!unchecked.has(row.index)}
+                  onchange={() => flip(unchecked, row.index)}
+                  aria-label={`Ranger ${row.from}`}
+                />
+                <span class="before mono">{row.from}</span>
+                <span class="arrow" aria-hidden="true">→</span>
+                <span class="after mono">{row.to}</span>
+                <button class="why" onclick={() => flip(opened, row.index)} aria-expanded={opened.has(row.index)}>
+                  Pourquoi&nbsp;?
+                </button>
+                {#if opened.has(row.index)}
+                  <p class="explain small">
+                    <span class="pill">règle</span> {row.why} · {formatSize(row.size)} · politiques vérifiées
+                  </p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
+
+      {#if notProposed.length > 0}
+        <details class="left-alone">
+          <summary>Laissés en place ({notProposed.length}) — et pourquoi</summary>
+          <ul>
+            {#each notProposed as item (item.path + item.detail)}
+              <li><span class="mono">{item.path}</span> <span class="muted">— {item.detail}</span></li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
+    </section>
+
+    <div class="action-bar">
+      <span class="muted">{plural(selected.length, "fichier sélectionné", "fichiers sélectionnés")} · {formatSize(selectedBytes)}</span>
+      <button class="primary" onclick={confirmApply} disabled={busy !== "" || selected.length === 0}>
+        {busy === "apply" ? "Rangement…" : `Appliquer (${selected.length})`}
+      </button>
+    </div>
+  {/if}
+
+  {#if outcome}
+    <section class="outcome" aria-label="Résultat" role="status">
+      <h2>
+        {outcome.kind === "apply"
+          ? plural(outcome.data.moved.length, "fichier rangé", "fichiers rangés")
+          : `${plural(outcome.data.moved.length, "élément revenu", "éléments revenus")} à leur place`}
+      </h2>
+      {#if outcome.data.failed.length + outcome.data.refused.length > 0}
+        <ul class="failures">
+          {#each [...outcome.data.failed, ...outcome.data.refused] as item (item.path + item.detail)}
+            <li><span class="mono">{item.path}</span> <span class="danger-text">— {item.detail}</span></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if outcome.data.kept_dirs.length > 0}
+        <p class="muted small">Dossiers gardés car non vides : {outcome.data.kept_dirs.join(", ")}</p>
+      {/if}
+      {#if outcome.kind === "apply" && outcome.data.moved.length > 0}
+        <button class="ghost" onclick={undoLast} disabled={busy !== ""}>Annuler ce rangement</button>
+      {/if}
+    </section>
+  {/if}
+</div>
 
 <style>
-  main {
-    padding: 1.5rem 1rem;
+  .shell {
     max-width: 72rem;
     margin: 0 auto;
+    padding: 0 1rem 6rem;
   }
-  header {
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 0.9rem 0;
     border-bottom: 1px solid var(--color-rule);
-    padding-bottom: 0.75rem;
   }
-  h1 {
-    margin: 0;
+  .mark {
     font-family: var(--font-display);
-    font-weight: 500;
-    font-size: 1.25rem;
+    font-weight: 600;
     letter-spacing: var(--tracking-tight);
     color: var(--color-ink);
   }
-  .status {
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--color-muted);
+    flex: 1;
+    min-width: 0;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    color: var(--color-ink);
+    letter-spacing: var(--tracking-tight);
+    margin: 0;
+  }
+  h1 {
+    font-size: clamp(1.5rem, 2.5vw + 0.75rem, 2.25rem);
+  }
+  h2 {
+    font-size: 1.25rem;
+  }
+  .pick {
+    padding: 2rem 0 1.25rem;
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .options {
+    justify-content: space-between;
+    margin-top: 0.75rem;
+  }
+  .path {
+    flex: 1 1 18rem;
+    min-width: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+  button {
+    font: inherit;
+    font-size: 0.875rem;
+    border-radius: var(--radius);
+    padding: 0.55rem 0.9rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .primary {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    border: 1px solid var(--color-accent);
+    font-weight: 500;
+  }
+  .ghost {
+    background: transparent;
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule-2);
+  }
+  .link {
+    background: none;
+    border: none;
+    color: var(--color-accent);
+    padding: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  .check {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    font-size: 0.875rem;
+  }
+  .mono {
     font-family: var(--font-mono);
     font-size: 0.8125rem;
-    color: var(--color-muted);
     overflow-wrap: anywhere;
+    min-width: 0;
   }
-  .error {
+  .small {
+    font-size: 0.8125rem;
+  }
+  .muted {
+    color: var(--color-muted);
+  }
+  .notice {
+    margin: 1rem 0 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper-2);
+  }
+  .danger {
+    border-color: var(--color-danger);
     color: var(--color-danger);
+  }
+  .danger-text {
+    color: var(--color-danger);
+  }
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+    padding: 1rem 0;
+    border-top: 1px solid var(--color-rule);
+  }
+  .summary p {
+    margin: 0;
+    min-width: 0;
+  }
+  .empty {
+    padding: 2rem 0;
+    color: var(--color-muted);
+  }
+  .group {
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius);
+    margin-bottom: 0.75rem;
+    background: var(--color-paper-2);
+  }
+  .group-head {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .folder {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    color: var(--color-accent);
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .group li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .group li:last-child {
+    border-bottom: none;
+  }
+  .group li.off .before,
+  .group li.off .after {
+    color: var(--color-muted);
+    text-decoration: line-through;
+  }
+  .before {
+    color: var(--color-ink-2);
+  }
+  .after {
+    color: var(--color-ink);
+  }
+  .arrow {
+    color: var(--color-muted);
+  }
+  .why {
+    background: none;
+    border: none;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    padding: 0.2rem 0.3rem;
+  }
+  .explain {
+    grid-column: 2 / -1;
+    margin: 0;
+    color: var(--color-ink-2);
+  }
+  .pill {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    border: 1px solid var(--color-rule-2);
+    border-radius: 999px;
+    padding: 0.05rem 0.45rem;
+  }
+  .left-alone {
+    margin: 1rem 0;
+    font-size: 0.875rem;
+  }
+  .left-alone summary {
+    cursor: pointer;
+    color: var(--color-ink-2);
+  }
+  .left-alone li {
+    padding: 0.25rem 0;
+  }
+  .action-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--color-rule);
+    background: var(--color-paper);
+  }
+  .outcome {
+    margin-top: 1.5rem;
+    padding: 1.25rem;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius);
+    background: var(--color-paper-2);
+  }
+  .outcome .failures {
+    margin: 0.75rem 0;
+    font-size: 0.875rem;
+  }
+  .outcome button {
+    margin-top: 0.75rem;
+  }
+  @media (max-width: 640px) {
+    .group li {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .arrow {
+      display: none;
+    }
+    .after,
+    .why,
+    .explain {
+      grid-column: 2;
+    }
   }
 </style>

@@ -2,40 +2,138 @@ import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
+const open = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open }));
 
 import App from "./App.svelte";
 
 let app: ReturnType<typeof mount> | undefined;
 
+async function settle() {
+  for (let i = 0; i < 5; i += 1) {
+    await tick();
+    await Promise.resolve();
+  }
+  flushSync();
+}
+
 async function render(): Promise<HTMLElement> {
   const target = document.createElement("div");
   document.body.append(target);
   app = mount(App, { target });
-  // Laisse la promesse d'invoke se résoudre, puis le bloc {#await} se mettre à jour.
-  await tick();
-  await Promise.resolve();
-  flushSync();
+  await settle();
   return target;
+}
+
+function button(view: HTMLElement, text: string): HTMLButtonElement {
+  const found = [...view.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+  if (!found) throw new Error(`bouton « ${text} » introuvable`);
+  return found;
+}
+
+const PREVIEW = {
+  id: 7,
+  root: "/tmp/desordre",
+  moves: [
+    { index: 0, from: "facture.pdf", to: "Factures/facture.pdf", folder: "Factures", why: "règle", size: 1200 },
+    { index: 1, from: "photo.jpg", to: "Images/photo.jpg", folder: "Images", why: "règle", size: 3000 },
+  ],
+  blocked: [],
+  skipped: [{ path: "mon-site", detail: "dépôt git" }],
+};
+
+const NO_RECOVERY = { journal_error: null, recovered: [], attention: [] };
+
+function backend(overrides: Record<string, unknown> = {}) {
+  invoke.mockImplementation(async (command: string) => {
+    if (command in overrides) {
+      const value = overrides[command];
+      if (value instanceof Error) throw value.message;
+      return value;
+    }
+    switch (command) {
+      case "startup":
+        return NO_RECOVERY;
+      case "preview":
+        return PREVIEW;
+      case "apply":
+        return { moved: [{ path: "facture.pdf", detail: "Factures/facture.pdf" }], failed: [], refused: [], kept_dirs: [] };
+      case "undo":
+        return { moved: [{ path: "a", detail: "b" }], failed: [], refused: [], kept_dirs: [] };
+      default:
+        throw `commande inattendue : ${command}`;
+    }
+  });
 }
 
 afterEach(() => {
   if (app) unmount(app);
   document.body.innerHTML = "";
   invoke.mockReset();
+  open.mockReset();
 });
 
 describe("App", () => {
-  it("affiche l'identité renvoyée par le cœur", async () => {
-    invoke.mockResolvedValue({ core_name: "organizer-core", core_version: "1.2.3" });
+  it("analyse le dossier choisi et montre l'aperçu avant → après, sans rien appliquer", async () => {
+    backend();
+    open.mockResolvedValue("/tmp/desordre");
     const view = await render();
-    expect(invoke).toHaveBeenCalledWith("app_info");
-    expect(view.textContent).toContain("organizer-core 1.2.3");
+
+    button(view, "Choisir").click();
+    await settle();
+
+    expect(invoke).toHaveBeenCalledWith("preview", { root: "/tmp/desordre", recursive: false });
+    expect(invoke).not.toHaveBeenCalledWith("apply", expect.anything());
+    expect(view.textContent).toContain("Factures/facture.pdf");
+    expect(view.textContent).toContain("dépôt git");
   });
 
-  it("affiche l'erreur au lieu de planter si le cœur ne répond pas", async () => {
-    invoke.mockRejectedValue("canal IPC fermé");
+  it("n'applique que les lignes laissées cochées", async () => {
+    backend();
     const view = await render();
-    expect(view.querySelector(".error")?.textContent).toContain("canal IPC fermé");
+    const input = view.querySelector<HTMLInputElement>("input.path");
+    if (!input) throw new Error("champ chemin absent");
+    input.value = "/tmp/desordre";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    button(view, "Analyser").click();
+    await settle();
+
+    view.querySelector<HTMLInputElement>('input[aria-label="Ranger photo.jpg"]')?.click();
+    await settle();
+    button(view, "Appliquer (1)").click();
+    await settle();
+
+    expect(invoke).toHaveBeenCalledWith("apply", { id: 7, keep: [0] });
+    expect(view.textContent).toContain("1 fichier rangé");
+    expect(button(view, "Annuler ce rangement")).toBeTruthy();
+  });
+
+  it("affiche l'erreur du cœur au lieu de planter (dossier interdit, absent…)", async () => {
+    backend({ preview: new Error("/System ne peut pas être organisé : dossier système") });
+    const view = await render();
+    const input = view.querySelector<HTMLInputElement>("input.path");
+    if (!input) throw new Error("champ chemin absent");
+    input.value = "/System";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    button(view, "Analyser").click();
+    await settle();
+
+    expect(view.querySelector('[role="alert"]')?.textContent).toContain("dossier système");
+  });
+
+  it("signale au démarrage un rangement interrompu et terminé proprement", async () => {
+    backend({ startup: { journal_error: null, recovered: [{ path: "/a", detail: "/b" }], attention: [] } });
+    const view = await render();
+    expect(view.textContent).toContain("Un rangement avait été interrompu");
+    expect(view.textContent).toContain("1 déplacement terminé");
+  });
+
+  it("le bouton Analyser reste inactif tant qu'aucun dossier n'est saisi", async () => {
+    backend();
+    const view = await render();
+    expect(button(view, "Analyser").disabled).toBe(true);
   });
 });

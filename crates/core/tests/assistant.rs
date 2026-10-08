@@ -288,3 +288,38 @@ fn spotlight_results_inside_a_git_repository_or_a_hidden_folder_are_dropped() ->
     assert_eq!(found[0].source, Source::Spotlight);
     Ok(())
 }
+
+#[test]
+fn the_excerpt_of_a_sensitive_document_never_reaches_claude() -> TestResult {
+    let (_dir, root) = sandbox()?;
+    let rules = rules(&root)?;
+    fs::write(
+        root.join("rib.txt"),
+        "Banque Exemple\nIBAN : FR76 3000 6000 0112 3456 7890 189",
+    )?;
+    let claude = ScriptedClaude {
+        replies: RefCell::new(vec![
+            json!({
+                "stop_reason": "tool_use",
+                "content": [{ "type": "tool_use", "id": "t1", "name": "chercher_dans_le_contenu", "input": { "texte": "Banque Exemple" } }]
+            }),
+            json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "C'est rib.txt." }] }),
+        ]),
+        requests: RefCell::new(Vec::new()),
+    };
+    let answer = answer_with_claude(
+        &claude,
+        "m",
+        "où est mon RIB ?",
+        &toolbox(&root, &rules, &NoSpotlight),
+    )?;
+    assert_eq!(answer.findings[0].path, root.join("rib.txt"));
+    let sent = claude.requests.borrow()[1].to_string();
+    assert!(sent.contains("rib.txt"));
+    assert!(
+        !sent.contains("FR76") && !sent.contains("3000 6000"),
+        "{sent}"
+    );
+    assert!(sent.contains("extrait non transmis"));
+    Ok(())
+}

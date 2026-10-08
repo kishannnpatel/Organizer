@@ -58,6 +58,8 @@ pub struct Finding {
     pub path: PathBuf,
     pub detail: String,
     pub source: Source,
+    /// Document sensible (IBAN, carte, secret) : son extrait n'est jamais envoyé à Claude.
+    pub sensitive: bool,
 }
 
 /// Élément laissé en place lors d'un rangement, noté dans le rapport pour le retrouver plus tard.
@@ -288,8 +290,16 @@ pub fn content_search(
         return Ok(Vec::new());
     }
     let report = scan(root, rules, Depth::Recursive)?;
+    // Un dossier immense (tout le dossier personnel…) ne doit pas bloquer la réponse : on lit
+    // au plus 30 s, en commençant par les fichiers les plus récents (les plus souvent cherchés).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut files = report.files;
+    files.sort_by_key(|f| std::cmp::Reverse(f.identity.modified));
     let mut found = Vec::new();
-    for file in report.files {
+    for file in files {
+        if std::time::Instant::now() > deadline {
+            break;
+        }
         let Some(content) = readable_text(&file.path, file.identity.size) else {
             continue;
         };
@@ -298,6 +308,7 @@ pub fn content_search(
                 path: file.path,
                 detail: format!("contient : « {snippet} »"),
                 source: Source::Content,
+                sensitive: crate::analysis::detect(&content).is_some(),
             });
             if found.len() >= limit {
                 break;
@@ -496,6 +507,7 @@ impl Toolbox<'_> {
                             path: current_path(w),
                             detail: describe(w),
                             source: Source::History,
+                            sensitive: false,
                         },
                     )
                 })
@@ -529,6 +541,7 @@ impl Toolbox<'_> {
                         l.reason
                     ),
                     source: Source::LeftInPlace,
+                    sensitive: false,
                 }),
         );
         if let Some(root) = &self.root
@@ -538,6 +551,7 @@ impl Toolbox<'_> {
                 path,
                 detail: "dans le dossier choisi".into(),
                 source: Source::Folder,
+                sensitive: false,
             }));
         }
         if let Some(longest) = terms.iter().max_by_key(|t| t.len()) {
@@ -553,6 +567,7 @@ impl Toolbox<'_> {
                         path,
                         detail: "trouvé par Spotlight".into(),
                         source: Source::Spotlight,
+                        sensitive: false,
                     }),
             );
         }
@@ -577,6 +592,7 @@ impl Toolbox<'_> {
                     path,
                     detail: format!("contient « {} » d'après Spotlight", text.trim()),
                     source: Source::Spotlight,
+                    sensitive: false,
                 }),
         );
         dedup(out)
@@ -595,6 +611,7 @@ impl Toolbox<'_> {
                     civil_date(l.at_unix)
                 ),
                 source: Source::LeftInPlace,
+                sensitive: false,
             })
             .collect();
         if let Some(root) = &self.root
@@ -612,6 +629,7 @@ impl Toolbox<'_> {
                         path: s.path,
                         detail: "application, dans le dossier choisi (jamais déplacée)".into(),
                         source: Source::Folder,
+                        sensitive: false,
                     }),
             );
         }
@@ -797,7 +815,12 @@ fn findings_json(findings: &[Finding]) -> String {
         .iter()
         .take(MAX_FINDINGS)
         .map(|f| {
-            let detail: String = f.detail.chars().take(240).collect();
+            // Menace I5 : rien d'un document sensible ne part vers un modèle distant.
+            let detail: String = if f.sensitive {
+                "contient le texte cherché ; document sensible, extrait non transmis".into()
+            } else {
+                f.detail.chars().take(240).collect()
+            };
             json!({ "chemin": f.path.to_string_lossy(), "detail": detail })
         })
         .collect();

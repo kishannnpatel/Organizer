@@ -60,6 +60,16 @@ qui la vérifie. Les sources des faits techniques sont dans `docs/RECHERCHE-PHAS
 | I5 | Combinaison dangereuse « données sensibles + contenu non contrôlé + moyen de sortir » | les documents sensibles ne partent jamais vers le cloud (filtre **avant** la construction du prompt, pas après) | sensible : « Jamais vers une IA cloud » |
 | I6 | Les exemples de corrections injectés dans le prompt (§3.16) sont eux-mêmes un vecteur | ce sont des noms et des destinations choisis par l'utilisateur, délimités comme des données ; les noms d'origine passent par le même échappement | éval avec exemples piégés |
 
+**Assistant « Demander à l'IA » (livré le 2026-10-09)** — il répond à « où est tel fichier »
+et « quel fichier contient « … » ».
+
+| # | Menace | Parade | Vérification |
+|---|---|---|---|
+| I7 | Claude, lisant un nom ou un contenu piégé, tente d'agir | ses seuls outils cherchent et lisent (`chercher_par_nom`, `chercher_dans_le_contenu`, `historique_des_rangements`, `applications`) ; un outil inconnu est refusé ; aucune fonction de l'exécuteur n'est atteignable depuis `assistant` ; 6 allers-retours au plus | `crates/core/tests/assistant.rs` : outil `supprimer_fichier` refusé, fichier intact ; boucle coupée à 6 |
+| I8 | Envoi de données à Anthropic sans le vouloir | moteur local par défaut ; Claude seulement avec **la clé de l'utilisateur et la case d'accord cochée** ; seuls partent la question, des chemins et de courts extraits (240 caractères au plus) | test UI : clé enregistrée sans accord → moteur local |
+| I9 | Extrait d'un document sensible envoyé au modèle | un fichier où `analysis::detect` trouve IBAN, carte ou secret est marqué sensible ; son extrait est remplacé avant l'envoi (I5) | test : la requête envoyée ne contient pas l'IBAN |
+| I10 | Spotlight renvoie des fichiers de zones interdites | chaque résultat repasse par les règles (§3.11) et par la détection par contenu de **tous** ses dossiers parents (dépôt git, dépendances, environnement virtuel, paquet) | test : résultats dans `.git`/caché écartés |
+
 ### 4.3 Serveur MCP
 
 | # | Menace | Parade | Vérification |
@@ -81,11 +91,26 @@ qui la vérifie. Les sources des faits techniques sont dans `docs/RECHERCHE-PHAS
 | H5 | Le helper plante en mode manuel | macOS : launchd le relance, et il remet l'automatique au démarrage ; Linux : `ExecStopPost` systemd remet `pwmY_enable` à sa valeur d'origine (sauvegardée) ❓ | essai manuel |
 | H6 | Pilote Windows vulnérable | jamais WinRing0 (CVE-2020-14979) ; contrôle Windows seulement après évaluation de PawnIO | décision documentée |
 
+**Ce qui est livré le 2026-10-09 (écart assumé avec H1 et H5)** : l'application n'est pas
+signée, donc ni `SMAppService` ni XPC avec exigence de signature. À la place :
+
+| # | Parade livrée | Vérification |
+|---|---|---|
+| H1' | le helper (`crates/fan-helper`, seul crate où `unsafe` est permis, confiné à `smc.rs`) est lancé en root par `osascript … with administrator privileges` (mot de passe demandé par macOS) ; il **se connecte** à l'application sur `127.0.0.1` (port aléatoire) et prouve son identité avec un jeton de 32 octets lu dans un fichier `0600`, effacé après usage ; l'app refuse toute autre connexion | test : adresse non locale et jeton invalide refusés |
+| H2' | quatre commandes texte (`ping`, `set <id> <tr/min>`, `auto`, `quit`), tout le reste refusé ; le helper n'écrit aucun fichier | test `only_the_four_commands_are_understood` |
+| H4' | lecture bloquante de 5 s : sans battement de cœur (envoyé chaque seconde), connexion fermée, erreur ou fin → mode automatique, puis arrêt ; `Drop` du contrôleur → automatique ; au démarrage du helper → automatique ; au-delà de 95 °C → automatique ; à la fermeture de l'app → automatique | tests sur un faux SMC (`fans.rs`) ; aucun test n'écrit dans le vrai SMC |
+| H7 | Deux pilotes se disputent le ventilateur | le mode manuel est refusé tant que Macs Fan Control, TG Pro ou smcFanControl tournent | constaté sur la machine de dev (Macs Fan Control détecté) |
+
+Reste vrai : un `kill -9` du helper en mode manuel laisse la consigne jusqu'à la prochaine
+veille (macOS remet `Ftst` à zéro) ou au prochain passage par l'app. **L'écriture réelle dans le
+SMC n'a pas été essayée par l'agent** (elle demande le mot de passe administrateur) : premier
+essai à faire à la main, ventilateur à l'oreille.
+
 ### 4.5 Données et secrets
 
 | # | Menace | Parade | Vérification |
 |---|---|---|---|
-| D1 | Clé d'API Claude en clair | trousseau de l'OS (`keyring`) ; jamais dans un fichier, un journal ou `.env` versionné | revue + test : le journal ne contient pas la clé |
+| D1 | Clé d'API Claude en clair | prévu : trousseau de l'OS (`keyring`). **Livré** : fichier `claude-key` en `0600` dans le dossier de données de l'app (pas de nouvelle dépendance), jamais dans le journal, jamais renvoyée à l'interface (seuls ses 4 derniers caractères) ; « Oublier la clé » vide le fichier | revue + test UI |
 | D2 | Contenu sensible dans les journaux | le journal note « document sensible déplacé » + identifiant, jamais le contenu ni le nom complet | sensible + test sur le journal |
 | D3 | Index de recherche lu par un autre processus | base chiffrée, clé dans le trousseau (Q : compatibilité SQLCipher + sqlite-vec ❓) | test : le fichier de base ne contient pas les noms en clair |
 | D4 | Télémétrie | aucune ; le seul trafic réseau possible : Claude (opt-in), Ollama (localhost) | recherche : « L'index reste local » |

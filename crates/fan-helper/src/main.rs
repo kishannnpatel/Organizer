@@ -7,6 +7,10 @@
 //!   `auto` et `quit`. Sans nouvelle de l'app pendant 5 s, connexion coupée, erreur ou fin :
 //!   retour au mode automatique, puis il s'arrête.
 
+// Hors macOS, le helper ne fait que répondre « pas de pilotage » : la logique des
+// ventilateurs n'y sert qu'aux tests.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
+
 mod fans;
 #[cfg(target_os = "macos")]
 mod smc;

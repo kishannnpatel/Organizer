@@ -305,6 +305,11 @@ Incrément 4 : `unicode-normalization` 0.1.25 (MIT OR Apache-2.0, chemins NFC/NF
 et noms sans accents pour les catégories protégées) ; `proptest` 1.11.0 (MIT OR Apache-2.0,
 tests seulement).
 
+Livraison du 2026-10-09 (demandée par l'utilisateur : « utilise Claude, chacun met sa clé ») :
+`ureq` 3.4.2 (MIT OR Apache-2.0, client HTTPS avec rustls, dans `organizer-os` seulement)
+pour l'API Messages d'Anthropic. Le helper des ventilateurs (`crates/fan-helper`) n'a
+**aucune** dépendance : IOKit est appelé directement (FFI), au lieu de `io-kit-sys`.
+
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
 ---

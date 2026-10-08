@@ -11,6 +11,7 @@ use organizer_core::assistant::Spotlight;
 pub struct SystemSpotlight;
 
 /// Texte utilisable dans une requête Spotlight : guillemets, barres et jokers retirés.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn sanitize(text: &str) -> String {
     text.chars()
         .filter(|c| !matches!(c, '"' | '\\' | '*' | '\''))

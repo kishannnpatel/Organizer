@@ -27,6 +27,27 @@ Pour essayer sans risque : **« Créer un dossier de démo en désordre »** dan
 dans un dossier temporaire, un faux bureau reproductible (factures, captures, photos, un dépôt
 git, un `node_modules`, un fichier caché et des fichiers piégés dont le nom donne des ordres).
 
+## Ce que fait l'application
+
+| Onglet | Ce qu'il fait |
+|---|---|
+| Ranger | aperçu « avant → après » par type (factures, captures, photos, documents…), raison de chaque déplacement, décocher, corriger une destination, appliquer, annuler |
+| Nouveaux fichiers | surveille le dossier : chaque fichier arrivé est proposé (téléchargements en cours `.crdownload`, `.part`… ignorés) — rien ne bouge sans clic |
+| Dossiers oubliés | dossiers dont rien n'a servi depuis N ans (date d'accès ou de modification, la source est affichée) → garder, archiver en `.zip` vérifié, ou corbeille |
+| Doublons | taille, puis empreinte, puis comparaison octet par octet ; on garde le plus ancien, les copies vont à la corbeille après confirmation et seulement si les politiques l'acceptent |
+| Documents sensibles | IBAN (clé mod 97), cartes (Luhn), clés et secrets → proposés dans « Documents sensibles/ » |
+| Espace disque | ce qui prend de la place, mesuré (pas estimé) |
+| Recherche | locale, par mots et rapprochements de sens (énergie → électricité, EDF, facture → invoice…), aucune requête réseau |
+| Règles et apprentissage | règles « nom contient + extension → dossier » ; chaque correction devient un exemple, les fichiers qui lui ressemblent suivent |
+| Santé | capteurs, processeur, mémoire, batterie, disques — en lecture seule |
+| Bilan | ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois, calculé depuis le journal |
+
+En ligne de commande, avec les **mêmes politiques** (`cargo run -p organizer-cli -- <commande>`) :
+`plan`, `apply`, `apply --plan`, `undo`, `forgotten`, `duplicates`, `sensitive`, `disk`,
+`search`, `demo`, `eval` (banc d'évaluation : précision mesurée sur le jeu de démo, comparée à
+`eval/baseline.json`) et `mcp` (serveur MCP stdio pour un agent IA : outils **en lecture
+seule**, toute proposition venant d'un agent est refusée par les politiques).
+
 ## Ce qui est garanti (et testé)
 
 | Promesse | Comment |
@@ -57,14 +78,19 @@ incréments courts, tests d'abord, relecture par des agents à chaque incrément
 | Skill de design | `.claude/skills/anti-slop-design` (Hallmark, MIT) | idem |
 | Filet bloquant | `.githooks/pre-commit` → `npm run check` ; CI 3 OS configurée | idem |
 
-Preuves dans [captures/](captures) : l'app en marche (01 à 04), le filet qui tourne (05), le
-hook qui refuse un commit dangereux (06), l'historique par incrément (07), les failles
-trouvées par les agents relecteurs puis corrigées (08).
+Preuves dans [captures/](captures) : l'app en marche (01 à 04, puis 09 à 17 : santé, doublons
+refusés par une politique, documents sensibles, espace disque, nouveaux fichiers, dossiers
+oubliés, recherche, règles, bilan), le filet qui tourne (05), le hook qui refuse un commit
+dangereux (06), l'historique par incrément (07), les failles trouvées par les agents
+relecteurs puis corrigées (08).
 
 ## Ce qui n'est pas encore fait
 
-Le plan complet compte 24 incréments ; ceux-ci sont livrés : socle, scan et zones interdites,
-exécuteur/journal/annulation/reprise, corbeille et archivage vérifié, politiques, interface.
-Restent notamment : moteur IA (embeddings, LLM), surveillance des nouveaux fichiers, dossiers
-oubliés, recherche, CLI, serveur MCP, santé de la machine, ventilateurs. Corbeille Windows
-désactivée volontairement (risque de suppression définitive sur clé USB).
+- Pas de modèle de langage ni d'embeddings : le classement repose sur des règles, les
+  règles de l'utilisateur et la ressemblance avec ses corrections. Aucun modèle n'a été
+  téléchargé sans accord.
+- Pas de niveaux d'autonomie : tout passe par un aperçu validé, toujours.
+- Ventilateurs non pilotés : la santé de la machine est en lecture seule (aucun test
+  n'écrit dans le matériel).
+- Testé à la main sur macOS seulement ; la CI Linux et Windows est prête mais n'a pas encore tourné. Corbeille Windows
+  désactivée volontairement (risque de suppression définitive sur clé USB).

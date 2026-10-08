@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::forbidden::{ForbiddenReason, ForbiddenRules, Platform, package_reason};
+use crate::identity::FileIdentity;
 
 /// Jusqu'où descendre sous la racine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub enum Depth {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
     pub path: PathBuf,
-    pub size: u64,
+    pub identity: FileIdentity,
 }
 
 /// Pourquoi un élément n'est pas candidat.
@@ -177,7 +178,7 @@ pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanRep
         match entry.metadata() {
             Ok(meta) => report.files.push(FileEntry {
                 path,
-                size: meta.len(),
+                identity: FileIdentity::of(&meta),
             }),
             Err(error) => report.skipped.push(Skipped {
                 path,

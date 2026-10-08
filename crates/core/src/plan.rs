@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::forbidden::{ForbiddenReason, ForbiddenRules, Platform};
+use crate::identity::FileIdentity;
 use crate::scan::{ScanReport, SkipReason, Skipped};
 
 /// Schéma de rangement (docs/SPEC.md §3.3). Le classement par date arrive avec l'EXIF.
@@ -66,6 +67,8 @@ pub struct PlannedMove {
     pub from: PathBuf,
     pub to: PathBuf,
     pub category: Category,
+    /// Identité de la source au moment du scan, revérifiée juste avant d'agir.
+    pub identity: FileIdentity,
 }
 
 /// Pourquoi un déplacement n'est pas proposé alors que le fichier est candidat.
@@ -146,6 +149,7 @@ pub fn propose(report: &ScanReport, scheme: Scheme, rules: &ForbiddenRules) -> P
                 from: file.path.clone(),
                 to,
                 category,
+                identity: file.identity.clone(),
             });
         }
     }
@@ -216,6 +220,14 @@ mod tests {
         )
     }
 
+    fn identity() -> FileIdentity {
+        FileIdentity {
+            size: 1,
+            modified: None,
+            inode: None,
+        }
+    }
+
     fn report(root: &str, files: &[&str]) -> ScanReport {
         ScanReport {
             root: PathBuf::from(root),
@@ -223,7 +235,7 @@ mod tests {
                 .iter()
                 .map(|f| FileEntry {
                     path: PathBuf::from(root).join(f),
-                    size: 1,
+                    identity: identity(),
                 })
                 .collect(),
             skipped: Vec::new(),
@@ -244,11 +256,13 @@ mod tests {
                     from: "/r/facture.pdf".into(),
                     to: "/r/Documents/facture.pdf".into(),
                     category: Category::Documents,
+                    identity: identity(),
                 },
                 PlannedMove {
                     from: "/r/photo.HEIC".into(),
                     to: "/r/Images/photo.HEIC".into(),
                     category: Category::Images,
+                    identity: identity(),
                 },
             ]
         );

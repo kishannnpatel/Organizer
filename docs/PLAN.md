@@ -243,7 +243,7 @@ les blocs L et W. Le cœur, lui, est testé dès le début sur les trois OS en C
 | 7 | Étage 2 : embeddings locaux + index des fichiers rangés par l'utilisateur | decision : « ressemblance avec mes rangements » |
 | 8 | Étage 3 : trait `Llm` (Ollama, Claude, Foundation Models [mac]), schéma, délimitation des données non fiables | decision : « Réponse du LLM invalide » ; injection.feature (LLM mocké **et** passe d'éval réelle si un LLM est disponible) |
 | 9 | « Pourquoi ? » + confiance calibrée par l'éval | decision : « Confiance basse jamais exécutée seule » |
-| 10 | Interface v1 : aperçu modifiable, Appliquer, Annuler, Pourquoi, répartition mesurée par étage | Vitest (composants) + Playwright (UI servie par Vite, commandes Tauri mockées) ; slop test du skill |
+| 10 | Interface v1 (journal placé dans le dossier de données de l'app, jamais sous une racine organisée) : aperçu modifiable, Appliquer, Annuler, Pourquoi, répartition mesurée par étage | Vitest (composants) + Playwright (UI servie par Vite, commandes Tauri mockées) ; slop test du skill |
 | 11 | Surveillance [mac] : notify + debouncer, `.download` / `.crdownload` / `.part` / `.partial` ignorés, rafales regroupées, notifications | nouveaux-fichiers.feature |
 | 12 | Apprentissage des corrections (exemples consultables, modifiables, effaçables, exportables) | test : corriger puis reclasser → nouvelle proposition (étage embeddings) |
 | 13 | Autonomie progressive (0 / 1 / 2, promotion proposée, rétrogradation, corbeille bloquée au niveau 0) | autonomie.feature |
@@ -291,6 +291,9 @@ donc TypeScript 7 est exclu pour l'instant.
 Ajoutées à l'incrément 1 : `walkdir` 2.5.0 (Unlicense/MIT, parcours du scan) et
 `tempfile` 3.27.0 (MIT OR Apache-2.0, tests seulement), toutes deux listées dans
 RECHERCHE-PHASE0.md.
+
+Incrément 2 : `serde` 1 et `serde_json` 1.0.151 passent dans `organizer-core` (journal
+JSONL), en plus des tests de contrat.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
@@ -383,6 +386,11 @@ et `System Volume Information` interdits ; `%SystemRoot%` fourni par l'adaptateu
 - **R5** — Déplacements entre volumes et coupures : couverts par le journal écrit avant
   l'action et le test « crash au milieu », mais un disque plein pendant une copie reste à
   tester explicitement.
+- **R7** — Exécuteur (incrément 2) : déplacement par lien dur puis retrait de l'ancien
+  nom ; les déplacements entre volumes et vers exFAT/FAT (clés USB) sont **refusés** tant
+  que la copie vérifiée n'existe pas. Sous Windows, sans identifiant de fichier dans `std`
+  stable, l'identité se réduit à taille + date : un fichier modifié après le rangement n'y
+  est plus annulable, et la reprise après crash n'y retire jamais un nom (doublons signalés).
 - **R6** — Calibration : le jeu de démo est synthétique. La précision mesurée dessus n'est
   pas la précision réelle, d'où le bilan mensuel (§3.23), qui mesure la vraie précision sur
   ton PC.

@@ -12,7 +12,9 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit && svelte-check --fail-on-warnings",
     "check": "bash scripts/check.sh",
-    "check:quick": "bash scripts/check-quick.sh"
+    "check:quick": "bash scripts/check-quick.sh",
+    "eval": "cargo run -q -p organizer-cli -- eval",
+    "organizer": "cargo run -q -p organizer-cli --"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.1",

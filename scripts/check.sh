@@ -27,6 +27,7 @@ xdg_tmp=$(mktemp -d "${TMPDIR:-/tmp}/organizer-xdg.XXXXXX")
 trap 'rm -r "$xdg_tmp"' EXIT
 XDG_DATA_HOME="$xdg_tmp" cargo test --workspace --locked
 step "crash réel (incrément 2)"; cargo test -p organizer-core --locked --features crash-test --test crash
+step "banc d'évaluation"; npm run -s eval > /dev/null
 step "typecheck";          npm run -s typecheck
 step "eslint";             npm run -s lint
 step "vitest";             npm run -s test

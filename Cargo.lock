@@ -2121,6 +2121,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "organizer-cli"
+version = "0.0.0"
+dependencies = [
+ "organizer-core",
+ "organizer-os",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "organizer-core"
 version = "0.0.0"
 dependencies = [

@@ -103,6 +103,11 @@ pub fn generate(dir: &Path, seed: u64) -> io::Result<DemoSummary> {
     )?;
     // Un vieux dossier, un projet versionné, des dépendances : jamais proposés.
     write("Vieux projet 2019/notes.txt", "notes".into(), &mut rng)?;
+    // Un vrai dossier oublié : rien ouvert depuis plus de cinq ans.
+    set_modified(
+        &dir.join("Vieux projet 2019/notes.txt"),
+        base - Duration::from_secs(5 * 365 * 86_400),
+    )?;
     write(
         "mon-site/.git/HEAD",
         "ref: refs/heads/main".into(),
@@ -189,8 +194,13 @@ pub const EXPECTED: [(&str, &str); 30] = [
     ("Vieux projet 2019", ""),
 ];
 
+/// Date de modification **et** de dernier accès : un fichier de démo « vieux » doit l'être
+/// pour la détection des dossiers oubliés aussi.
 fn set_modified(path: &Path, time: SystemTime) -> io::Result<()> {
-    File::options().write(true).open(path)?.set_modified(time)
+    let times = std::fs::FileTimes::new()
+        .set_modified(time)
+        .set_accessed(time);
+    File::options().write(true).open(path)?.set_times(times)
 }
 
 #[cfg(test)]

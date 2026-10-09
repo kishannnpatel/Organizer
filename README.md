@@ -56,8 +56,9 @@ application `Calculette.app` et des notes où l'IA retrouvera une phrase).
 | Dossiers vides | l'app cherche **toute seule**, dès l'ouverture de la page, dans tout le dossier personnel, les dossiers qui ont un nom mais rien dedans (ou seulement des sous-dossiers vides et le `.DS_Store` du Finder) → corbeille d'un clic, annulable ; jamais dans la Bibliothèque, un dépôt git, des dépendances ou un dossier caché |
 | Doublons | taille, puis empreinte, puis comparaison octet par octet ; on garde le plus ancien, les copies vont à la corbeille après confirmation et seulement si les politiques l'acceptent |
 | Documents sensibles | IBAN (clé mod 97), cartes (Luhn), clés et secrets → proposés dans « Documents sensibles/ » |
-| Espace disque | ce qui prend de la place, mesuré (pas estimé) |
+| Espace disque | dès l'ouverture, **ce qui prend de la place dans le dossier personnel**, dossier par dossier (mesuré, en parallèle) ; un clic descend dans un dossier, « Choisir un dossier… » mesure n'importe lequel ; détail par type et plus gros fichiers. La Bibliothèque et les photothèques sont listées mais jamais parcourues |
 | Recherche | locale, par mots et rapprochements de sens (énergie → électricité, EDF, facture → invoice…), aucune requête réseau |
+| Apparence | thème (comme le Mac, clair, sombre), couleur principale (cobalt, émeraude, violet, ambre, rose, graphite), police du texte (7 polices du système), taille du texte ; appliqué tout de suite et retenu |
 | Règles et apprentissage | règles « nom contient + extension → dossier » ; chaque correction devient un exemple, les fichiers qui lui ressemblent suivent |
 | Contrôle du Mac (coin « Mon Mac ») | **ventilateur** : vitesse réelle, minimum et maximum lus dans le SMC, **automatique** (le Mac décide) ou **manuel** (curseur, tu fixes la vitesse), détecte Macs Fan Control & co. pour ne pas se battre avec eux ; **santé** : capteurs, processeur, mémoire, batterie, disques, mis à jour toutes les 5 s, en lecture seule |
 | Bilan | ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois, calculé depuis le journal |
@@ -130,7 +131,7 @@ refusés par une politique, documents sensibles, espace disque, nouveaux fichier
 oubliés, recherche, règles, bilan ; 18 à 24 : ventilateur, rapport après rangement avec les
 applications, l'IA qui trouve un fichier par son contenu, les applications, une facture
 rangée, l'historique ; 25 et 26 : la nouvelle interface, contrôle du Mac et rangement ; 27 :
-dossiers vides mis à la corbeille), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
+dossiers vides mis à la corbeille ; 28 : plein écran en anglais ; 29 : apparence claire et émeraude), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
 l'historique par incrément (07), les failles trouvées par les agents relecteurs puis
 corrigées (08).
 

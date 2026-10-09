@@ -820,21 +820,37 @@ fn system_prompt(tools: &Toolbox) -> String {
     )
 }
 
+/// Vrai si une trouvaille ne doit rien laisser partir vers Claude : contenu sensible, ou
+/// chemin qui en révèle (IBAN, numéro dans le nom, « fiche de paie », « passeport »…).
+fn withheld(finding: &Finding) -> bool {
+    let path = finding.path.to_string_lossy();
+    finding.sensitive
+        || crate::analysis::detect(&path).is_some()
+        || crate::analysis::sensitive_name(&finding.path).is_some()
+}
+
 fn findings_json(findings: &[Finding]) -> String {
-    let rows: Vec<Value> = findings
+    // Menaces I5 et I9 : aucun extrait de contenu ne part (Claude connaît déjà le texte
+    // cherché), et une trouvaille sensible n'est même pas nommée : seul leur nombre est
+    // donné, pour qu'un document sensible ne serve pas d'oracle (« contient-il ce numéro ? »).
+    let (hidden, shown): (Vec<&Finding>, Vec<&Finding>) =
+        findings.iter().partition(|f| withheld(f));
+    let rows: Vec<Value> = shown
         .iter()
         .take(MAX_FINDINGS)
         .map(|f| {
-            // Menace I5 : rien d'un document sensible ne part vers un modèle distant.
-            let detail: String = if f.sensitive {
-                "contient le texte cherché ; document sensible, extrait non transmis".into()
-            } else {
-                f.detail.chars().take(240).collect()
+            let detail: String = match f.source {
+                Source::Content => "contient le texte cherché".into(),
+                _ => f.detail.chars().take(240).collect(),
             };
             json!({ "chemin": f.path.to_string_lossy(), "detail": detail })
         })
         .collect();
-    Value::Array(rows).to_string()
+    json!({
+        "resultats": rows,
+        "documents_sensibles_non_transmis": hidden.len(),
+    })
+    .to_string()
 }
 
 /// Pose la question à Claude, qui peut appeler les outils de lecture plusieurs fois.

@@ -88,12 +88,26 @@ unsafe extern "C" {
 unsafe extern "C" {
     static mach_task_self_: MachPort;
     fn geteuid() -> u32;
+    fn signal(signum: i32, handler: usize) -> usize;
 }
 
 /// Vrai si le processus tourne en root (écriture SMC possible).
 pub fn is_root() -> bool {
     // SAFETY: geteuid n'a ni argument ni effet de bord et ne peut pas échouer.
     unsafe { geteuid() == 0 }
+}
+
+/// Ignore SIGHUP, SIGINT et SIGTERM : le helper ne meurt pas en laissant un ventilateur en
+/// manuel. Il s'arrête de lui-même (silence de l'app, `quit`), en rendant la main au
+/// constructeur. Seul SIGKILL (root) le coupe net ; le SMC reprend alors au redémarrage.
+pub fn ignore_termination_signals() {
+    const SIG_IGN: usize = 1;
+    for signum in [1, 2, 15] {
+        // SAFETY: SIG_IGN n'installe aucun code à nous ; signal() n'a pas d'autre effet.
+        unsafe {
+            signal(signum, SIG_IGN);
+        }
+    }
 }
 
 /// Connexion ouverte au service AppleSMC, fermée au `Drop`.

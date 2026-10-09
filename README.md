@@ -50,8 +50,10 @@ Tout le détail : [docs/FONCTIONNALITES.md](docs/FONCTIONNALITES.md).
   fichiers cachés ; tout est revérifié juste avant d'agir (fichier changé, lien piégé).
 - **L'IA ne peut rien modifier** : ses outils ne font que chercher et lire.
 - **Données** : rien n'est envoyé nulle part, sauf à Claude si la personne branche sa propre
-  clé (rangée dans le Trousseau macOS) et coche l'accord ; jamais l'extrait d'un document
-  sensible. Modèle de menaces : [docs/THREATS.md](docs/THREATS.md).
+  clé (rangée dans le Trousseau macOS) et coche l'accord ; même alors, aucun extrait de
+  fichier ne part, et un document sensible n'est même pas nommé.
+- **Relu par 3 agents** le 9 octobre : failles corrigées, points restants listés
+  honnêtement dans [docs/THREATS.md](docs/THREATS.md) §4.7.
 
 ## La chaîne qui l'a construite
 

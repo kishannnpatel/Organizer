@@ -79,6 +79,13 @@ pub fn privacy_overview(state: tauri::State<'_, AppState>) -> PrivacyDto {
 /// n'est plus possible, les fichiers ne bougent pas), rapports, règles, réglages de l'IA et clé.
 #[tauri::command(async)]
 pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, String> {
+    // La clé et l'accord d'abord : même si le journal refuse (rangement inachevé), Claude
+    // n'est plus jamais appelé.
+    state.key_store().forget()?;
+    let settings = state.data_dir.join("assistant.json");
+    if settings.exists() {
+        std::fs::write(&settings, "").map_err(|e| format!("assistant.json : {e}"))?;
+    }
     {
         let mut guard = state
             .journal
@@ -88,12 +95,11 @@ pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, St
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in ["rapports.jsonl", "apprentissage.json", "assistant.json"] {
+    for file in ["rapports.jsonl", "apprentissage.json"] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;
         }
     }
-    state.key_store().forget()?;
     Ok(overview(&state))
 }

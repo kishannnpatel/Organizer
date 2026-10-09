@@ -159,6 +159,9 @@ pub struct Controller<S: Smc> {
     mode: ModeKey,
     /// Puces M1 à M4 : `Ftst` doit valoir 1 pour que le mode manuel soit accepté.
     has_ftst: bool,
+    /// Nombre de ventilateurs, lu une fois au départ : le retour au mode automatique ne
+    /// dépend pas d'une relecture qui pourrait échouer à ce moment-là.
+    count: u8,
     wait: fn(Duration),
 }
 
@@ -172,10 +175,12 @@ impl<S: Smc> Controller<S> {
             ));
         }
         let has_ftst = smc.read(*b"Ftst").is_ok();
+        let count = read_fans(&mut smc)?.len() as u8;
         let mut controller = Self {
             smc,
             mode,
             has_ftst,
+            count,
             wait,
         };
         controller.auto()?;
@@ -235,17 +240,33 @@ impl<S: Smc> Controller<S> {
         Ok(rpm)
     }
 
-    /// Rend tous les ventilateurs au mode automatique du constructeur.
+    /// Écrit en réessayant (au plus 3 fois) : un refus passager du firmware ne doit pas
+    /// laisser un ventilateur en manuel.
+    fn retry(&mut self, write: impl Fn(&mut Self) -> Result<(), SmcError>) -> Result<(), SmcError> {
+        let mut last = Ok(());
+        for attempt in 0..3 {
+            last = write(self);
+            if last.is_ok() {
+                break;
+            }
+            if attempt < 2 {
+                (self.wait)(Duration::from_millis(200));
+            }
+        }
+        last
+    }
+
+    /// Rend tous les ventilateurs au mode automatique du constructeur, chacun quoi qu'il
+    /// arrive aux autres ; la première erreur est remontée.
     pub fn auto(&mut self) -> Result<(), SmcError> {
-        let count = read_fans(&mut self.smc)?.len() as u8;
         let mut first_error = None;
-        for id in 0..count {
-            if let Err(error) = self.write_mode(id, false) {
+        for id in 0..self.count {
+            if let Err(error) = self.retry(|c| c.write_mode(id, false)) {
                 first_error.get_or_insert(error);
             }
         }
         if self.has_ftst
-            && let Err(error) = self.smc.write(*b"Ftst", &[0])
+            && let Err(error) = self.retry(|c| c.smc.write(*b"Ftst", &[0]))
         {
             first_error.get_or_insert(error);
         }
@@ -437,6 +458,18 @@ mod tests {
             .borrow_mut()
             .insert(*b"Ftst", ("ui8 ".to_owned(), vec![1]));
         let _controller = Controller::new(smc.clone(), no_wait)?;
+        assert_eq!((smc.value(b"F0Md"), smc.value(b"Ftst")), (vec![0], vec![0]));
+        Ok(())
+    }
+
+    #[test]
+    fn auto_does_not_depend_on_reading_the_fans_again() -> Result<(), SmcError> {
+        let smc = FakeSmc::m4();
+        let mut controller = Controller::new(smc.clone(), no_wait)?;
+        controller.set(0, 3000.0)?;
+        // Le compteur de ventilateurs devient illisible : le retour en automatique a lieu quand même.
+        smc.keys.borrow_mut().remove(b"FNum");
+        controller.auto()?;
         assert_eq!((smc.value(b"F0Md"), smc.value(b"Ftst")), (vec![0], vec![0]));
         Ok(())
     }

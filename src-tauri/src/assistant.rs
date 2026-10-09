@@ -371,35 +371,18 @@ pub fn reveal(path: String) -> Result<(), String> {
         .map_err(|e| format!("Impossible d'ouvrir le gestionnaire de fichiers : {e}"))
 }
 
-/// Extensions qui lancent un programme : on les montre dans le Finder au lieu de les ouvrir,
-/// pour qu'un clic sur un chemin ne puisse jamais exécuter quoi que ce soit.
-const RUNNABLE: [&str; 22] = [
-    "app",
-    "command",
-    "sh",
-    "zsh",
-    "bash",
-    "tool",
-    "pkg",
-    "mpkg",
-    "dmg",
-    "exe",
-    "msi",
-    "bat",
-    "cmd",
-    "ps1",
-    "jar",
-    "scpt",
-    "applescript",
-    "workflow",
-    "terminal",
-    "py",
-    "deb",
-    "appimage",
+/// Documents qu'un clic ouvre avec leur application habituelle. Liste blanche : tout le
+/// reste (programme, script sans extension, raccourci, alias, profil, extension système…)
+/// est seulement montré dans le Finder, pour qu'un clic ne puisse jamais rien exécuter.
+const DOCUMENTS: &[&str] = &[
+    "pdf", "txt", "md", "rtf", "csv", "doc", "docx", "odt", "pages", "xls", "xlsx", "ods",
+    "numbers", "ppt", "pptx", "odp", "key", "jpg", "jpeg", "png", "gif", "heic", "heif", "webp",
+    "tif", "tiff", "bmp", "mp3", "m4a", "wav", "aac", "flac", "mp4", "mov", "m4v", "avi", "mkv",
+    "epub", "json", "xml", "log", "zip",
 ];
 
-/// Ouvre un dossier (Finder) ou un document avec son application habituelle ; un programme,
-/// un installeur ou un script est seulement montré dans le Finder. Ne modifie rien.
+/// Ouvre un dossier ordinaire (Finder) ou un document de la liste blanche avec son
+/// application habituelle ; tout le reste est seulement montré dans le Finder. Ne modifie rien.
 #[tauri::command(async)]
 pub fn open_path(path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
@@ -411,8 +394,17 @@ pub fn open_path(path: String) -> Result<(), String> {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let runnable = RUNNABLE.contains(&extension.as_str());
-    if meta.file_type().is_symlink() || runnable {
+    #[cfg(unix)]
+    let executable = {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let executable = false;
+    // Un dossier « paquet » (.app, .bundle, .prefPane…) a une extension : montré, pas ouvert.
+    let plain_folder = meta.is_dir() && extension.is_empty();
+    let document = meta.is_file() && DOCUMENTS.contains(&extension.as_str()) && !executable;
+    if meta.file_type().is_symlink() || !(plain_folder || document) {
         return reveal(path.to_string_lossy().into_owned());
     }
     let mut command = if cfg!(target_os = "macos") {

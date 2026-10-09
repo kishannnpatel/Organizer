@@ -24,6 +24,7 @@ use tauri::Manager;
 mod assistant;
 mod fans;
 mod privacy;
+mod sha256;
 mod watch;
 
 /// Identité du cœur telle que l'interface la reçoit.

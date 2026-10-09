@@ -315,11 +315,12 @@ fn the_excerpt_of_a_sensitive_document_never_reaches_claude() -> TestResult {
     )?;
     assert_eq!(answer.findings[0].path, root.join("rib.txt"));
     let sent = claude.requests.borrow()[1].to_string();
-    assert!(sent.contains("rib.txt"));
+    // Ni extrait, ni nom : seul le nombre de documents sensibles part (pas d'oracle).
+    assert!(!sent.contains("rib.txt"), "{sent}");
     assert!(
         !sent.contains("FR76") && !sent.contains("3000 6000"),
         "{sent}"
     );
-    assert!(sent.contains("extrait non transmis"));
+    assert!(sent.contains("documents_sensibles_non_transmis"));
     Ok(())
 }

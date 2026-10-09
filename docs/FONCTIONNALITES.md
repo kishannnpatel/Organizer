@@ -36,16 +36,19 @@ l'ordinateur. Chaque personne qui installe l'app peut brancher **Claude** avec s
 onglet « Demander à l'IA » → « Réglages de l'IA » → coller la clé (`sk-ant-…`, créée sur
 console.anthropic.com), choisir le modèle (Sonnet 5.5 par défaut, Haiku 4.5, Opus 5.5) et
 cocher l'accord d'envoi. Claude reçoit alors la question et choisit lui-même ses outils -
-tous **en lecture seule** : il ne peut ni déplacer, ni renommer, ni supprimer. Les extraits de
-documents sensibles (IBAN, carte, secret) ne lui sont jamais envoyés. La clé reste dans un
-fichier lisible par l'utilisateur seul (`0600`) ; `ANTHROPIC_API_KEY` marche aussi.
+tous **en lecture seule** : il ne peut ni déplacer, ni renommer, ni supprimer. Il ne reçoit
+que des chemins, **jamais d'extrait de contenu** ; un document sensible (IBAN, carte, secret,
+fiche de paie, y compris quand c'est le nom qui le trahit) n'est même pas nommé : seul leur
+nombre est donné. La clé est rangée dans le Trousseau macOS ; `ANTHROPIC_API_KEY` marche aussi.
 
 ## Le ventilateur
 
 Lire la vitesse ne demande aucun droit. Le mode manuel exige root (le firmware l'impose) :
-au premier « Appliquer cette vitesse », macOS demande le mot de passe administrateur et lance
-le helper `organizer-fan` (`crates/fan-helper`, seul code `unsafe` du dépôt, confiné à
-`smc.rs`). Il n'accepte que `ping`, `set`, `auto` et `quit`, borne la consigne entre le
+au premier « Appliquer cette vitesse », macOS demande le mot de passe administrateur ; root
+installe une copie du helper `organizer-fan` dans `/Library/PrivilegedHelperTools`, vérifie
+son empreinte SHA-256 (inscrite dans l'app à la compilation) et seulement alors la lance
+(`crates/fan-helper`, seul code `unsafe` du dépôt, confiné à `smc.rs`). Authentification dans
+les deux sens par deux jetons à usage unique. Il n'accepte que `ping`, `set`, `auto` et `quit`, borne la consigne entre le
 minimum et le maximum du constructeur, et **rend la main au Mac** à la fermeture de l'app, si
 elle plante ou se fige (5 s sans battement de cœur), au-delà de 95 °C, et à son propre
 démarrage. Testé sur un faux SMC ; **aucun test automatisé n'écrit dans le matériel**, et

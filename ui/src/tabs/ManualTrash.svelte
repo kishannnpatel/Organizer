@@ -21,19 +21,33 @@
     else if (r.value) picked = r.value;
   }
 
-  async function confirm() {
-    if (!picked) return;
-    const cut = Math.max(picked.lastIndexOf("/"), picked.lastIndexOf("\\"));
-    const parent = cut > 0 ? picked.slice(0, cut) : picked.slice(0, cut + 1);
-    const name = picked.slice(cut + 1);
+  /** Parent et nom. `\` n'est un séparateur que pour un chemin Windows (C:\…, \\serveur) :
+   *  sous macOS et Linux, c'est un caractère permis dans un nom. */
+  function split(path: string): [string, string] {
+    const windows = /^([A-Za-z]:\\|\\\\)/.test(path);
+    const cut = windows ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/");
+    const root = windows ? path.slice(0, 3) : "/";
+    const parent = path.slice(0, cut);
+    return [parent.length < root.length ? root : parent, path.slice(cut + 1)];
+  }
+
+  let pending: [string, string] | null = null;
+
+  async function send(parent: string, name: string, twice: boolean) {
     busy = true;
-    const r = await act(parent, [{ kind: "trash", path: name }], false);
+    const r = await act(parent, [{ kind: "trash", path: name }], twice);
     busy = false;
     picked = null;
     if (r.ok) {
       result = r.value;
       ondone?.();
     } else error = r.error;
+  }
+
+  async function confirm() {
+    if (!picked) return;
+    pending = split(picked);
+    await send(pending[0], pending[1], false);
   }
 </script>
 
@@ -48,7 +62,7 @@
     <button class="ghost" onclick={choose}>{t("Mettre un dossier de mon choix à la corbeille…")}</button>
   {/if}
   {#if error}<p class="danger-text small" role="alert">{tb(error)}</p>{/if}
-  {#if result}<ActOutcome {result} onundone={() => ondone?.()} />{/if}
+  {#if result}<ActOutcome {result} onconfirm={() => pending && send(pending[0], pending[1], true)} onundone={() => ondone?.()} />{/if}
 </div>
 
 <style>

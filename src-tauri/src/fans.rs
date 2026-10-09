@@ -2,12 +2,18 @@
 //! le SMC : elle lit par le helper `organizer-fan read` (sans droits) et, pour le mode manuel,
 //! lance `organizer-fan serve` en root après le mot de passe administrateur demandé par macOS.
 //!
-//! Le helper se connecte à l'application (127.0.0.1, port choisi au hasard), prouve son
-//! identité avec un jeton à usage unique, puis reçoit un battement de cœur chaque seconde.
+//! Ce qui tourne en root n'est pas le helper du paquet de l'app (modifiable par l'utilisateur),
+//! mais une copie installée par root dans `/Library/PrivilegedHelperTools`, dont l'empreinte
+//! SHA-256 est comparée, par root, à celle inscrite dans l'app à la compilation (`build.rs`).
+//!
+//! Le helper se connecte à l'application (127.0.0.1, port choisi au hasard). Authentification
+//! dans les deux sens, avec deux jetons à usage unique d'un fichier `0600` : il montre le sien,
+//! l'app répond avec le sien. Puis il reçoit un battement de cœur chaque seconde.
 //! Retour au mode automatique : sur demande, à la fermeture de l'app, si elle plante ou se
-//! fige (5 s sans battement), au-delà de 95 °C, et au démarrage du helper.
+//! fige (5 s sans battement), si l'interface ne donne plus signe de vie (60 s), au-delà de
+//! 95 °C, et au démarrage du helper.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -18,13 +24,30 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// Seuil de température au-delà duquel la main est rendue au constructeur.
 const MAX_CELSIUS: f32 = 95.0;
+/// Sans nouvelle de l'interface depuis ce délai (elle interroge toutes les 5 s), le mode
+/// automatique est rétabli : une fenêtre figée ne garde pas le ventilateur en manuel.
+const UI_SILENCE: Duration = Duration::from_secs(60);
+/// Copie root du helper, seule lancée avec les droits administrateur.
+const INSTALLED_HELPER: &str = "/Library/PrivilegedHelperTools/fr.kishanpatel.organizer.fan";
+/// Empreinte SHA-256 du helper compilé avec cette version de l'app (vide : inconnue).
+const HELPER_SHA256: &str = env!("ORGANIZER_FAN_SHA256");
+/// Longueur maximale d'une réponse du helper.
+const MAX_REPLY: u64 = 16 * 1024;
+
+/// Un nombre lu par le helper ; `null` (lecture bizarre du SMC) devient 0.
+fn number_or_zero<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    Ok(Option::<f32>::deserialize(d)?.unwrap_or(0.0))
+}
 
 /// Un ventilateur, tel que le helper le décrit.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Fan {
     pub id: u8,
+    #[serde(deserialize_with = "number_or_zero")]
     pub actual: f32,
+    #[serde(deserialize_with = "number_or_zero")]
     pub min: f32,
+    #[serde(deserialize_with = "number_or_zero")]
     pub max: f32,
     pub target: Option<f32>,
     pub manual: bool,
@@ -64,7 +87,8 @@ impl Session {
     fn send(&mut self, command: &str) -> Result<Vec<Fan>, String> {
         writeln!(self.writer, "{command}").map_err(|e| format!("helper injoignable : {e}"))?;
         let mut line = String::new();
-        self.reader
+        (&mut self.reader)
+            .take(MAX_REPLY)
             .read_line(&mut line)
             .map_err(|e| format!("helper muet : {e}"))?;
         if line.is_empty() {
@@ -81,9 +105,25 @@ impl Session {
 }
 
 /// État partagé entre les commandes et le battement de cœur.
-#[derive(Default)]
 pub struct FanState {
     session: Arc<Mutex<Option<Session>>>,
+    /// Dernier signe de vie de l'interface (`mac_glance`, `fans_read`).
+    ui_seen: Arc<Mutex<Instant>>,
+}
+
+impl Default for FanState {
+    fn default() -> Self {
+        Self {
+            session: Arc::default(),
+            ui_seen: Arc::new(Mutex::new(Instant::now())),
+        }
+    }
+}
+
+impl FanState {
+    fn ui_alive(&self) {
+        *self.ui_seen.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+    }
 }
 
 fn helper_path() -> Result<PathBuf, String> {
@@ -145,6 +185,7 @@ fn dto(mut status: HelperStatus, session: bool) -> FansDto {
 /// État des ventilateurs.
 #[tauri::command(async)]
 pub fn fans_read(state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
+    state.ui_alive();
     let mut guard = lock(&state);
     if let Some(session) = guard.as_mut() {
         match session.send("ping") {
@@ -178,6 +219,7 @@ pub struct GlanceDto {
 /// Température la plus haute, batterie et ventilateurs, sans calcul lourd.
 #[tauri::command(async)]
 pub fn mac_glance(state: tauri::State<'_, FanState>) -> GlanceDto {
+    state.ui_alive();
     // En mode manuel, le battement de cœur tient déjà l'état à jour : on ne relance rien.
     let (fans, manual) = match lock(&state).as_ref() {
         Some(session) => (session.last.clone(), true),
@@ -237,6 +279,84 @@ fn applescript_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// Commande lancée en root : installe une copie du helper appartenant à root, vérifie son
+/// empreinte (par root, sur la copie que l'utilisateur ne peut plus modifier), puis la lance.
+/// Une copie qui ne correspond pas est retirée et rien n'est lancé. `/sbin/sha256` est un
+/// binaire du système (pas un script Perl, que l'environnement pourrait détourner) ; s'il
+/// manque (macOS ancien), la vérification échoue et rien n'est lancé.
+fn root_command(helper: &Path, token_path: &Path, port: u16, digest: &str) -> String {
+    let installed = shell_quote(Path::new(INSTALLED_HELPER));
+    format!(
+        "/usr/bin/install -d -o root -g wheel -m 0755 /Library/PrivilegedHelperTools \
+         && /usr/bin/install -o root -g wheel -m 0755 {source} {installed} \
+         && [ \"$(/sbin/sha256 -q {installed})\" = {digest} ] \
+         || {{ /bin/rm -f {installed}; exit 3; }}; \
+         {installed} serve --connect 127.0.0.1:{port} --token-file {token} > /dev/null 2>&1 &",
+        source = shell_quote(helper),
+        token = shell_quote(token_path),
+    )
+}
+
+/// Vérifie le helper du paquet avant de demander le mot de passe : s'il a été remplacé,
+/// on refuse tout de suite (root revérifie de toute façon sa propre copie).
+fn checked_helper() -> Result<PathBuf, String> {
+    let helper = helper_path()?;
+    let bytes = std::fs::read(&helper).map_err(|e| format!("helper illisible : {e}"))?;
+    if HELPER_SHA256.len() != 64 || crate::sha256::hex(&bytes) != HELPER_SHA256 {
+        return Err("Le helper des ventilateurs a été modifié depuis l'installation : le mode manuel est refusé. Réinstalle Organizer.".into());
+    }
+    Ok(helper)
+}
+
+/// Attend que le vrai helper se présente, jusqu'à l'échéance. Une connexion qui ne montre
+/// pas le bon jeton est fermée, et l'on continue d'attendre (le port reste à nous).
+fn accept_helper(
+    listener: &TcpListener,
+    helper_token: &str,
+    app_token: &str,
+    deadline: Instant,
+) -> Result<Session, String> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    loop {
+        match listener.accept() {
+            Ok((stream, peer)) if peer.ip().is_loopback() => {
+                if let Some(session) = handshake(stream, helper_token, app_token) {
+                    return Ok(session);
+                }
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                return Err("Le helper ne s'est pas présenté à temps : le ventilateur reste en automatique.".into());
+            }
+            Err(e) => return Err(format!("le helper ne s'est pas présenté : {e}")),
+        }
+    }
+}
+
+fn handshake(stream: TcpStream, helper_token: &str, app_token: &str) -> Option<Session> {
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut hello = String::new();
+    (&mut reader).take(200).read_line(&mut hello).ok()?;
+    if hello.trim_end() != format!("hello {helper_token}") {
+        return None;
+    }
+    let mut writer = stream;
+    writeln!(writer, "ok {app_token}").ok()?;
+    writer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .ok()?;
+    Some(Session {
+        writer,
+        reader,
+        last: Vec::new(),
+    })
+}
+
 /// Lance le helper en root (mot de passe administrateur) et attend qu'il se présente.
 fn start_session(app: &AppHandle) -> Result<Session, String> {
     if !cfg!(target_os = "macos") {
@@ -244,20 +364,16 @@ fn start_session(app: &AppHandle) -> Result<Session, String> {
             "Le pilotage des ventilateurs n'est disponible que sur macOS pour l'instant.".into(),
         );
     }
-    let helper = helper_path()?;
+    let helper = checked_helper()?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let token = random_token()?;
+    let (helper_token, app_token) = (random_token()?, random_token()?);
     let token_path = dir.join("fan-token");
-    write_private(&token_path, &token)?;
+    write_private(&token_path, &format!("{helper_token}\n{app_token}\n"))?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
-    let command = format!(
-        "{} serve --connect 127.0.0.1:{port} --token-file {} > /dev/null 2>&1 &",
-        shell_quote(&helper),
-        shell_quote(&token_path)
-    );
+    let command = root_command(&helper, &token_path, port, HELPER_SHA256);
     let script = format!(
         "do shell script {} with administrator privileges with prompt {}",
         applescript_string(&command),
@@ -270,47 +386,42 @@ fn start_session(app: &AppHandle) -> Result<Session, String> {
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
+        let _ = write_private(&token_path, "");
         let error = String::from_utf8_lossy(&output.stderr);
         return Err(if error.contains("-128") {
             "Mot de passe annulé : le ventilateur reste en automatique.".into()
+        } else if error.trim_end().ends_with("(3)") {
+            "La copie du helper ne correspond pas à l'empreinte attendue : rien n'a été lancé."
+                .into()
         } else {
             format!("Le helper n'a pas pu démarrer : {}", error.trim())
         });
     }
 
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let stream = loop {
-        match listener.accept() {
-            Ok((stream, peer)) if peer.ip().is_loopback() => break stream,
-            Ok(_) => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => return Err(format!("le helper ne s'est pas présenté : {e}")),
-        }
-    };
-    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
-    let mut hello = String::new();
-    reader.read_line(&mut hello).map_err(|e| e.to_string())?;
-    // Le jeton a servi : on l'efface du fichier (sans supprimer le fichier).
+    let session = accept_helper(
+        &listener,
+        &helper_token,
+        &app_token,
+        Instant::now() + Duration::from_secs(10),
+    );
+    // Les jetons ont servi (ou ne serviront plus) : on les efface du fichier.
     let _ = write_private(&token_path, "");
-    if hello.trim() != format!("hello {token}") {
-        return Err("Un programme inconnu s'est présenté à la place du helper : refusé.".into());
-    }
-    Ok(Session {
-        writer: stream,
-        reader,
-        last: Vec::new(),
-    })
+    session
 }
 
-/// Battement de cœur : une fois par seconde tant que la session vit ; surveille la température.
-fn heartbeat(app: AppHandle, shared: Arc<Mutex<Option<Session>>>) {
+/// Message après l'arrêt du helper, confirmé par une relecture des ventilateurs.
+fn after_helper_stopped() -> String {
+    let still_manual = read_helper().is_ok_and(|s| s.fans.iter().any(|f| f.manual));
+    if still_manual {
+        "Le helper s'est arrêté et un ventilateur est encore en manuel : clique « Automatique » pour rendre la main au Mac.".into()
+    } else {
+        "Le helper s'est arrêté : le Mac a repris la main.".into()
+    }
+}
+
+/// Battement de cœur : une fois par seconde tant que la session vit ; surveille la température
+/// et les signes de vie de l'interface.
+fn heartbeat(app: AppHandle, shared: Arc<Mutex<Option<Session>>>, ui_seen: Arc<Mutex<Instant>>) {
     std::thread::spawn(move || {
         let mut ticks = 0u32;
         loop {
@@ -323,12 +434,21 @@ fn heartbeat(app: AppHandle, shared: Arc<Mutex<Option<Session>>>) {
             let Some(session) = guard.as_mut() else {
                 return;
             };
-            if session.send("ping").is_err() {
+            let ui_silent = ui_seen.lock().is_ok_and(|seen| seen.elapsed() > UI_SILENCE);
+            if ui_silent {
+                let _ = session.send("auto");
+                let _ = writeln!(session.writer, "quit");
                 *guard = None;
                 let _ = app.emit(
                     "ventilateur",
-                    "Le helper s'est arrêté : le Mac a repris la main.",
+                    "L'interface ne répondait plus : mode automatique rétabli par sécurité.",
                 );
+                return;
+            }
+            if session.send("ping").is_err() {
+                *guard = None;
+                drop(guard);
+                let _ = app.emit("ventilateur", after_helper_stopped());
                 return;
             }
             if ticks.is_multiple_of(5)
@@ -369,10 +489,11 @@ pub fn fans_set(
         }
         // Le mot de passe peut prendre du temps : le verrou n'est pas tenu pendant ce temps.
         let mut session = start_session(&app)?;
+        state.ui_alive();
         let mut guard = lock(&state);
         if guard.is_none() {
             *guard = Some(session);
-            heartbeat(app.clone(), state.session.clone());
+            heartbeat(app.clone(), state.session.clone(), state.ui_seen.clone());
         } else {
             let _ = writeln!(session.writer, "quit");
         }
@@ -398,11 +519,21 @@ pub fn fans_set(
     }
 }
 
-/// Rend la main au mode automatique du constructeur et arrête le helper.
+/// Rend la main au mode automatique du constructeur et arrête le helper. Si un ventilateur
+/// est resté en manuel sans session (helper tué), un helper est relancé le temps de le rendre :
+/// il remet tout en automatique dès son démarrage.
 #[tauri::command(async)]
-pub fn fans_auto(state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
+pub fn fans_auto(app: AppHandle, state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
     release(&state);
-    Ok(dto(read_helper()?, false))
+    let status = read_helper()?;
+    let stranded = status.fans.iter().any(|f| f.manual);
+    if stranded && organizer_os::health::other_fan_controllers().is_empty() {
+        let mut session = start_session(&app)?;
+        let _ = session.send("auto");
+        let _ = writeln!(session.writer, "quit");
+        return Ok(dto(read_helper()?, false));
+    }
+    Ok(dto(status, false))
 }
 
 fn release(state: &FanState) {
@@ -432,6 +563,63 @@ mod tests {
     }
 
     #[test]
+    fn only_a_verified_root_copy_of_the_helper_is_run() {
+        let digest = "ab".repeat(32);
+        let command = root_command(
+            Path::new("/Applications/Organizer.app/Contents/MacOS/organizer-fan"),
+            Path::new("/Users/x/Library/Application Support/o/fan-token"),
+            4242,
+            &digest,
+        );
+        let installed = format!("'{INSTALLED_HELPER}'");
+        assert!(command.contains(&format!("-o root -g wheel -m 0755 '/Applications/Organizer.app/Contents/MacOS/organizer-fan' {installed}")));
+        assert!(command.contains(&format!("= {digest} ]")));
+        assert!(command.contains(&format!("|| {{ /bin/rm -f {installed}; exit 3; }}")));
+        // Le binaire lancé est la copie root, jamais celui du paquet.
+        assert!(command.contains(&format!("; {installed} serve --connect 127.0.0.1:4242 --token-file '/Users/x/Library/Application Support/o/fan-token'")));
+        assert!(!command.contains("Contents/MacOS/organizer-fan' serve"));
+    }
+
+    #[test]
+    fn a_stranger_on_the_port_is_ignored_and_the_real_helper_still_gets_in()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        let (helper_token, app_token) = ("a1".repeat(32), "b2".repeat(32));
+        let expected = format!("ok {app_token}");
+        let helper = format!("hello {helper_token}");
+        let peers = std::thread::spawn(move || -> std::io::Result<String> {
+            // Un intrus se présente d'abord, sans le bon jeton : il ne reçoit rien.
+            let mut intruder = TcpStream::connect(address)?;
+            writeln!(intruder, "hello {}", "c3".repeat(32))?;
+            // Puis le vrai helper, qui doit recevoir le jeton de l'app.
+            let mut real = TcpStream::connect(address)?;
+            writeln!(real, "{helper}")?;
+            let mut answer = String::new();
+            BufReader::new(real).read_line(&mut answer)?;
+            Ok(answer)
+        });
+        let session = accept_helper(
+            &listener,
+            &helper_token,
+            &app_token,
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert!(session.is_ok());
+        let answer = peers.join().map_err(|_| "fil en panique")??;
+        assert_eq!(answer.trim_end(), expected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_helper_that_never_comes_is_given_up_at_the_deadline() -> std::io::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let session = accept_helper(&listener, "x", "y", Instant::now());
+        assert!(session.is_err_and(|e| e.contains("à temps")));
+        Ok(())
+    }
+
+    #[test]
     fn the_helper_status_is_understood() -> Result<(), serde_json::Error> {
         let status: HelperStatus = serde_json::from_str(
             r#"{"fans":[{"id":0,"actual":2317,"min":2317,"max":6550,"target":null,"manual":false}],"controllable":true,"reason":"ok"}"#,
@@ -440,6 +628,10 @@ mod tests {
         assert!(status.controllable && status.error.is_none());
         let error: HelperStatus = serde_json::from_str(r#"{"error":"clé refusée"}"#)?;
         assert_eq!(error.error.as_deref(), Some("clé refusée"));
+        let odd: HelperStatus = serde_json::from_str(
+            r#"{"fans":[{"id":0,"actual":null,"min":1200,"max":null,"target":null,"manual":true}],"controllable":true,"reason":""}"#,
+        )?;
+        assert_eq!((odd.fans[0].actual, odd.fans[0].max), (0.0, 0.0));
         Ok(())
     }
 }

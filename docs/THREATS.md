@@ -47,7 +47,7 @@ qui la vérifie. Les sources des faits techniques sont dans `docs/RECHERCHE-PHAS
 | F7 | Suppression définitive | aucune fonction de suppression dans l'exécuteur, seulement `Trash` ; l'app ne vide jamais la corbeille ; garde-fou : recherche de `remove_file` / `remove_dir_all` hors tests, qui fait échouer `npm run check` | test « grep » dans la CI |
 | F8 | Dossier interdit touché sur un des trois OS | listes §3.11 dans core, testées pour les 3 OS sur des chemins simulés ; dépôts git, `node_modules`, environnements virtuels détectés par contenu, pas seulement par nom | organisateur : « Dossiers interdits » |
 | F9 | Dossier « oublié » mal détecté (date peu fiable) | fiabilité de la date portée par chaque élément et affichée ; aucune corbeille proposée si la date est un repli, archivage proposé à la place ❓ (à valider) | nettoyage : « fiabilité affichée » |
-| F11 | Un clic sur un chemin affiché lance un programme piégé (`.app`, `.command`, script, installeur) | `open_path` ne fait qu'**ouvrir** les dossiers et les documents ; une extension exécutable ou un lien symbolique est seulement montré dans le Finder (`open -R`) ; chemin absolu et existant exigé | test : chemin absent ou relatif refusé avant tout lancement |
+| F11 | Un clic sur un chemin affiché lance un programme piégé (`.app`, script sans extension, `.fileloc`, alias, `.mobileconfig`…) | **liste blanche** : `open_path` n'ouvre que les dossiers ordinaires et les documents d'extension connue (pdf, txt, docx, jpg…) sans bit d'exécution ; tout le reste, et les liens, est seulement montré dans le Finder (`open -R`) ; chemin absolu et existant exigé | relecture du 9 octobre (script `#!/bin/sh` sans extension ouvert par Terminal) : corrigé |
 | F12 | Un dossier « vide » mis à la corbeille alors qu'il ne l'est plus | seuls les dossiers sans aucun fichier (hors `.DS_Store`, `.localized`, `Thumbs.db`, `desktop.ini`) échappent au délai de 30 jours ; l'exécuteur remesure le contenu juste avant d'agir | politiques : dossier vide accepté, dossier récent plein refusé |
 | F10 | Erreur avalée autour d'un déplacement | toute fonction qui touche au disque renvoie `Result` ; clippy `-D warnings` + revue de l'agent `safety` | `npm run check`, agent safety |
 
@@ -68,8 +68,8 @@ et « quel fichier contient « … » ».
 | # | Menace | Parade | Vérification |
 |---|---|---|---|
 | I7 | Claude, lisant un nom ou un contenu piégé, tente d'agir | ses seuls outils cherchent et lisent (`chercher_par_nom`, `chercher_dans_le_contenu`, `historique_des_rangements`, `applications`) ; un outil inconnu est refusé ; aucune fonction de l'exécuteur n'est atteignable depuis `assistant` ; 6 allers-retours au plus | `crates/core/tests/assistant.rs` : outil `supprimer_fichier` refusé, fichier intact ; boucle coupée à 6 |
-| I8 | Envoi de données à Anthropic sans le vouloir | moteur local par défaut ; Claude seulement avec **la clé de l'utilisateur et la case d'accord cochée** ; seuls partent la question, des chemins et de courts extraits (240 caractères au plus) | test UI : clé enregistrée sans accord → moteur local |
-| I9 | Extrait d'un document sensible envoyé au modèle | un fichier où `analysis::detect` trouve IBAN, carte ou secret est marqué sensible ; son extrait est remplacé avant l'envoi (I5) | test : la requête envoyée ne contient pas l'IBAN |
+| I8 | Envoi de données à Anthropic sans le vouloir | moteur local par défaut ; Claude seulement avec **la clé de l'utilisateur et la case d'accord cochée** ; seuls partent la question et des chemins : **aucun extrait de contenu** (Claude connaît déjà le texte cherché) | test UI : clé enregistrée sans accord → moteur local |
+| I9 | Document sensible révélé au modèle (extrait, chemin, ou oracle « contient-il ce numéro ? ») | une trouvaille dont le contenu (`detect`) **ou le chemin** (`detect`, `sensitive_name` : IBAN dans le nom, « fiche de paie »…) est sensible n'est ni nommée ni décrite : Claude reçoit seulement leur **nombre** | test : la requête envoyée ne contient ni l'IBAN ni le nom `rib.txt` |
 | I10 | Spotlight renvoie des fichiers de zones interdites | chaque résultat repasse par les règles (§3.11) et par la détection par contenu de **tous** ses dossiers parents (dépôt git, dépendances, environnement virtuel, paquet) | test : résultats dans `.git`/caché écartés |
 
 ### 4.3 Serveur MCP
@@ -98,9 +98,9 @@ signée, donc ni `SMAppService` ni XPC avec exigence de signature. À la place :
 
 | # | Parade livrée | Vérification |
 |---|---|---|
-| H1' | le helper (`crates/fan-helper`, seul crate où `unsafe` est permis, confiné à `smc.rs`) est lancé en root par `osascript … with administrator privileges` (mot de passe demandé par macOS) ; il **se connecte** à l'application sur `127.0.0.1` (port aléatoire) et prouve son identité avec un jeton de 32 octets lu dans un fichier `0600`, effacé après usage ; l'app refuse toute autre connexion | test : adresse non locale et jeton invalide refusés |
+| H1' | le helper (`crates/fan-helper`, seul crate où `unsafe` est permis, confiné à `smc.rs`) est lancé en root par `osascript … with administrator privileges`. Root lance **une copie installée par root** dans `/Library/PrivilegedHelperTools` (non modifiable par l'utilisateur) après avoir comparé son SHA-256 (`/sbin/sha256`) à l'empreinte inscrite dans l'app à la compilation (`build.rs`) ; sinon la copie est retirée et rien n'est lancé. Il **se connecte** à l'app sur `127.0.0.1` (port aléatoire) ; authentification **dans les deux sens** avec deux jetons de 32 octets d'un fichier `0600` lu sans suivre de lien (`O_NOFOLLOW`, 256 octets au plus), effacés après usage ; un intrus sur le port est ignoré, l'app continue d'attendre le vrai helper ; lignes bornées des deux côtés. **Risque résiduel** : l'app elle-même (non signée, dans `/Applications`) reste modifiable par l'utilisateur ; un programme malveillant qui la remplace peut demander le mot de passe à sa place, comme il pourrait le faire avec son propre dialogue. Seule une signature Apple + `SMAppService` fermerait ce point | tests : intrus ignoré puis vrai helper accepté ; jetons distincts exigés ; lien refusé ; commande root vérifiée |
 | H2' | quatre commandes texte (`ping`, `set <id> <tr/min>`, `auto`, `quit`), tout le reste refusé ; le helper n'écrit aucun fichier | test `only_the_four_commands_are_understood` |
-| H4' | lecture bloquante de 5 s : sans battement de cœur (envoyé chaque seconde), connexion fermée, erreur ou fin → mode automatique, puis arrêt ; `Drop` du contrôleur → automatique ; au démarrage du helper → automatique ; au-delà de 95 °C → automatique ; à la fermeture de l'app → automatique | tests sur un faux SMC (`fans.rs`) ; aucun test n'écrit dans le vrai SMC |
+| H4' | lecture bloquante de 5 s : sans battement de cœur (envoyé chaque seconde), connexion fermée, erreur ou fin → mode automatique, puis arrêt ; SIGTERM, SIGINT, SIGHUP ignorés (le helper ne meurt pas en laissant le manuel) ; `auto()` remet **chaque** ventilateur (nombre lu au départ, 3 essais) puis `Ftst=0` ; `Drop` du contrôleur → automatique ; au démarrage du helper → automatique ; au-delà de 95 °C → automatique ; interface muette 60 s → automatique ; à la fermeture de l'app → automatique ; « Automatique » relance un helper si un ventilateur est resté en manuel ; JSON du helper toujours valide (`null` pour une valeur non finie, échappement complet) | tests sur un faux SMC (`fans.rs`) ; aucun test n'écrit dans le vrai SMC |
 | H7 | Deux pilotes se disputent le ventilateur | le mode manuel est refusé tant que Macs Fan Control, TG Pro ou smcFanControl tournent | constaté sur la machine de dev (Macs Fan Control détecté) |
 
 Reste vrai : un `kill -9` du helper en mode manuel laisse la consigne jusqu'à la prochaine
@@ -125,6 +125,31 @@ essai à faire à la main, ventilateur à l'oreille.
 | S1 | Crate ou paquet malveillant | versions figées (`Cargo.lock`, `package-lock.json`), `cargo audit` et `npm audit` en CI (job `audit`, et `npm run audit` en local), aucune dépendance sans ligne dans PLAN §6. Au 2026-10-09 : 0 vulnérabilité ; 2 avertissements sur des dépendances indirectes de Tauri (proc-macro-error non maintenu, glib 0.18 « unsound » sous Linux, fonction non utilisée) |
 | S2 | Modèle d'embeddings modifié | modèle embarqué avec son hash vérifié au chargement (Q2) |
 | S3 | Skill de design tiers | copié et figé au commit `13ac0ec` (MIT) ; il ne contient que des consignes, pas de code exécuté |
+
+### 4.7 Relecture du 9 octobre (agents `reviewer`)
+
+Trois relectures indépendantes ont été lancées sur tout le code ajouté la nuit précédente (ventilateurs, assistant, actions de ménage). Ce qu'elles ont trouvé et ce qui en est fait :
+
+| Trouvaille | Gravité | État |
+|---|---|---|
+| Helper root remplaçable par l'utilisateur | bloquante | corrigé (H1') |
+| Port pris par un autre compte, authentification à sens unique | bloquante | corrigé (H1') |
+| `auto()` dépendant d'une relecture, signaux, JSON invalide, fichier de jeton suivi | moyenne | corrigé (H4', H1') |
+| Clic sur un script sans extension lancé par Terminal | haute | corrigé (F11) |
+| Extraits et chemins sensibles envoyés à Claude, oracle | haute | corrigé (I8, I9) |
+| « Effacer mes données » bloqué par un lot inachevé avant d'oublier la clé | basse | corrigé : clé et accord effacés en premier |
+| Corbeille manuelle : `\` pris pour un séparateur sous macOS ; pas de seconde confirmation | moyenne | corrigé |
+| Dossiers vides : parcours d'autres volumes (NAS) | basse | corrigé (`same_file_system`) |
+| Recherche dans le contenu qui télécharge les fichiers iCloud « optimisés » | haute | **connu** : à filtrer par `CloudState::Local` comme les autres analyses |
+| Spotlight bloqué quand la réponse dépasse le tuyau | moyenne | **connu** : lire la sortie dans un fil |
+| Lecture qui change la date d'accès (fausse les dossiers oubliés) | moyenne | **connu** : remettre `atime` après lecture |
+| Durée d'une question Claude non bornée | moyenne | **connu** : plafonner les appels d'outils par question |
+| Liste des dossiers principaux incomplète sous Linux (`Public`, `Templates`) | moyenne | **connu** : macOS protégé par son ACL ; à construire depuis l'OS |
+| Historique après « archiver » puis « annuler », abandon de restauration compté comme annulé | moyenne | **connu** : affichage seulement, aucun fichier en jeu |
+| Portée « dossiers habituels » : dossier illisible annoncé comme parcouru | moyenne | **connu** |
+| Doublons : échéance ignorée à l'intérieur d'un groupe de gros fichiers | basse | **connu** |
+
+Aucune des trois relectures n'a trouvé de chemin de **perte définitive** de fichier : tout passe par la corbeille et chaque action est rejugée au moment de l'exécution.
 
 ## 5. Hors périmètre (assumé)
 

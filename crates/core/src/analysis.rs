@@ -695,6 +695,7 @@ pub fn empty_folders_until(
     };
     let mut walker = walkdir::WalkDir::new(&root)
         .follow_links(false)
+        .same_file_system(true)
         .min_depth(1)
         .into_iter();
     while let Some(entry) = walker.next() {

@@ -349,6 +349,34 @@ const EN: Record<string, string> = {
   "Rien n'a encore été rangé.": "Nothing has been organized yet.",
   "{a} rangés · {b} archivés · {c} mis à la corbeille · {d} annulés": "{a} filed · {b} archived · {c} trashed · {d} undone",
   "Ouvrir {p}": "Open {p}",
+  // Suggestions
+  Suggestions: "Suggestions",
+  "Ranger {d}": "Organize {d}",
+  "fichier en vrac": "loose file",
+  "fichiers en vrac": "loose files",
+  "Recherche dans {d}.": "Searching in {d}.",
+  "Suggestions trouvées toutes seules dans tes dossiers habituels : {d}.": "Suggestions found automatically in your usual folders: {d}.",
+  "Chercher dans un autre dossier…": "Search another folder…",
+  "Revenir aux suggestions": "Back to suggestions",
+  "Recherche des doublons…": "Looking for duplicates…",
+  "Suggestions : {n} en double": "Suggestions: {n} duplicated",
+  "Recherche des documents sensibles…": "Looking for sensitive documents…",
+  "Détection 100 % locale : IBAN (clé de contrôle), cartes (Luhn), mots de passe et clés d'API, et les noms qui trahissent un RIB, une pièce d'identité, des impôts ou une fiche de paie. Rien ne quitte la machine.":
+    "100 % local detection: IBAN (check digits), cards (Luhn), passwords and API keys, and names that give away bank details, an ID, taxes or a payslip. Nothing leaves the machine.",
+  "Suggestions : {n} à mettre à l'abri": "Suggestions: {n} to put somewhere safe",
+  document: "document",
+  documents: "documents",
+  "Ranger dans « {d} »": "File in “{d}”",
+  "Recherche des dossiers oubliés…": "Looking for forgotten folders…",
+  "Suggestions : {n} à archiver": "Suggestions: {n} to archive",
+  dossier: "folder",
+  dossiers: "folders",
+  "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.":
+    "Duplicate files in your folders, found automatically: the oldest is kept, the copies go to the Trash.",
+  "Les dossiers que tu n'as pas ouverts depuis longtemps, trouvés tout seuls : garder, archiver en .zip ou mettre à la corbeille.":
+    "Folders you have not opened for a long time, found automatically: keep, archive as .zip or move to the Trash.",
+  "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.":
+    "Bank details, IDs, taxes, payslips, passwords lying around, found automatically and put away in one click.",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",
@@ -407,6 +435,7 @@ const EN: Record<string, string> = {
 
 /** Messages exacts du cœur. */
 const EN_BACKEND: Record<string, string> = {
+  "Aucun dossier habituel (Bureau, Documents, Téléchargements…) trouvé.": "No usual folder (Desktop, Documents, Downloads…) found.",
   "Choisis d'abord un dossier.": "Choose a folder first.",
   "Indique un chemin complet, par exemple /Users/toi/Téléchargements.": "Enter a full path, for example /Users/you/Downloads.",
   "Aucun fichier sélectionné.": "No file selected.",
@@ -475,6 +504,7 @@ const EN_PATTERNS: [RegExp, string][] = [
   [/^rangé dans (.+)$/, "filed in $1"],
   [/^archivé dans (.+) \((\d+) fichiers vérifiés\)$/, "archived in $1 ($2 files verified)"],
   [/^pertinence (\d+)$/, "relevance $1"],
+  [/^(.+), d'après le nom du fichier$/, "$1, judging by the file name"],
   [/^Dossier introuvable : /, "Folder not found: "],
   [
     /^(.+) pilote déjà le ventilateur : quitte-le (?:avant de passer en manuel ici|d'abord), sinon les deux se disputeraient la consigne\./,
@@ -509,6 +539,11 @@ const EN_FRAGMENTS: [string, string][] = [
   ["papiers administratifs", "administrative papers"],
   ["code source", "source code"],
   ["sauvegarde", "backup"],
+  ["pièce d'identité", "ID document"],
+  ["fiche de paie", "payslip"],
+  ["mots de passe", "passwords"],
+  ["impôts", "taxes"],
+  ["santé", "health"],
   [", jamais à la corbeille : ", ", never to the Trash: "],
   ["aperçu non validé", "preview not validated"],
   ["un client MCP ne peut pas faire exécuter", "an MCP client cannot execute anything"],

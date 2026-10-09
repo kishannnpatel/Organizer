@@ -128,8 +128,68 @@ pub struct DuplicateGroup {
 /// Doublons exacts sous `root` (sous-dossiers compris, zones interdites exclues).
 pub fn duplicates(root: &Path, rules: &ForbiddenRules) -> Result<Vec<DuplicateGroup>, ScanError> {
     let report = scan(root, rules, Depth::Recursive)?;
+    Ok(group_duplicates(report.files, None).0)
+}
+
+/// Les dossiers habituels de l'utilisateur, là où les suggestions de ménage sont cherchées
+/// sans qu'il ait à choisir : Bureau, Documents, Téléchargements, Images, Vidéos, Musique.
+pub fn usual_folders(home: &Path) -> Vec<PathBuf> {
+    [
+        "Desktop",
+        "Bureau",
+        "Documents",
+        "Downloads",
+        "Téléchargements",
+        "Pictures",
+        "Images",
+        "Movies",
+        "Vidéos",
+        "Music",
+        "Musique",
+    ]
+    .iter()
+    .map(|name| home.join(name))
+    .filter(|path| path.is_dir())
+    .collect()
+}
+
+/// Fichiers candidats de plusieurs dossiers ; un dossier illisible est simplement sauté, un
+/// fichier resté dans le cloud n'est jamais lu (le lire le téléchargerait).
+fn local_files(
+    roots: &[PathBuf],
+    rules: &ForbiddenRules,
+    cloud: &dyn crate::cloud::CloudSync,
+) -> Vec<crate::scan::FileEntry> {
+    let mut files: Vec<crate::scan::FileEntry> = roots
+        .iter()
+        .filter_map(|root| scan(root, rules, Depth::Recursive).ok())
+        .flat_map(|report| report.files)
+        .filter(|f| cloud.state(&f.path) == crate::cloud::CloudState::Local)
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    files
+}
+
+/// Doublons exacts dans plusieurs dossiers (une copie du Bureau et l'original des
+/// Téléchargements sont trouvés ensemble). `true` si la recherche est allée au bout.
+pub fn duplicates_in(
+    roots: &[PathBuf],
+    rules: &ForbiddenRules,
+    cloud: &dyn crate::cloud::CloudSync,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<DuplicateGroup>, bool) {
+    group_duplicates(local_files(roots, rules, cloud), deadline)
+}
+
+fn group_duplicates(
+    files: Vec<crate::scan::FileEntry>,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<DuplicateGroup>, bool) {
+    let late = || deadline.is_some_and(|d| std::time::Instant::now() > d);
+    let mut complete = true;
     let mut by_size: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
-    for file in report.files.into_iter().filter(|f| f.identity.size > 0) {
+    for file in files.into_iter().filter(|f| f.identity.size > 0) {
         by_size
             .entry(file.identity.size)
             .or_default()
@@ -137,6 +197,10 @@ pub fn duplicates(root: &Path, rules: &ForbiddenRules) -> Result<Vec<DuplicateGr
     }
     let mut groups = Vec::new();
     for (size, candidates) in by_size.into_iter().filter(|(_, c)| c.len() > 1) {
+        if late() {
+            complete = false;
+            break;
+        }
         let mut by_hash: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
         for (path, identity) in candidates {
             if let Ok(hash) = content_hash(&path) {
@@ -157,7 +221,7 @@ pub fn duplicates(root: &Path, rules: &ForbiddenRules) -> Result<Vec<DuplicateGr
         }
     }
     groups.sort_by_key(|g| std::cmp::Reverse(g.size * g.copies.len() as u64));
-    Ok(groups)
+    (groups, complete)
 }
 
 fn content_hash(path: &Path) -> io::Result<u64> {
@@ -201,6 +265,8 @@ pub enum Sensitive {
     Iban,
     CardNumber,
     Secret,
+    /// Deviné d'après le nom du fichier : RIB, pièce d'identité, impôts, fiche de paie…
+    Named(&'static str),
 }
 
 /// Un document sensible qui traîne, et pourquoi.
@@ -211,11 +277,6 @@ pub struct SensitiveFile {
     pub kind: Sensitive,
 }
 
-const TEXT_EXTENSIONS: [&str; 10] = [
-    "txt", "csv", "md", "json", "env", "ini", "conf", "log", "xml", "yml",
-];
-const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
-
 /// Documents texte de `root` contenant un IBAN valide (clé mod 97), un numéro de carte
 /// valide (Luhn) ou un secret (clé d'API, mot de passe). Détection 100 % locale.
 pub fn sensitive_files(
@@ -223,21 +284,82 @@ pub fn sensitive_files(
     rules: &ForbiddenRules,
 ) -> Result<Vec<SensitiveFile>, ScanError> {
     let report = scan(root, rules, Depth::Recursive)?;
-    let mut out = Vec::new();
-    for file in report.files {
-        let extension = file
-            .path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if !TEXT_EXTENSIONS.contains(&extension.as_str()) || file.identity.size > MAX_TEXT_BYTES {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&file.path) else {
-            continue;
+    Ok(find_sensitive(report.files, None).0)
+}
+
+/// Documents sensibles dans plusieurs dossiers ; un fichier resté dans le cloud n'est jamais
+/// lu. `true` si la recherche est allée au bout.
+pub fn sensitive_in(
+    roots: &[PathBuf],
+    rules: &ForbiddenRules,
+    cloud: &dyn crate::cloud::CloudSync,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<SensitiveFile>, bool) {
+    find_sensitive(local_files(roots, rules, cloud), deadline)
+}
+
+/// Noms qui trahissent un document sensible (repliés : sans accents ni majuscules).
+const SENSITIVE_NAMES: [(&str, &str); 22] = [
+    ("rib", "RIB"),
+    ("releve d'identite bancaire", "RIB"),
+    ("releve identite bancaire", "RIB"),
+    ("iban", "RIB"),
+    ("passeport", "pièce d'identité"),
+    ("passport", "pièce d'identité"),
+    ("carte d'identite", "pièce d'identité"),
+    ("carte identite", "pièce d'identité"),
+    ("cni", "pièce d'identité"),
+    ("permis de conduire", "pièce d'identité"),
+    ("avis d'imposition", "impôts"),
+    ("avis imposition", "impôts"),
+    ("impot", "impôts"),
+    ("declaration de revenus", "impôts"),
+    ("fiche de paie", "fiche de paie"),
+    ("bulletin de salaire", "fiche de paie"),
+    ("bulletin de paie", "fiche de paie"),
+    ("payslip", "fiche de paie"),
+    ("mot de passe", "mots de passe"),
+    ("mots de passe", "mots de passe"),
+    ("password", "mots de passe"),
+    ("carte vitale", "santé"),
+];
+
+/// Ce que le nom d'un fichier laisse deviner (« RIB.pdf », « Passeport scan.jpg »…).
+pub fn sensitive_name(path: &Path) -> Option<&'static str> {
+    let name = fold(&path.file_stem()?.to_string_lossy());
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).collect();
+    SENSITIVE_NAMES.iter().find_map(|(pattern, label)| {
+        let hit = if pattern.contains(' ') || pattern.contains('\'') {
+            name.contains(pattern)
+        } else {
+            // Mot entier (ou suivi de chiffres) : « rib » oui, « tribune » non.
+            words.iter().any(|w| {
+                w.strip_prefix(pattern).is_some_and(|rest| {
+                    rest.is_empty() || rest.chars().all(|c| c.is_ascii_digit() || c == 's')
+                })
+            })
         };
-        let text = String::from_utf8_lossy(&bytes);
-        if let Some(kind) = detect(&text) {
+        hit.then_some(*label)
+    })
+}
+
+fn find_sensitive(
+    files: Vec<crate::scan::FileEntry>,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<SensitiveFile>, bool) {
+    let mut out = Vec::new();
+    let mut complete = true;
+    for file in files {
+        if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+            complete = false;
+            break;
+        }
+        // Le contenu d'abord (IBAN vérifié, carte valide, secret), Word et Excel compris ;
+        // sinon le nom (« RIB.pdf », un scan de passeport…).
+        let kind = crate::assistant::readable_text(&file.path, file.identity.size)
+            .and_then(|text| detect(&text))
+            .or_else(|| sensitive_name(&file.path).map(Sensitive::Named));
+        if let Some(kind) = kind {
             out.push(SensitiveFile {
                 path: file.path,
                 identity: file.identity,
@@ -245,7 +367,7 @@ pub fn sensitive_files(
             });
         }
     }
-    Ok(out)
+    (out, complete)
 }
 
 /// Premier motif sensible trouvé dans `text`.

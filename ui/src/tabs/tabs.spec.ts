@@ -61,67 +61,80 @@ afterEach(() => {
 });
 
 describe("onglets", () => {
-  it("dossiers oubliés : un dossier protégé ne peut pas être mis à la corbeille", async () => {
+  it("dossiers oubliés : suggestions trouvées seules, archivage proposé ; un dossier protégé ne va jamais à la corbeille", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "forgotten"
-        ? [
-            { path: "Vacances 2015", last_used: "2016-08-01", source: "dernière ouverture", files: 120, bytes: 9e8, protected: true },
-            { path: "Vieux projet", last_used: "2019-01-01", source: "date de modification", files: 3, bytes: 900, protected: false },
-          ]
+        ? {
+            root: "/Users/k",
+            scope: ["Desktop", "Documents"],
+            complete: true,
+            rows: [
+              { path: "Documents/Vacances 2015", last_used: "2016-08-01", source: "dernière ouverture", files: 120, bytes: 9e8, protected: true },
+              { path: "Desktop/Vieux projet", last_used: "2019-01-01", source: "date de modification", files: 3, bytes: 900, protected: false },
+            ],
+          }
         : DONE,
     );
-    const view = await render(Forgotten);
-    click(view, "Chercher les dossiers oubliés");
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Forgotten, { target });
     await settle();
-
-    const radios = [...view.querySelectorAll<HTMLInputElement>('input[type="radio"][value="trash"]')];
+    expect(invoke).toHaveBeenCalledWith("forgotten", { root: null, months: 24 });
+    expect(target.textContent).toContain("Desktop, Documents");
+    const radios = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"][value="trash"]')];
     expect(radios[0]?.disabled).toBe(true);
     radios[1]?.click();
     await settle();
-    click(view, "Appliquer mes choix");
+    click(target, "Appliquer mes choix");
     await settle();
-
     expect(invoke).toHaveBeenCalledWith("act", {
-      root: "/tmp/demo",
+      root: "/Users/k",
       actions: [
-        { kind: "archive", path: "Vacances 2015" },
-        { kind: "trash", path: "Vieux projet" },
+        { kind: "archive", path: "Documents/Vacances 2015" },
+        { kind: "trash", path: "Desktop/Vieux projet" },
       ],
       twice: false,
     });
-    expect(view.textContent).toContain("mis à la corbeille");
+    expect(target.textContent).toContain("mis à la corbeille");
   });
 
-  it("doublons : seules les copies partent, l'original est gardé ; seconde confirmation proposée", async () => {
+  it("doublons : trouvés seuls dans tous les dossiers habituels ; seules les copies cochées partent ; seconde confirmation", async () => {
     invoke.mockImplementation(async (command: string, args: { twice?: boolean }) => {
-      if (command === "duplicates") return [{ keep: "a.pdf", copies: ["a (copie).pdf"], size: 10 }];
+      if (command === "duplicates")
+        return { root: "/Users/k", scope: ["Desktop", "Downloads"], complete: true, rows: [{ keep: "Downloads/a.pdf", copies: ["Desktop/a (copie).pdf", "Desktop/a (2).pdf"], size: 10 }] };
       return args.twice ? DONE : { ...DONE, done: [], needs_second_confirmation: true };
     });
-    const view = await render(Duplicates);
-    click(view, "Chercher les doublons");
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Duplicates, { target });
     await settle();
-    click(view, "Mettre les copies à la corbeille");
+    expect(invoke).toHaveBeenCalledWith("duplicates", { root: null });
+    target.querySelector<HTMLInputElement>('input[aria-label="Mettre Desktop/a (2).pdf à la corbeille"]')?.click();
     await settle();
-    expect(invoke).toHaveBeenLastCalledWith("act", { root: "/tmp/demo", actions: [{ kind: "trash", path: "a (copie).pdf" }], twice: false });
-
-    click(view, "Je confirme une seconde fois");
+    click(target, "Mettre les copies à la corbeille");
     await settle();
-    expect(invoke).toHaveBeenLastCalledWith("act", { root: "/tmp/demo", actions: [{ kind: "trash", path: "a (copie).pdf" }], twice: true });
+    expect(invoke).toHaveBeenLastCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).pdf" }], twice: false });
+    click(target, "Je confirme une seconde fois");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).pdf" }], twice: true });
   });
 
-  it("documents sensibles : rangés dans « Documents sensibles »", async () => {
+  it("documents sensibles : RIB et autres trouvés seuls, mis à l'abri dans Documents", async () => {
     invoke.mockImplementation(async (command: string) =>
-      command === "sensitive" ? [{ path: "rib.txt", detail: "IBAN valide" }] : DONE,
+      command === "sensitive"
+        ? { root: "/Users/k", scope: ["Downloads"], complete: true, rows: [{ path: "Downloads/RIB.pdf", detail: "RIB, d'après le nom du fichier" }] }
+        : DONE,
     );
-    const view = await render(Sensitive);
-    click(view, "Chercher les documents sensibles");
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Sensitive, { target });
     await settle();
-    expect(view.textContent).toContain("IBAN valide");
-    click(view, "Ranger dans");
+    expect(target.textContent).toContain("RIB, d'après le nom du fichier");
+    click(target, "Ranger dans");
     await settle();
-    expect(invoke).toHaveBeenLastCalledWith("act", {
-      root: "/tmp/demo",
-      actions: [{ kind: "move", path: "rib.txt", to: "Documents sensibles/rib.txt" }],
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: "/Users/k",
+      actions: [{ kind: "move", path: "Downloads/RIB.pdf", to: "Documents/Documents sensibles/RIB.pdf" }],
       twice: false,
     });
   });
@@ -376,17 +389,19 @@ describe("onglets", () => {
   });
 
   it("dossiers oubliés : le seuil se règle aussi en mois", async () => {
-    invoke.mockResolvedValue([]);
-    const view = await render(Forgotten);
-    const select = view.querySelector("select");
+    invoke.mockResolvedValue({ root: "/Users/k", scope: [], complete: true, rows: [] });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Forgotten, { target });
+    await settle();
+    const select = target.querySelector("select");
     if (!select) throw new Error("sélecteur absent");
     expect([...select.options].map((o) => o.textContent)).toEqual(["1 mois", "3 mois", "6 mois", "1 an", "2 ans", "3 ans", "5 ans", "10 ans"]);
     select.value = "3";
-    select.dispatchEvent(new Event("change"));
+    // Un vrai « change » remonte jusqu'à la racine (délégation d'événements de Svelte).
+    select.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
-    click(view, "Chercher les dossiers oubliés");
-    await settle();
-    expect(invoke).toHaveBeenLastCalledWith("forgotten", { root: "/tmp/demo", months: 3 });
+    expect(invoke).toHaveBeenLastCalledWith("forgotten", { root: null, months: 3 });
   });
 
   it("apparence : thème, couleur, police et taille s'appliquent tout de suite à toute l'app", async () => {

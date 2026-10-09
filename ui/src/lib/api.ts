@@ -129,9 +129,20 @@ export interface ActResult {
   needs_second_confirmation: boolean;
 }
 
-/** Dossiers dont rien n'a servi depuis `months` mois. */
-export const forgotten = (root: string, months: number) =>
-  call<ForgottenRow[]>("forgotten", { root, months });
+/** Suggestions d'une analyse de ménage : où elle a cherché, ce qu'elle a trouvé. */
+export interface Found<T> {
+  /** Dossier de référence : les chemins des suggestions sont relatifs à lui. */
+  root: string;
+  /** Dossiers parcourus. */
+  scope: string[];
+  /** Faux si la recherche a été arrêtée au bout du temps imparti. */
+  complete: boolean;
+  rows: T[];
+}
+
+/** Dossiers dont rien n'a servi depuis `months` mois (`root` absent : dossiers habituels). */
+export const forgotten = (root: string | null, months: number) =>
+  call<Found<ForgottenRow>>("forgotten", { root, months });
 
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
@@ -148,10 +159,20 @@ export interface EmptyScan {
 
 /** Tous les dossiers vides du dossier personnel, trouvés par l'application. */
 export const emptyFolders = () => call<EmptyScan>("empty_folders");
-/** Doublons exacts. */
-export const duplicates = (root: string) => call<DuplicateRow[]>("duplicates", { root });
-/** Documents sensibles qui traînent. */
-export const sensitive = (root: string) => call<Item[]>("sensitive", { root });
+/** Doublons exacts (`root` absent : tous les dossiers habituels ensemble). */
+export const duplicates = (root: string | null) => call<Found<DuplicateRow>>("duplicates", { root });
+/** Documents sensibles qui traînent (`root` absent : dossiers habituels). */
+export const sensitive = (root: string | null) => call<Found<Item>>("sensitive", { root });
+
+/** Dossier habituel avec des fichiers en vrac à ranger. */
+export interface TidyRow {
+  path: string;
+  name: string;
+  files: number;
+}
+
+/** Dossiers habituels à ranger, du plus encombré au moins. */
+export const tidySuggestions = () => call<TidyRow[]>("tidy_suggestions");
 /** Ce qui occupe la place. */
 export const disk = (root: string) => call<Disk>("disk", { root });
 /** Recherche par mots. */

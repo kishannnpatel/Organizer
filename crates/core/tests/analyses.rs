@@ -241,3 +241,62 @@ fn a_photo_library_is_listed_but_never_walked() -> TestResult {
     assert!(entries[0].protected && entries[0].bytes == 0, "{entries:?}");
     Ok(())
 }
+
+// Suggestions sans dossier à choisir : RIB, pièce d'identité, impôts… repérés aussi par le
+// nom ; doublons trouvés d'un dossier habituel à l'autre.
+#[test]
+fn suggestions_cover_the_usual_folders_together() -> TestResult {
+    use organizer_core::analysis::{Sensitive, duplicates_in, sensitive_in, usual_folders};
+    use organizer_core::cloud::NoCloud;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    for sub in ["Desktop", "Downloads", "Documents"] {
+        fs::create_dir_all(home.join(sub))?;
+    }
+    fs::write(home.join("Downloads/RIB Banque.pdf"), "%PDF scanné")?;
+    fs::write(home.join("Documents/passeport-2024.jpg"), "jpeg")?;
+    fs::write(
+        home.join("Documents/tribune.txt"),
+        "une tribune, rien de sensible",
+    )?;
+    fs::write(home.join("Downloads/photo.jpg"), "même contenu")?;
+    fs::write(home.join("Desktop/photo (1).jpg"), "même contenu")?;
+    let rules = rules_for(&home)?;
+
+    let roots = usual_folders(&home);
+    assert_eq!(
+        names(roots.clone()),
+        vec!["Desktop", "Documents", "Downloads"]
+    );
+
+    let (found, complete) = sensitive_in(&roots, &rules, &NoCloud, None);
+    assert!(complete);
+    let mut kinds: Vec<_> = found
+        .iter()
+        .map(|f| {
+            (
+                f.path.file_name().map(|n| n.to_string_lossy().into_owned()),
+                f.kind,
+            )
+        })
+        .collect();
+    kinds.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        kinds,
+        vec![
+            (Some("RIB Banque.pdf".into()), Sensitive::Named("RIB")),
+            (
+                Some("passeport-2024.jpg".into()),
+                Sensitive::Named("pièce d'identité")
+            ),
+        ]
+    );
+
+    let (groups, complete) = duplicates_in(&roots, &rules, &NoCloud, None);
+    assert!(complete);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].copies.len(), 1);
+    Ok(())
+}

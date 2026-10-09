@@ -14,12 +14,14 @@
     preview,
     reveal,
     startup,
+    tidySuggestions,
     undo,
     type Glance,
     type Item,
     type Outcome,
     type Preview,
     type Startup,
+    type TidyRow,
   } from "./lib/api";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
@@ -61,10 +63,10 @@
     demander: { title: "Demander à l'IA", lead: "Où est un fichier, quel fichier contient une phrase, où sont tes applications.", folder: true },
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers du dossier.", folder: true },
-    doublons: { title: "Doublons", lead: "Fichiers identiques octet par octet : on garde le plus ancien.", folder: true },
-    oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des mois ou des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
+    doublons: { title: "Doublons", lead: "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.", folder: false },
+    oublies: { title: "Dossiers oubliés", lead: "Les dossiers que tu n'as pas ouverts depuis longtemps, trouvés tout seuls : garder, archiver en .zip ou mettre à la corbeille.", folder: false },
     vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
-    sensibles: { title: "Documents sensibles", lead: "IBAN, cartes bancaires et mots de passe qui traînent.", folder: true },
+    sensibles: { title: "Documents sensibles", lead: "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.", folder: false },
     disque: { title: "Espace disque", lead: "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.", folder: false },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
@@ -115,6 +117,17 @@
   const selectedBytes = $derived(selected.reduce((sum, m) => sum + m.size, 0));
   const groups = $derived(current ? groupBy(current.moves, (m) => m.folder) : []);
   const notProposed = $derived<Item[]>(current ? [...current.blocked, ...current.skipped] : []);
+
+  // Suggestions de rangement : les dossiers habituels qui ont des fichiers en vrac.
+  let tidy = $state<TidyRow[]>([]);
+  tidySuggestions().then((r) => {
+    if (r.ok && Array.isArray(r.value)) tidy = r.value;
+  });
+
+  async function tidyUp(path: string) {
+    root = path;
+    await analyse();
+  }
 
   startup().then((result) => {
     if (result.ok) boot = result.value;
@@ -317,6 +330,19 @@
         </section>
       {/if}
 
+      {#if tab === "ranger" && !current && !outcome && tidy.length > 0}
+        <section class="suggestions" aria-label={t("Suggestions")}>
+          <h3>{t("Suggestions")}</h3>
+          <div class="chips">
+            {#each tidy as s (s.path)}
+              <button class="chip" onclick={() => tidyUp(s.path)} disabled={busy !== ""}>
+                {t("Ranger {d}", { d: s.name })} <span class="muted">· {pl(s.files, "fichier en vrac", "fichiers en vrac")}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
       {#if error}
         <p class="notice danger" role="alert">{tb(error)}</p>
       {/if}
@@ -330,13 +356,13 @@
       {:else if tab === "nouveaux"}
         <NewFiles {root} />
       {:else if tab === "oublies"}
-        <Forgotten {root} />
+        <Forgotten />
       {:else if tab === "vides"}
         <EmptyFolders />
       {:else if tab === "doublons"}
-        <Duplicates {root} />
+        <Duplicates />
       {:else if tab === "sensibles"}
-        <Sensitive {root} />
+        <Sensitive />
       {:else if tab === "disque"}
         <DiskUsage />
       {:else if tab === "recherche"}
@@ -680,6 +706,31 @@
   .pick {
     padding: 0.5rem 0 0.75rem;
     border-bottom: 1px solid var(--color-rule);
+  }
+  .suggestions {
+    padding: 1rem 0 0.5rem;
+  }
+  .suggestions h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1rem;
+    color: var(--color-ink);
+    margin: 0 0 0.5rem;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .chip {
+    background: var(--color-paper-2);
+    border: 1px solid var(--color-rule-2);
+    color: var(--color-ink);
+    border-radius: 999px;
+    padding: 0.45rem 0.9rem;
+  }
+  .chip:hover {
+    border-color: var(--color-accent);
   }
   .row {
     display: flex;

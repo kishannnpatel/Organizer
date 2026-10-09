@@ -1,58 +1,102 @@
 <script lang="ts">
+  /* Doublons : dès l'ouverture, les fichiers en double dans tous les dossiers habituels à la
+     fois ; on garde le plus ancien, les copies cochées vont à la corbeille (annulable). */
+  import { SvelteSet } from "svelte/reactivity";
+  import { act, duplicates, type ActResult, type DuplicateRow, type Found } from "../lib/api";
+  import { formatSize } from "../lib/format";
   import { pl, t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
-  import { act, duplicates, type ActResult, type DuplicateRow } from "../lib/api";
-  import { formatSize } from "../lib/format";
   import ActOutcome from "./ActOutcome.svelte";
+  import ScopeBar from "./ScopeBar.svelte";
 
-  let { root }: { root: string } = $props();
-  let groups = $state<DuplicateRow[] | null>(null);
+  let found = $state<Found<DuplicateRow> | null>(null);
+  let chosen = $state<string | null>(null);
+  const kept = new SvelteSet<string>();
   let error = $state("");
   let busy = $state(false);
   let result = $state<ActResult | null>(null);
-  const wasted = $derived(groups ? groups.reduce((s, g) => s + g.size * g.copies.length, 0) : 0);
+  const copies = $derived(found ? found.rows.flatMap((g) => g.copies.filter((c) => !kept.has(c))) : []);
+  const wasted = $derived(found ? found.rows.reduce((s, g) => s + g.size * g.copies.filter((c) => !kept.has(c)).length, 0) : 0);
 
-  async function analyse() {
+  async function analyse(root: string | null = chosen) {
+    chosen = root;
     error = "";
-    result = null;
     busy = true;
     const r = await duplicates(root);
     busy = false;
-    if (r.ok) groups = r.value;
-    else error = r.error;
+    if (r.ok) {
+      found = r.value;
+      kept.clear();
+    } else error = r.error;
   }
+  analyse(null);
 
   async function run(twice: boolean) {
-    if (!groups) return;
-    const actions = groups.flatMap((g) => g.copies.map((path) => ({ kind: "trash" as const, path })));
+    if (!found || copies.length === 0) return;
     busy = true;
-    const r = await act(root, actions, twice);
+    const r = await act(found.root, copies.map((path) => ({ kind: "trash" as const, path })), twice);
     busy = false;
-    if (r.ok) result = r.value;
-    else error = r.error;
+    if (!r.ok) {
+      error = r.error;
+      return;
+    }
+    if (!r.value.needs_second_confirmation) await analyse();
+    result = r.value;
+  }
+
+  function flip(path: string) {
+    if (kept.has(path)) kept.delete(path);
+    else kept.add(path);
   }
 </script>
 
 <div class="tab">
-  <button class="primary" onclick={analyse} disabled={busy || root.trim() === ""}>{t("Chercher les doublons")}</button>
+  <ScopeBar scope={found?.scope ?? []} {chosen} {busy} onchange={(root) => analyse(root)} />
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if groups}
-    {#if groups.length === 0}<p class="empty">{t("Aucun doublon exact.")}</p>{:else}
-      <p class="muted">{pl(groups.length, "groupe")} · {t("{s} récupérables (contenu identique octet par octet)", { s: formatSize(wasted) })}</p>
+  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
+  {#if busy && !found}<p class="muted" role="status">{t("Recherche des doublons…")}</p>{/if}
+  {#if found}
+    {#if !found.complete}<p class="muted small">{t("Recherche arrêtée au bout d'une minute : voici ce qui a été trouvé jusque-là.")}</p>{/if}
+    {#if found.rows.length === 0}<p class="empty">{t("Aucun doublon exact.")}</p>{:else}
+      <h3>{t("Suggestions : {n} en double", { n: pl(copies.length, "fichier") })} · {t("{s} récupérables (contenu identique octet par octet)", { s: formatSize(wasted) })}</h3>
       <ul class="cards">
-        {#each groups as g (g.keep)}
+        {#each found.rows as g (g.keep)}
           <li class="card">
-            <div>
-              <p class="small">{t("On garde")} <span class="mono strong"><PathLink path={g.keep} {root} /></span> {t("(le plus ancien)")}</p>
-              {#each g.copies as c (c)}<p class="small mono danger-text">{t("corbeille :")} <PathLink path={c} {root} /></p>{/each}
+            <div class="what">
+              <p class="small">{t("On garde")} <span class="mono strong"><PathLink path={g.keep} root={found.root} /></span> {t("(le plus ancien)")}</p>
+              {#each g.copies as c (c)}
+                <label class="small mono copy">
+                  <input type="checkbox" checked={!kept.has(c)} onchange={() => flip(c)} aria-label={t("Mettre {p} à la corbeille", { p: c })} />
+                  <span class:danger-text={!kept.has(c)}>{t("corbeille :")}</span> <PathLink path={c} root={found.root} />
+                </label>
+              {/each}
             </div>
             <span class="muted small">{formatSize(g.size)}</span>
           </li>
         {/each}
       </ul>
-      <button class="primary" onclick={() => run(false)} disabled={busy}>{t("Mettre les copies à la corbeille")}</button>
+      <button class="primary" onclick={() => run(false)} disabled={busy || copies.length === 0}>
+        {t("Mettre les copies à la corbeille")} ({copies.length})
+      </button>
       <p class="muted small">{t("Les politiques s'appliquent : rien de récent, aucune photo, aucun papier administratif.")}</p>
     {/if}
   {/if}
-  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
 </div>
+
+<style>
+  .what {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+    flex: 1;
+  }
+  .what p {
+    margin: 0;
+  }
+  .copy {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+</style>

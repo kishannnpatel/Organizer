@@ -195,4 +195,14 @@ describe("App", () => {
     expect(view.querySelector("h1")?.textContent).toBe("Ranger un dossier");
     expect(view.textContent).toContain("dépôt git");
   });
+
+  it("ranger : les dossiers habituels encombrés sont suggérés, un clic lance l'aperçu", async () => {
+    backend({ tidy_suggestions: [{ path: "/Users/k/Downloads", name: "Downloads", files: 12 }] });
+    const view = await render();
+    const chip = button(view, "Ranger Downloads");
+    expect(chip.textContent).toContain("12 fichiers en vrac");
+    chip.click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("preview", { root: "/Users/k/Downloads", recursive: false });
+  });
 });

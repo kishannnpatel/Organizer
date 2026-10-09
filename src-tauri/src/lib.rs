@@ -545,6 +545,56 @@ fn day(time: std::time::SystemTime) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Résultat d'une analyse de ménage : où elle a cherché, et ce qu'elle suggère.
+#[derive(Debug, Serialize)]
+struct Found<T> {
+    /// Dossier de référence : les chemins des suggestions sont relatifs à lui.
+    root: String,
+    /// Dossiers parcourus (noms), pour le dire à l'utilisateur.
+    scope: Vec<String>,
+    /// Faux si la recherche a été arrêtée au bout du temps imparti.
+    complete: bool,
+    rows: Vec<T>,
+}
+
+/// Sans dossier choisi : les dossiers habituels (Bureau, Documents, Téléchargements…),
+/// chemins relatifs au dossier personnel. Avec un dossier : lui seul.
+fn scope(state: &AppState, root: Option<&str>) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    match root.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(root) => {
+            let root = resolve_root(state, root)?;
+            Ok((root.clone(), vec![root]))
+        }
+        None => {
+            let home = resolve_root(state, "~")?;
+            let folders = analysis::usual_folders(&home);
+            if folders.is_empty() {
+                return Err(
+                    "Aucun dossier habituel (Bureau, Documents, Téléchargements…) trouvé.".into(),
+                );
+            }
+            Ok((home, folders))
+        }
+    }
+}
+
+fn scope_names(root: &Path, roots: &[PathBuf]) -> Vec<String> {
+    roots
+        .iter()
+        .map(|r| {
+            let rel = relative(root, r);
+            if rel.is_empty() {
+                r.to_string_lossy().into_owned()
+            } else {
+                rel
+            }
+        })
+        .collect()
+}
+
+/// Limite de temps d'une recherche de suggestions dans tous les dossiers habituels.
+const SUGGESTION_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[derive(Debug, Serialize)]
 struct ForgottenRow {
     path: String,
@@ -555,23 +605,32 @@ struct ForgottenRow {
     protected: bool,
 }
 
-/// Sous-dossiers dont rien n'a servi depuis `months` mois.
+/// Sous-dossiers dont rien n'a servi depuis `months` mois : dans le dossier choisi, ou
+/// sinon dans chacun des dossiers habituels.
 #[tauri::command(async)]
 fn forgotten(
     state: tauri::State<'_, AppState>,
-    root: String,
+    root: Option<String>,
     months: u32,
-) -> Result<Vec<ForgottenRow>, String> {
-    let root = resolve_root(&state, &root)?;
+) -> Result<Found<ForgottenRow>, String> {
     if !(1..=240).contains(&months) {
         return Err("Le seuil doit être compris entre 1 mois et 20 ans.".into());
     }
+    let chosen = root.as_deref().is_some_and(|r| !r.trim().is_empty());
+    let (root, roots) = scope(&state, root.as_deref())?;
     let rules = state.rules()?;
     // Un mois = 30,44 jours (année de 365,25 jours / 12).
     let threshold = std::time::Duration::from_secs(u64::from(months) * 2_629_800);
-    let found = analysis::forgotten_folders(&root, &rules, threshold, std::time::SystemTime::now())
-        .map_err(|e| e.to_string())?;
-    Ok(found
+    let mut found = Vec::new();
+    for dir in &roots {
+        match analysis::forgotten_folders(dir, &rules, threshold, std::time::SystemTime::now()) {
+            Ok(list) => found.extend(list),
+            Err(error) if chosen => return Err(error.to_string()),
+            Err(_) => {}
+        }
+    }
+    found.sort_by_key(|f| f.last_used);
+    let rows = found
         .into_iter()
         .map(|f| ForgottenRow {
             path: relative(&root, &f.path),
@@ -586,7 +645,13 @@ fn forgotten(
             bytes: f.bytes,
             protected: f.protected,
         })
-        .collect())
+        .collect();
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: scope_names(&root, &roots),
+        complete: true,
+        rows,
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -633,42 +698,100 @@ struct DuplicateRow {
     size: u64,
 }
 
-/// Doublons exacts.
+/// Doublons exacts : dans le dossier choisi, ou sinon dans tous les dossiers habituels à
+/// la fois (une copie du Bureau et l'original des Téléchargements sont trouvés ensemble).
 #[tauri::command(async)]
 fn duplicates(
     state: tauri::State<'_, AppState>,
-    root: String,
-) -> Result<Vec<DuplicateRow>, String> {
-    let root = resolve_root(&state, &root)?;
+    root: Option<String>,
+) -> Result<Found<DuplicateRow>, String> {
+    let (root, roots) = scope(&state, root.as_deref())?;
     let rules = state.rules()?;
-    let groups = analysis::duplicates(&root, &rules).map_err(|e| e.to_string())?;
-    Ok(groups
-        .into_iter()
-        .map(|g| DuplicateRow {
-            keep: relative(&root, &g.keep),
-            copies: g.copies.iter().map(|(p, _)| relative(&root, p)).collect(),
-            size: g.size,
-        })
-        .collect())
+    let (groups, complete) = analysis::duplicates_in(
+        &roots,
+        &rules,
+        &NativeCloud,
+        Some(std::time::Instant::now() + SUGGESTION_BUDGET),
+    );
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: scope_names(&root, &roots),
+        complete,
+        rows: groups
+            .into_iter()
+            .map(|g| DuplicateRow {
+                keep: relative(&root, &g.keep),
+                copies: g.copies.iter().map(|(p, _)| relative(&root, p)).collect(),
+                size: g.size,
+            })
+            .collect(),
+    })
 }
 
-/// Documents sensibles qui traînent.
+/// Documents sensibles qui traînent (RIB, pièces d'identité, impôts, mots de passe…) : dans
+/// le dossier choisi, ou sinon dans tous les dossiers habituels.
 #[tauri::command(async)]
-fn sensitive(state: tauri::State<'_, AppState>, root: String) -> Result<Vec<Item>, String> {
-    let root = resolve_root(&state, &root)?;
+fn sensitive(
+    state: tauri::State<'_, AppState>,
+    root: Option<String>,
+) -> Result<Found<Item>, String> {
+    let (root, roots) = scope(&state, root.as_deref())?;
     let rules = state.rules()?;
-    let found = analysis::sensitive_files(&root, &rules).map_err(|e| e.to_string())?;
-    Ok(found
+    let (found, complete) = analysis::sensitive_in(
+        &roots,
+        &rules,
+        &NativeCloud,
+        Some(std::time::Instant::now() + SUGGESTION_BUDGET),
+    );
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: scope_names(&root, &roots),
+        complete,
+        rows: found
+            .into_iter()
+            .map(|f| Item {
+                path: relative(&root, &f.path),
+                detail: match f.kind {
+                    analysis::Sensitive::Iban => "IBAN valide (clé de contrôle vérifiée)".into(),
+                    analysis::Sensitive::CardNumber => "numéro de carte valide (Luhn)".into(),
+                    analysis::Sensitive::Secret => "mot de passe ou clé d'API".into(),
+                    analysis::Sensitive::Named(label) => {
+                        format!("{label}, d'après le nom du fichier")
+                    }
+                },
+            })
+            .collect(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+struct TidyRow {
+    path: String,
+    name: String,
+    files: usize,
+}
+
+/// Dossiers habituels qui ont des fichiers en vrac à ranger, du plus encombré au moins.
+#[tauri::command(async)]
+fn tidy_suggestions(state: tauri::State<'_, AppState>) -> Result<Vec<TidyRow>, String> {
+    let home = resolve_root(&state, "~")?;
+    let rules = state.rules()?;
+    let learning = state.learning()?;
+    let mut rows: Vec<TidyRow> = analysis::usual_folders(&home)
         .into_iter()
-        .map(|f| Item {
-            path: relative(&root, &f.path),
-            detail: match f.kind {
-                analysis::Sensitive::Iban => "IBAN valide (clé de contrôle vérifiée)".into(),
-                analysis::Sensitive::CardNumber => "numéro de carte valide (Luhn)".into(),
-                analysis::Sensitive::Secret => "mot de passe ou clé d'API".into(),
-            },
+        .filter_map(|dir| {
+            let report = scan(&dir, &rules, Depth::TopLevel).ok()?;
+            let plan =
+                organizer_core::plan::propose_learned(&report, Scheme::ByType, &rules, &learning);
+            (!plan.moves.is_empty()).then(|| TidyRow {
+                name: relative(&home, &dir),
+                path: dir.to_string_lossy().into_owned(),
+                files: plan.moves.len(),
+            })
         })
-        .collect())
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.files));
+    Ok(rows)
 }
 
 #[derive(Debug, Serialize)]
@@ -1134,6 +1257,7 @@ pub fn run() {
             forgotten,
             empty_folders,
             duplicates,
+            tidy_suggestions,
             sensitive,
             disk,
             space,

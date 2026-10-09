@@ -13,19 +13,20 @@
   let busy = $state(false);
   let mode = $state<"auto" | "manuel">("auto");
   const wanted = new SvelteMap<number, number>();
-  let hadSession = false;
+  let wasManual = false;
 
   async function refresh() {
     if (busy) return;
     const r = await fansRead();
     if (r.ok) {
       data = r.value;
-      // Session perdue (helper arrêté, garde-fou déclenché) : l'affichage revient en automatique.
-      if (r.value.session) {
+      // Manuel perdu (helper arrêté, garde-fou déclenché) : l'affichage revient en automatique.
+      // Le helper peut rester connecté en automatique : c'est l'état des ventilateurs qui compte.
+      if (r.value.session && r.value.manual) {
         mode = "manuel";
-        hadSession = true;
-      } else if (hadSession) {
-        hadSession = false;
+        wasManual = true;
+      } else if (wasManual) {
+        wasManual = false;
         mode = "auto";
       }
       for (const fan of r.value.fans) {

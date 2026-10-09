@@ -72,6 +72,8 @@ pub struct FansDto {
     reason: String,
     /// Vrai si le helper root est connecté (mode manuel possible sans nouveau mot de passe).
     session: bool,
+    /// Vrai si au moins un ventilateur est en mode manuel.
+    manual: bool,
     /// Autres pilotes de ventilateur ouverts (Macs Fan Control…).
     conflicts: Vec<String>,
 }
@@ -174,11 +176,22 @@ fn dto(mut status: HelperStatus, session: bool) -> FansDto {
         );
     }
     FansDto {
+        manual: status.fans.iter().any(|f| f.manual),
         fans: status.fans,
         controllable: status.controllable,
         reason: status.reason,
         session,
         conflicts,
+    }
+}
+
+/// Ce qu'affiche la page selon l'état : manuel actif, ou automatique avec le helper encore
+/// connecté (le mode manuel reste disponible sans redemander le mot de passe).
+fn session_reason(fans: &[Fan]) -> String {
+    if fans.iter().any(|f| f.manual) {
+        "Mode manuel actif : retour automatique à la fermeture, si l'app se fige, ou au-delà de 95 °C.".into()
+    } else {
+        "Automatique : le Mac décide. Le mode manuel reste disponible sans redemander le mot de passe tant qu'Organizer est ouvert.".into()
     }
 }
 
@@ -192,9 +205,9 @@ pub fn fans_read(state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
             Ok(fans) => {
                 return Ok(dto(
                     HelperStatus {
+                        reason: session_reason(&fans),
                         fans,
                         controllable: true,
-                        reason: "Mode manuel actif : retour automatique à la fermeture, si l'app se fige, ou au-delà de 95 °C.".into(),
                         error: None,
                     },
                     true,
@@ -435,15 +448,14 @@ fn heartbeat(app: AppHandle, shared: Arc<Mutex<Option<Session>>>, ui_seen: Arc<M
                 return;
             };
             let ui_silent = ui_seen.lock().is_ok_and(|seen| seen.elapsed() > UI_SILENCE);
-            if ui_silent {
+            // Interface muette : retour à l'automatique, mais le helper reste connecté pour
+            // ne pas redemander le mot de passe au prochain passage en manuel.
+            if ui_silent && session.last.iter().any(|f| f.manual) {
                 let _ = session.send("auto");
-                let _ = writeln!(session.writer, "quit");
-                *guard = None;
                 let _ = app.emit(
                     "ventilateur",
                     "L'interface ne répondait plus : mode automatique rétabli par sécurité.",
                 );
-                return;
             }
             if session.send("ping").is_err() {
                 *guard = None;
@@ -519,12 +531,32 @@ pub fn fans_set(
     }
 }
 
-/// Rend la main au mode automatique du constructeur et arrête le helper. Si un ventilateur
+/// Rend la main au mode automatique du constructeur. Le helper reste connecté jusqu'à la
+/// fermeture de l'app : repasser en manuel ne redemande pas le mot de passe. Si un ventilateur
 /// est resté en manuel sans session (helper tué), un helper est relancé le temps de le rendre :
 /// il remet tout en automatique dès son démarrage.
 #[tauri::command(async)]
 pub fn fans_auto(app: AppHandle, state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
-    release(&state);
+    {
+        let mut guard = lock(&state);
+        if let Some(session) = guard.as_mut() {
+            match session.send("auto") {
+                Ok(fans) => {
+                    return Ok(dto(
+                        HelperStatus {
+                            reason: session_reason(&fans),
+                            fans,
+                            controllable: true,
+                            error: None,
+                        },
+                        true,
+                    ));
+                }
+                // Helper perdu : on continue comme sans session.
+                Err(_) => *guard = None,
+            }
+        }
+    }
     let status = read_helper()?;
     let stranded = status.fans.iter().any(|f| f.manual);
     if stranded && organizer_os::health::other_fan_controllers().is_empty() {

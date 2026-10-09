@@ -521,6 +521,8 @@ const EN_BACKEND: Record<string, string> = {
   "Ventilateurs visibles mais pas pilotables sur ce modèle.": "Fans visible but not controllable on this model.",
   "Mode manuel actif : retour automatique à la fermeture, si l'app se fige, ou au-delà de 95 °C.":
     "Manual mode on: back to automatic when the app quits, if it freezes, or above 95 °C.",
+  "Automatique : le Mac décide. Le mode manuel reste disponible sans redemander le mot de passe tant qu'Organizer est ouvert.":
+    "Automatic: the Mac decides. Manual mode stays available without asking the password again while Organizer is open.",
   "Mot de passe annulé : le ventilateur reste en automatique.": "Password cancelled: the fan stays automatic.",
   "dernière ouverture": "last opened",
   "date de modification (dernière ouverture indisponible)": "modification date (last opened unavailable)",

@@ -325,6 +325,8 @@ export interface Fans {
   controllable: boolean;
   reason: string;
   session: boolean;
+  /** Au moins un ventilateur en manuel (le helper peut rester connecté en automatique). */
+  manual: boolean;
   conflicts: string[];
 }
 

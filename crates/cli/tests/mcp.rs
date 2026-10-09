@@ -68,9 +68,11 @@ fn an_mcp_client_gets_a_plan_but_cannot_execute_it() -> TestResult {
             .iter()
             .all(|t| !t.contains("apply") && !t.contains("exec"))
     );
+    // Chemins affichés avec « \\ » sous Windows.
     let plan = lines[2]["result"]["content"][0]["text"]
         .as_str()
-        .ok_or("plan")?;
+        .ok_or("plan")?
+        .replace('\\', "/");
     assert!(plan.contains("Factures/facture-octobre.pdf"));
     assert!(
         !plan.contains("rib.txt"),

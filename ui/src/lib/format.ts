@@ -1,7 +1,10 @@
+import { i18n } from "./i18n.svelte";
+
 /** Taille lisible, calculée à partir des octets réels (jamais estimée). */
 export function formatSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["o", "Ko", "Mo", "Go", "To"];
+  const english = i18n.lang === "en";
+  const units = english ? ["B", "KB", "MB", "GB", "TB"] : ["o", "Ko", "Mo", "Go", "To"];
   let value = bytes;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
@@ -9,7 +12,8 @@ export function formatSize(bytes: number): string {
     unit += 1;
   }
   const digits = unit === 0 || value >= 10 ? 0 : 1;
-  return `${value.toFixed(digits).replace(".", ",")} ${units[unit]}`;
+  const number = value.toFixed(digits);
+  return `${english ? number : number.replace(".", ",")} ${units[unit]}`;
 }
 
 /** Accord simple : « 1 fichier », « 3 fichiers ». */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   /* Assistant : on lui demande où est un fichier, ou quel fichier contient un texte.
      Il ne fait que chercher et lire ; Claude n'est appelé qu'avec la clé et l'accord de l'utilisateur. */
@@ -72,7 +73,7 @@
     if (r.ok) {
       load(r.value);
       key = "";
-      saved = "Réglages enregistrés.";
+      saved = t("Réglages enregistrés.");
     } else error = r.error;
   }
 
@@ -80,7 +81,7 @@
     const r = await assistantForgetKey();
     if (r.ok) {
       load(r.value);
-      saved = "Clé oubliée.";
+      saved = t("Clé oubliée.");
     } else error = r.error;
   }
 
@@ -95,63 +96,63 @@
     <input
       class="path"
       type="search"
-      placeholder="Où est… ? Quel fichier contient « … » ?"
+      placeholder={t("Où est… ? Quel fichier contient « … » ?")}
       bind:value={question}
       onkeydown={(e) => e.key === "Enter" && run()}
-      aria-label="Question à l'assistant"
+      aria-label={t("Question à l'assistant")}
     />
     <button class="primary" onclick={() => run()} disabled={busy || question.trim() === ""}>
-      {busy ? "Je cherche…" : "Demander"}
+      {busy ? t("Je cherche…") : t("Demander")}
     </button>
   </div>
-  <div class="examples" aria-label="Exemples de questions">
+  <div class="examples" aria-label={t("Exemples de questions")}>
     {#each EXAMPLES as example (example)}
-      <button class="chip" onclick={() => run(example)} disabled={busy}>{example}</button>
+      <button class="chip" onclick={() => run(t(example))} disabled={busy}>{t(example)}</button>
     {/each}
   </div>
   <p class="muted small">
     {#if claudeReady}
-      Moteur : <strong>Claude ({settings?.model})</strong> — ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.
+      {t("Moteur :")} <strong>Claude ({settings?.model})</strong> {t("— ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.")}
     {:else}
-      Moteur : <strong>local</strong> — rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.
+      {t("Moteur :")} <strong>{t("local")}</strong> {t("— rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.")}
     {/if}
     <button class="link" onclick={() => (showSettings = !showSettings)} aria-expanded={showSettings}>
-      {showSettings ? "Fermer les réglages" : "Réglages de l'IA"}
+      {showSettings ? t("Fermer les réglages") : t("Réglages de l'IA")}
     </button>
   </p>
 
   {#if showSettings && settings}
-    <section class="settings" aria-label="Réglages de l'assistant">
-      <h3>Brancher Claude (facultatif)</h3>
+    <section class="settings" aria-label={t("Réglages de l'assistant")}>
+      <h3>{t("Brancher Claude (facultatif)")}</h3>
       <p class="muted small">
-        Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur,
-        dans un fichier lisible par toi seul{settings.key_hint ? ` (clé actuelle : ${settings.key_hint}${settings.key_from_env ? ", lue dans ANTHROPIC_API_KEY" : ""})` : ""}.
+        {t("Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur, dans un fichier lisible par toi seul.")}
+        {#if settings.key_hint}{t("Clé actuelle : {k}", { k: settings.key_hint })}{settings.key_from_env ? ` (${t("lue dans ANTHROPIC_API_KEY")})` : ""}{/if}
       </p>
       <div class="row">
-        <input class="path" type="password" autocomplete="off" placeholder="sk-ant-…" bind:value={key} aria-label="Clé d'API Anthropic" />
-        <label class="check">Modèle
+        <input class="path" type="password" autocomplete="off" placeholder="sk-ant-…" bind:value={key} aria-label={t("Clé d'API Anthropic")} />
+        <label class="check">{t("Modèle")}
           <select bind:value={model}>{#each settings.models as m (m)}<option value={m}>{m}</option>{/each}</select>
         </label>
       </div>
       <label class="check consent">
         <input type="checkbox" bind:checked={consent} />
-        J'accepte que ma question, les chemins des fichiers trouvés et de courts extraits soient envoyés à Anthropic pour répondre.
+        {t("J'accepte que ma question, les chemins des fichiers trouvés et de courts extraits soient envoyés à Anthropic pour répondre.")}
       </label>
       <div class="row">
-        <button class="primary" onclick={save}>Enregistrer</button>
-        {#if settings.key_hint && !settings.key_from_env}<button class="ghost" onclick={forget}>Oublier la clé</button>{/if}
+        <button class="primary" onclick={save}>{t("Enregistrer")}</button>
+        {#if settings.key_hint && !settings.key_from_env}<button class="ghost" onclick={forget}>{t("Oublier la clé")}</button>{/if}
         {#if saved}<span class="muted small" role="status">{saved}</span>{/if}
       </div>
     </section>
   {/if}
 
-  {#if error}<p class="notice" role="alert">{error}</p>{/if}
+  {#if error}<p class="notice" role="alert">{tb(error)}</p>{/if}
 
   {#if answer}
     <section class="answer" aria-live="polite">
-      <p class="muted small">« {asked} » · {answer.engine === "local" ? "moteur local" : answer.engine}</p>
-      {#if answer.note}<p class="danger-text small">{answer.note}</p>{/if}
-      <p class="reply">{answer.text}</p>
+      <p class="muted small">« {asked} » · {answer.engine === "local" ? t("moteur local") : answer.engine}</p>
+      {#if answer.note}<p class="danger-text small">{tb(answer.note)}</p>{/if}
+      <p class="reply">{answer.engine === "local" ? tb(answer.text) : answer.text}</p>
       {#if answer.findings.length > 0}
         <ul class="cards">
           {#each answer.findings as f (f.path)}
@@ -159,10 +160,10 @@
               <div class="what">
                 <span class="strong">{f.name}</span>
                 <span class="mono muted"><PathLink path={f.path} /></span>
-                <span class="small">{f.detail} <span class="pill">{SOURCES[f.source] ?? f.source}</span></span>
+                <span class="small">{tb(f.detail)} <span class="pill">{t(SOURCES[f.source] ?? f.source)}</span></span>
               </div>
               {#if !f.detail.includes("à la corbeille")}
-                <button class="ghost" onclick={() => show(f.path)}>Montrer</button>
+                <button class="ghost" onclick={() => show(f.path)}>{t("Montrer")}</button>
               {/if}
             </li>
           {/each}

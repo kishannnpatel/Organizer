@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   /* Ventilateur : automatique (le Mac décide) ou manuel (tu fixes la vitesse).
      Le mode manuel passe par un helper root : mot de passe administrateur demandé par macOS. */
   import { listen } from "@tauri-apps/api/event";
@@ -60,7 +61,7 @@
       data = r.value;
     }
     busy = false;
-    info = "Vitesse appliquée. Le Mac reprend la main dès que tu quittes l'application.";
+    info = t("Vitesse appliquée. Le Mac reprend la main dès que tu quittes l'application.");
   }
 
   async function backToAuto() {
@@ -71,7 +72,7 @@
     mode = "auto";
     if (r.ok) {
       data = r.value;
-      info = "Mode automatique : le Mac gère le ventilateur.";
+      info = t("Mode automatique : le Mac gère le ventilateur.");
     } else error = r.error;
   }
 
@@ -85,33 +86,33 @@
 </script>
 
 <div class="tab">
-  {#if error}<p class="notice" role="alert">{error}</p>{/if}
-  {#if info}<p class="muted small" role="status">{info}</p>{/if}
+  {#if error}<p class="notice" role="alert">{tb(error)}</p>{/if}
+  {#if info}<p class="muted small" role="status">{tb(info)}</p>{/if}
   {#if !data}
-    <p class="muted">Lecture des ventilateurs…</p>
+    <p class="muted">{t("Lecture des ventilateurs…")}</p>
   {:else if data.fans.length === 0}
-    <p class="empty">{data.reason || "Ce Mac n'a pas de ventilateur."} Les températures sont dans l'onglet Santé.</p>
+    <p class="empty">{tb(data.reason) || t("Ce Mac n'a pas de ventilateur.")} {t("Les températures sont dans la partie Santé.")}</p>
   {:else}
     <fieldset class="modes" disabled={busy || !data.controllable}>
-      <legend class="muted small">Mode</legend>
-      <label class="check"><input type="radio" name="mode" checked={mode === "auto"} onchange={() => choose("auto")} /> Automatique <span class="muted small">(le Mac décide)</span></label>
-      <label class="check"><input type="radio" name="mode" checked={mode === "manuel"} onchange={() => choose("manuel")} /> Manuel <span class="muted small">(tu fixes la vitesse)</span></label>
+      <legend class="muted small">{t("Mode")}</legend>
+      <label class="check"><input type="radio" name="mode" checked={mode === "auto"} onchange={() => choose("auto")} /> {t("Automatique")} <span class="muted small">{t("(le Mac décide)")}</span></label>
+      <label class="check"><input type="radio" name="mode" checked={mode === "manuel"} onchange={() => choose("manuel")} /> {t("Manuel")} <span class="muted small">{t("(tu fixes la vitesse)")}</span></label>
     </fieldset>
-    <p class="muted small">{data.reason}</p>
+    <p class="muted small">{tb(data.reason)}</p>
 
     <ul class="fans">
       {#each data.fans as fan (fan.id)}
         <li class="fan">
           <div class="head">
-            <span class="strong">Ventilateur {fan.id + 1}</span>
-            <span class="pill">{fan.manual ? "manuel" : "automatique"}</span>
+            <span class="strong">{t("Ventilateur {n}", { n: fan.id + 1 })}</span>
+            <span class="pill">{fan.manual ? t("manuel") : t("automatique")}</span>
           </div>
-          <p class="speed"><span class="big">{Math.round(fan.actual)}</span> tr/min</p>
+          <p class="speed"><span class="big">{Math.round(fan.actual)}</span> {t("tr/min")}</p>
           <span class="bar"><span style:width="{pct(fan.actual, fan.min, fan.max)}%"></span></span>
-          <p class="muted small">minimum {Math.round(fan.min)} · maximum {Math.round(fan.max)}{fan.target !== null ? ` · consigne ${Math.round(fan.target)}` : ""}</p>
+          <p class="muted small">{t("minimum {a} · maximum {b}", { a: Math.round(fan.min), b: Math.round(fan.max) })}{fan.target !== null ? t(" · consigne {c}", { c: Math.round(fan.target) }) : ""}</p>
           {#if mode === "manuel"}
             <label class="slider small">
-              Vitesse voulue : <strong>{wanted.get(fan.id) ?? Math.round(fan.min)} tr/min</strong>
+              {t("Vitesse voulue :")} <strong>{wanted.get(fan.id) ?? Math.round(fan.min)} {t("tr/min")}</strong>
               <input
                 type="range"
                 min={Math.round(fan.min)}
@@ -119,7 +120,7 @@
                 step="100"
                 value={wanted.get(fan.id) ?? Math.round(fan.min)}
                 oninput={(e) => wanted.set(fan.id, Number(e.currentTarget.value))}
-                aria-label={`Vitesse du ventilateur ${fan.id + 1}`}
+                aria-label={t("Vitesse du ventilateur {n}", { n: fan.id + 1 })}
               />
             </label>
           {/if}
@@ -130,13 +131,12 @@
     {#if mode === "manuel"}
       <div class="row">
         <button class="primary" onclick={applyManual} disabled={busy || data.conflicts.length > 0}>
-          {busy ? "En attente du mot de passe…" : "Appliquer cette vitesse"}
+          {busy ? t("En attente du mot de passe…") : t("Appliquer cette vitesse")}
         </button>
-        {#if data.session}<button class="ghost" onclick={backToAuto} disabled={busy}>Rendre la main au Mac</button>{/if}
+        {#if data.session}<button class="ghost" onclick={backToAuto} disabled={busy}>{t("Rendre la main au Mac")}</button>{/if}
       </div>
       <p class="muted small">
-        Garde-fous : la vitesse reste entre le minimum et le maximum du constructeur ; retour automatique à la fermeture de l'app,
-        si elle plante ou se fige, et au-delà de 95 °C.
+        {t("Garde-fous : la vitesse reste entre le minimum et le maximum du constructeur ; retour automatique à la fermeture de l'app, si elle plante ou se fige, et au-delà de 95 °C.")}
       </p>
     {/if}
   {/if}

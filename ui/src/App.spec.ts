@@ -172,4 +172,27 @@ describe("App", () => {
     expect(view.textContent).toContain("Santé de la machine");
     expect(view.querySelector('input[aria-label="Chemin du dossier"]')).toBeNull();
   });
+
+  it("tout passe en anglais d'un clic, y compris les raisons venues du cœur, et revient en français", async () => {
+    backend();
+    const view = await render();
+    button(view, "EN").click();
+    await settle();
+    expect(view.querySelector("h1")?.textContent).toBe("Organize a folder");
+    expect(view.querySelector('nav[aria-label="Files"]')?.textContent).toContain("Ask the AI");
+    const input = view.querySelector<HTMLInputElement>("input.path");
+    if (!input) throw new Error("champ absent");
+    input.value = "/tmp/desordre";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    button(view, "Preview").click();
+    await settle();
+    // « dépôt git », raison renvoyée par le cœur, est traduite.
+    expect(view.textContent).toContain("git repository");
+    expect(view.textContent).toContain("2 files to organize");
+    button(view, "FR").click();
+    await settle();
+    expect(view.querySelector("h1")?.textContent).toBe("Ranger un dossier");
+    expect(view.textContent).toContain("dépôt git");
+  });
 });

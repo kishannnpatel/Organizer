@@ -5,6 +5,7 @@
      Deux espaces bien séparés : les fichiers (menu à gauche, rangé par intention) et le Mac
      (coin en haut à droite, toujours visible, avec la température et le ventilateur en direct). */
   import { onDestroy } from "svelte";
+  import { i18n, pl, setLang, t, tb } from "./lib/i18n.svelte";
   import {
     apply,
     createDemo,
@@ -21,7 +22,7 @@
     type Startup,
   } from "./lib/api";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { formatSize, groupBy, plural } from "./lib/format";
+  import { formatSize, groupBy } from "./lib/format";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
@@ -91,8 +92,8 @@
   const fanText = $derived.by(() => {
     const fan = glance?.fans[0];
     if (!glance) return "—";
-    if (!fan) return "aucun";
-    return `${Math.round(fan.actual).toLocaleString("fr-FR")} tr/min`;
+    if (!fan) return t("aucun");
+    return `${Math.round(fan.actual).toLocaleString(i18n.lang === "en" ? "en-US" : "fr-FR")} ${t("tr/min")}`;
   });
 
   let root = $state("");
@@ -218,45 +219,51 @@
     <div class="brand">
       <span class="mark">Organizer</span>
     </div>
+    <div class="corner">
+    <div class="lang" role="group" aria-label={t("Langue")}>
+      <button class:active={i18n.lang === "fr"} aria-pressed={i18n.lang === "fr"} onclick={() => setLang("fr")}>FR</button>
+      <button class:active={i18n.lang === "en"} aria-pressed={i18n.lang === "en"} onclick={() => setLang("en")}>EN</button>
+    </div>
     <button
       class="mac-corner"
       class:active={tab === "mac"}
       onclick={() => (tab = "mac")}
       aria-current={tab === "mac" ? "page" : undefined}
-      aria-label="Contrôle du Mac : ventilateur et santé"
+      aria-label={t("Contrôle du Mac : ventilateur et santé")}
     >
-      <span class="mac-label">Mon Mac</span>
+      <span class="mac-label">{t("Mon Mac")}</span>
       <span class="mac-values">
-        <span><span class="muted">Temp.</span> {glance && glance.celsius !== null ? `${Math.round(glance.celsius)} °C` : "—"}</span>
-        <span><span class="muted">Ventilateur</span> {fanText}{glance?.manual ? " · manuel" : ""}</span>
-        {#if glance && glance.battery !== null}<span><span class="muted">Batterie</span> {Math.round(glance.battery)} %</span>{/if}
+        <span><span class="muted">{t("Temp.")}</span> {glance && glance.celsius !== null ? `${Math.round(glance.celsius)} °C` : "—"}</span>
+        <span><span class="muted">{t("Ventilateur")}</span> {fanText}{glance?.manual ? t(" · manuel") : ""}</span>
+        {#if glance && glance.battery !== null}<span><span class="muted">{t("Batterie")}</span> {Math.round(glance.battery)} %</span>{/if}
       </span>
     </button>
+    </div>
   </header>
 
   {#if boot?.journal_error}
-    <p class="notice danger" role="alert">Journal indisponible : {boot.journal_error}</p>
+    <p class="notice danger" role="alert">{t("Journal indisponible : {e}", { e: tb(boot.journal_error) })}</p>
   {/if}
   {#if boot && boot.recovered.length + boot.attention.length > 0}
-    <section class="notice" aria-label="Reprise après interruption">
-      <strong>Un rangement avait été interrompu.</strong>
+    <section class="notice" aria-label={t("Reprise après interruption")}>
+      <strong>{t("Un rangement avait été interrompu.")}</strong>
       {#if boot.recovered.length > 0}
-        {plural(boot.recovered.length, "déplacement terminé", "déplacements terminés")} proprement.
+        {pl(boot.recovered.length, "déplacement terminé", "déplacements terminés")} {t("proprement")}.
       {/if}
       {#each boot.attention as item, i (i)}
-        <p class="mono small">{item.path} — {item.detail}</p>
+        <p class="mono small">{item.path} — {tb(item.detail)}</p>
       {/each}
     </section>
   {/if}
 
   <div class="layout">
-    <nav class="side" aria-label="Fichiers">
+    <nav class="side" aria-label={t("Fichiers")}>
       {#each MENU as section (section.label)}
-        <p class="side-label">{section.label}</p>
+        <p class="side-label">{t(section.label)}</p>
         <ul>
           {#each section.pages as [id, label] (id)}
             <li>
-              <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{label}</button>
+              <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{t(label)}</button>
             </li>
           {/each}
         </ul>
@@ -266,49 +273,49 @@
     <main class="main">
       <div class="page-head">
         <div>
-          <h1>{page.title}</h1>
-          <p class="lead">{page.lead}</p>
+          <h1>{t(page.title)}</h1>
+          <p class="lead">{t(page.lead)}</p>
         </div>
         {#if tab === "ranger"}
           <button class="ghost" onclick={undoLast} disabled={busy !== ""}>
-            {busy === "undo" ? "Annulation…" : "Annuler le dernier rangement"}
+            {busy === "undo" ? t("Annulation…") : t("Annuler le dernier rangement")}
           </button>
         {/if}
       </div>
 
       {#if page.folder}
-        <section class="pick" aria-label="Dossier">
+        <section class="pick" aria-label={t("Dossier")}>
           <div class="row">
             <input
               class="path mono"
               type="text"
-              placeholder="Dossier, par exemple /Users/toi/Bureau"
+              placeholder={t("Dossier, par exemple /Users/toi/Bureau")}
               bind:value={root}
               onkeydown={(e) => e.key === "Enter" && busy === "" && tab === "ranger" && analyse()}
-              aria-label="Chemin du dossier"
+              aria-label={t("Chemin du dossier")}
             />
-            <button class="ghost" onclick={choose} disabled={busy !== ""}>Choisir…</button>
+            <button class="ghost" onclick={choose} disabled={busy !== ""}>{t("Choisir…")}</button>
             {#if tab === "ranger"}
               <button class="primary" onclick={analyse} disabled={busy !== "" || root.trim() === ""}>
-                {busy === "analyse" ? "Analyse…" : "Aperçu du rangement"}
+                {busy === "analyse" ? t("Analyse…") : t("Aperçu du rangement")}
               </button>
             {/if}
           </div>
           <div class="row options">
             {#if tab === "ranger"}
-              <label class="check"><input type="checkbox" bind:checked={recursive} /> Inclure les sous-dossiers</label>
+              <label class="check"><input type="checkbox" bind:checked={recursive} /> {t("Inclure les sous-dossiers")}</label>
             {:else}
-              <span class="muted small">Le même dossier sert à toutes les pages.</span>
+              <span class="muted small">{t("Le même dossier sert à toutes les pages.")}</span>
             {/if}
             <button class="link" onclick={demo} disabled={busy !== ""}>
-              {busy === "demo" ? "Création…" : "Pas d'idée ? Créer un dossier de démo en désordre"}
+              {busy === "demo" ? t("Création…") : t("Pas d'idée ? Créer un dossier de démo en désordre")}
             </button>
           </div>
         </section>
       {/if}
 
       {#if error}
-        <p class="notice danger" role="alert">{error}</p>
+        <p class="notice danger" role="alert">{tb(error)}</p>
       {/if}
 
       {#if tab === "demander"}
@@ -338,17 +345,17 @@
       {/if}
 
   {#if tab === "ranger" && current}
-    <section class="preview" aria-label="Aperçu du rangement">
+    <section class="preview" aria-label={t("Aperçu du rangement")}>
       <div class="summary">
-        <h2>Aperçu</h2>
+        <h2>{t("Aperçu")}</h2>
         <p class="muted">
-          {plural(current.moves.length, "fichier")} à ranger · {plural(notProposed.length, "élément laissé", "éléments laissés")} en place ·
+          {t("{a} à ranger · {b} en place ·", { a: pl(current.moves.length, "fichier"), b: pl(notProposed.length, "élément laissé", "éléments laissés") })}
           <span class="mono">{current.root}</span>
         </p>
       </div>
 
       {#if current.moves.length === 0}
-        <p class="empty">Rien à ranger ici : tout est déjà à sa place, ou protégé.</p>
+        <p class="empty">{t("Rien à ranger ici : tout est déjà à sa place, ou protégé.")}</p>
       {/if}
 
       {#each groups as [folder, rows] (folder)}
@@ -358,7 +365,7 @@
           <label class="group-head">
             <input type="checkbox" checked={allOn} onchange={(e) => toggleGroup(indexes, e.currentTarget.checked)} />
             <span class="folder">{folder}/</span>
-            <span class="muted small">{plural(rows.length, "fichier")}</span>
+            <span class="muted small">{pl(rows.length, "fichier")}</span>
           </label>
           <ul>
             {#each rows as row (row.index)}
@@ -367,22 +374,22 @@
                   type="checkbox"
                   checked={!unchecked.has(row.index)}
                   onchange={() => flip(unchecked, row.index)}
-                  aria-label={`Ranger ${row.from}`}
+                  aria-label={t("Ranger {f}", { f: row.from })}
                 />
                 <span class="before mono"><PathLink path={row.from} root={current.root} /></span>
                 <span class="arrow" aria-hidden="true">→</span>
                 <span class="after mono">
-                  {#if overrides.has(row.index)}{overrides.get(row.index)}/{row.from.split("/").pop()} <span class="pill">corrigé</span>{:else}{row.to}{/if}
+                  {#if overrides.has(row.index)}{overrides.get(row.index)}/{row.from.split("/").pop()} <span class="pill">{t("corrigé")}</span>{:else}{row.to}{/if}
                 </span>
                 <button class="why" onclick={() => flip(opened, row.index)} aria-expanded={opened.has(row.index)}>
-                  Pourquoi&nbsp;?
+                  {t("Pourquoi ?")}
                 </button>
                 {#if opened.has(row.index)}
                   <p class="explain small">
-                    <span class="pill">{row.stage}</span> {row.why} · {formatSize(row.size)} · politiques vérifiées
+                    <span class="pill">{tb(row.stage)}</span> {tb(row.why)} · {formatSize(row.size)} · {t("politiques vérifiées")}
                   </p>
                   <label class="explain small">
-                    Ranger plutôt dans
+                    {t("Ranger plutôt dans")}
                     <input
                       class="mono folder-input"
                       list="dossiers-connus"
@@ -394,7 +401,7 @@
                         else overrides.delete(row.index);
                       }}
                     />
-                    <span class="muted">(retenu comme exemple pour la prochaine fois)</span>
+                    <span class="muted">{t("(retenu comme exemple pour la prochaine fois)")}</span>
                   </label>
                 {/if}
               </li>
@@ -409,10 +416,10 @@
 
       {#if notProposed.length > 0}
         <details class="left-alone">
-          <summary>Laissés en place ({notProposed.length}) — et pourquoi</summary>
+          <summary>{t("Laissés en place ({n}) — et pourquoi", { n: notProposed.length })}</summary>
           <ul>
             {#each notProposed as item, i (i)}
-              <li><span class="mono"><PathLink path={item.path} root={current.root} /></span> <span class="muted">— {item.detail}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={current.root} /></span> <span class="muted">— {tb(item.detail)}</span></li>
             {/each}
           </ul>
         </details>
@@ -420,36 +427,36 @@
     </section>
 
     <div class="action-bar">
-      <span class="muted">{plural(selected.length, "fichier sélectionné", "fichiers sélectionnés")} · {formatSize(selectedBytes)}</span>
+      <span class="muted">{pl(selected.length, "fichier sélectionné", "fichiers sélectionnés")} · {formatSize(selectedBytes)}</span>
       <button class="primary" onclick={confirmApply} disabled={busy !== "" || selected.length === 0}>
-        {busy === "apply" ? "Rangement…" : `Appliquer (${selected.length})`}
+        {busy === "apply" ? t("Rangement…") : t("Appliquer ({n})", { n: selected.length })}
       </button>
     </div>
   {/if}
 
   {#if tab === "ranger" && outcome}
-    <section class="outcome" aria-label="Résultat" role="status">
+    <section class="outcome" aria-label={t("Résultat")} role="status">
       <h2>
         {outcome.kind === "apply"
-          ? plural(outcome.data.moved.length, "fichier rangé", "fichiers rangés")
-          : `${plural(outcome.data.moved.length, "élément revenu", "éléments revenus")} à leur place`}
+          ? pl(outcome.data.moved.length, "fichier rangé", "fichiers rangés")
+          : t("{n} à leur place", { n: pl(outcome.data.moved.length, "élément revenu", "éléments revenus") })}
       </h2>
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">
           {#each [...outcome.data.failed, ...outcome.data.refused] as item, i (i)}
-            <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="danger-text">— {item.detail}</span></li>
+            <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="danger-text">— {tb(item.detail)}</span></li>
           {/each}
         </ul>
       {/if}
       {#if outcome.kind === "apply" && outcome.data.moved.length > 0}
-        <h3>Où sont tes fichiers maintenant</h3>
+        <h3>{t("Où sont tes fichiers maintenant")}</h3>
         <p class="muted small mono">{outcome.data.root}</p>
         {#each movedGroups as [folder, items] (folder)}
           <div class="report-group">
             <div class="report-head">
-              <span class="folder"><PathLink path={folder} root={outcome.data.root} label={`${folder || "(racine)"}/`} /></span>
-              <span class="muted small">{plural(items.length, "fichier")}</span>
-              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", items[0]?.detail ?? ""))}>Montrer dans le Finder</button>
+              <span class="folder"><PathLink path={folder} root={outcome.data.root} label={`${folder || t("(racine)")}/`} /></span>
+              <span class="muted small">{pl(items.length, "fichier")}</span>
+              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", items[0]?.detail ?? ""))}>{t("Montrer dans le Finder")}</button>
             </div>
             <ul>
               {#each items as item, i (i)}
@@ -460,35 +467,35 @@
         {/each}
       {/if}
       {#if leftApps.length > 0}
-        <h3>Applications ({leftApps.length})</h3>
-        <p class="muted small">Organizer ne déplace jamais une application : elles sont restées ici.</p>
+        <h3>{t("Applications ({n})", { n: leftApps.length })}</h3>
+        <p class="muted small">{t("Organizer ne déplace jamais une application : elles sont restées ici.")}</p>
         <ul>
           {#each leftApps as item, i (i)}
             <li class="report-line">
               <span class="mono small"><PathLink path={join(outcome.data.root, item.path)} /></span>
-              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", item.path))}>Montrer</button>
+              <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", item.path))}>{t("Montrer")}</button>
             </li>
           {/each}
         </ul>
       {/if}
       {#if leftOthers.length > 0}
         <details class="left-alone">
-          <summary>Laissés à leur place ({leftOthers.length}) — et pourquoi</summary>
+          <summary>{t("Laissés à leur place ({n}) — et pourquoi", { n: leftOthers.length })}</summary>
           <ul>
             {#each leftOthers as item, i (i)}
-              <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="muted">— {item.detail}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="muted">— {tb(item.detail)}</span></li>
             {/each}
           </ul>
         </details>
       {/if}
       {#if outcome.data.kept_dirs.length > 0}
-        <p class="muted small">Dossiers gardés car non vides : {outcome.data.kept_dirs.join(", ")}</p>
+        <p class="muted small">{t("Dossiers gardés car non vides : {d}", { d: outcome.data.kept_dirs.join(", ") })}</p>
       {/if}
       {#if outcome.kind === "apply"}
-        <p class="muted small">Tout reste retrouvable plus tard dans « Où sont mes fichiers », ou en demandant à l'IA.</p>
+        <p class="muted small">{t("Tout reste retrouvable plus tard dans « Où sont mes fichiers », ou en demandant à l'IA.")}</p>
       {/if}
       {#if outcome.kind === "apply" && outcome.data.moved.length > 0}
-        <button class="ghost" onclick={undoLast} disabled={busy !== ""}>Annuler ce rangement</button>
+        <button class="ghost" onclick={undoLast} disabled={busy !== ""}>{t("Annuler ce rangement")}</button>
       {/if}
     </section>
   {/if}
@@ -497,10 +504,13 @@
 </div>
 
 <style>
+  /* Pleine largeur : en plein écran, le menu reste collé à gauche, « Mon Mac » à droite, et
+     le contenu prend toute la place (pas de colonne centrée avec des marges vides). */
   .shell {
-    max-width: 80rem;
-    margin: 0 auto;
-    padding: 0 1rem 6rem;
+    width: 100%;
+    margin: 0;
+    padding: 0 clamp(1rem, 2vw, 2.5rem) 6rem;
+    box-sizing: border-box;
   }
   .topbar {
     user-select: none;
@@ -519,6 +529,31 @@
     gap: 1rem;
     flex-wrap: wrap;
     min-width: 0;
+  }
+  .corner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .lang {
+    display: inline-flex;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .lang button {
+    background: transparent;
+    color: var(--color-muted);
+    border: none;
+    border-radius: 0;
+    padding: 0.35rem 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .lang button.active {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
   }
   /* Coin « Mon Mac » : séparé du rangement, toujours visible. */
   .mac-corner {
@@ -555,8 +590,8 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: 13.5rem minmax(0, 1fr);
-    gap: 2rem;
+    grid-template-columns: clamp(12rem, 15vw, 16rem) minmax(0, 1fr);
+    gap: clamp(1.25rem, 2.5vw, 3rem);
     align-items: start;
   }
   .side {
@@ -614,7 +649,7 @@
   .lead {
     margin: 0.35rem 0 0;
     color: var(--color-ink-2);
-    max-width: 44rem;
+    max-width: 60rem;
   }
   .mark {
     font-family: var(--font-display);

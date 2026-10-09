@@ -31,6 +31,9 @@ fn an_mcp_client_gets_a_plan_but_cannot_execute_it() -> TestResult {
     let mut child = Command::new(env!("CARGO_BIN_EXE_organizer"))
         .arg("mcp")
         .env("HOME", home.path())
+        // Sous Windows, le dossier temporaire est dans %LOCALAPPDATA% (zone interdite).
+        .env("APPDATA", home.path().join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.path().join("AppData").join("Local"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

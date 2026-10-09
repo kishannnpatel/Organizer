@@ -8,6 +8,11 @@ ventilateur toi-même. Application de bureau Tauri v2 : cœur Rust, interface Sv
 
 ![Ranger un dossier : menu des fichiers à gauche, coin « Mon Mac » en haut à droite](captures/26-nouvelle-interface-ranger.jpg)
 
+L'application est **en français ou en anglais** : bouton FR / EN en haut à droite, choix retenu.
+L'interface entière est traduite, ainsi que les raisons et messages venus du cœur ; les noms des
+dossiers créés par le rangement (« Factures », « Images »…) restent en français, puisque ce sont
+de vrais dossiers sur le disque.
+
 Chaque chemin affiché (dossier, fichier, photo…) est **cliquable** : un dossier s'ouvre dans le
 Finder, un document ou une image avec son application habituelle ; un programme, un script ou
 un installeur est seulement montré dans le Finder, jamais lancé.
@@ -48,7 +53,7 @@ application `Calculette.app` et des notes où l'IA retrouvera une phrase).
 | Où sont mes fichiers | historique permanent : chaque fichier rangé, archivé, mis à la corbeille ou remis en place, avec sa place actuelle ; applications et éléments laissés en place à part |
 | Nouveaux fichiers | surveille le dossier : chaque fichier arrivé est proposé (téléchargements en cours `.crdownload`, `.part`… ignorés) — rien ne bouge sans clic |
 | Dossiers oubliés | dossiers dont rien n'a servi depuis 1, 3 ou 6 mois, ou 1 à 10 ans (date d'accès ou de modification, la source est affichée) → garder, archiver en `.zip` vérifié, ou corbeille |
-| Dossiers vides | dossiers qui ont un nom mais rien dedans (ou seulement des sous-dossiers vides et le `.DS_Store` du Finder) → corbeille d'un clic, annulable ; jamais dans un dépôt git, des dépendances ou un dossier caché |
+| Dossiers vides | l'app cherche **toute seule**, dès l'ouverture de la page, dans tout le dossier personnel, les dossiers qui ont un nom mais rien dedans (ou seulement des sous-dossiers vides et le `.DS_Store` du Finder) → corbeille d'un clic, annulable ; jamais dans la Bibliothèque, un dépôt git, des dépendances ou un dossier caché |
 | Doublons | taille, puis empreinte, puis comparaison octet par octet ; on garde le plus ancien, les copies vont à la corbeille après confirmation et seulement si les politiques l'acceptent |
 | Documents sensibles | IBAN (clé mod 97), cartes (Luhn), clés et secrets → proposés dans « Documents sensibles/ » |
 | Espace disque | ce qui prend de la place, mesuré (pas estimé) |

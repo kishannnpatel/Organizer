@@ -518,7 +518,7 @@ const SYNONYMS: [(&str, &[&str]); 8] = [
 ];
 
 /// Mots vides ignorés dans une recherche ou une question (« où est ma facture ? »).
-const STOP_WORDS: [&str; 52] = [
+const STOP_WORDS: &[&str] = &[
     "de",
     "du",
     "la",
@@ -571,6 +571,31 @@ const STOP_WORDS: [&str; 52] = [
     "me",
     "ton",
     "tes",
+    // Questions posées en anglais (interface traduite).
+    "where",
+    "is",
+    "are",
+    "my",
+    "the",
+    "an",
+    "file",
+    "files",
+    "find",
+    "which",
+    "what",
+    "did",
+    "go",
+    "went",
+    "put",
+    "moved",
+    "of",
+    "in",
+    "to",
+    "it",
+    "can",
+    "you",
+    "me",
+    "please",
 ];
 
 /// Mots significatifs d'une requête, sans accents ni majuscules.

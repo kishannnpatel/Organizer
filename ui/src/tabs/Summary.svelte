@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   import { summary, type Month } from "../lib/api";
 
   let months = $state<Month[] | null>(null);
@@ -11,15 +12,15 @@
 </script>
 
 <div class="tab">
-  <p class="muted small">Chiffres calculés à partir du journal des actions, jamais estimés.</p>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  <p class="muted small">{t("Chiffres calculés à partir du journal des actions, jamais estimés.")}</p>
+  {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if months}
-    {#if months.length === 0}<p class="empty">Rien n'a encore été rangé.</p>{/if}
+    {#if months.length === 0}<p class="empty">{t("Rien n'a encore été rangé.")}</p>{/if}
     <ul class="cards">
       {#each months as m (m.month)}
         <li class="card">
           <span class="mono strong">{m.month}</span>
-          <span class="small">{m.moved} rangés · {m.archived} archivés · {m.trashed} mis à la corbeille · {m.undone} annulés</span>
+          <span class="small">{t("{a} rangés · {b} archivés · {c} mis à la corbeille · {d} annulés", { a: m.moved, b: m.archived, c: m.trashed, d: m.undone })}</span>
         </li>
       {/each}
     </ul>

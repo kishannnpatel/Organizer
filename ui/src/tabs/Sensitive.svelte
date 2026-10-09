@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   import { act, sensitive, type ActResult, type Item } from "../lib/api";
   import ActOutcome from "./ActOutcome.svelte";
@@ -37,17 +38,17 @@
 </script>
 
 <div class="tab">
-  <button class="primary" onclick={analyse} disabled={busy || root.trim() === ""}>Chercher les documents sensibles</button>
-  <p class="muted small">Détection 100 % locale : IBAN (clé de contrôle), cartes (Luhn), mots de passe et clés d'API. Rien ne quitte la machine.</p>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  <button class="primary" onclick={analyse} disabled={busy || root.trim() === ""}>{t("Chercher les documents sensibles")}</button>
+  <p class="muted small">{t("Détection 100 % locale : IBAN (clé de contrôle), cartes (Luhn), mots de passe et clés d'API. Rien ne quitte la machine.")}</p>
+  {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if found}
-    {#if found.length === 0}<p class="empty">Aucun document sensible qui traîne.</p>{:else}
+    {#if found.length === 0}<p class="empty">{t("Aucun document sensible qui traîne.")}</p>{:else}
       <ul class="cards">
         {#each found as f (f.path)}
-          <li class="card"><span class="mono strong"><PathLink path={f.path} {root} /></span><span class="danger-text small">{f.detail}</span></li>
+          <li class="card"><span class="mono strong"><PathLink path={f.path} {root} /></span><span class="danger-text small">{tb(f.detail)}</span></li>
         {/each}
       </ul>
-      <button class="primary" onclick={protect} disabled={busy}>Ranger dans « Documents sensibles »</button>
+      <button class="primary" onclick={protect} disabled={busy}>{t("Ranger dans « Documents sensibles »")}</button>
     {/if}
   {/if}
   {#if result}<ActOutcome {result} />{/if}

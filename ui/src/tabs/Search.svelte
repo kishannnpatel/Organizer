@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   import { search, type Item } from "../lib/api";
 
@@ -23,20 +24,20 @@
     <input
       class="path"
       type="search"
-      placeholder="la facture d'énergie de mars"
+      placeholder={t("la facture d'énergie de mars")}
       bind:value={query}
       onkeydown={(e) => e.key === "Enter" && !busy && run()}
-      aria-label="Recherche"
+      aria-label={t("Recherche")}
     />
-    <button class="primary" onclick={run} disabled={busy || root.trim() === "" || query.trim() === ""}>Chercher</button>
+    <button class="primary" onclick={run} disabled={busy || root.trim() === "" || query.trim() === ""}>{t("Chercher")}</button>
   </div>
-  <p class="muted small">Recherche locale par mots et rapprochements de sens (énergie → électricité, EDF…). Aucune requête réseau.</p>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  <p class="muted small">{t("Recherche locale par mots et rapprochements de sens (énergie → électricité, EDF…). Aucune requête réseau.")}</p>
+  {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if hits}
-    {#if hits.length === 0}<p class="empty">Rien trouvé.</p>{/if}
+    {#if hits.length === 0}<p class="empty">{t("Rien trouvé.")}</p>{/if}
     <ul class="cards">
       {#each hits as hit (hit.path)}
-        <li class="card"><span class="mono strong"><PathLink path={hit.path} {root} /></span><span class="muted small">{hit.detail}</span></li>
+        <li class="card"><span class="mono strong"><PathLink path={hit.path} {root} /></span><span class="muted small">{tb(hit.detail)}</span></li>
       {/each}
     </ul>
   {/if}

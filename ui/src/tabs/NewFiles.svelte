@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { pl, t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
   import { act, watchStart, watchStop, type ActResult, type NewFile } from "../lib/api";
-  import { plural } from "../lib/format";
   import ActOutcome from "./ActOutcome.svelte";
 
   let { root }: { root: string } = $props();
@@ -57,29 +57,29 @@
 <div class="tab">
   <div class="row">
     <button class="primary" onclick={toggle} disabled={!watching && root.trim() === ""}>
-      {watching ? "Arrêter la surveillance" : "Surveiller ce dossier"}
+      {watching ? t("Arrêter la surveillance") : t("Surveiller ce dossier")}
     </button>
     <span class="muted small">
-      {watching ? `Surveillance active : ${watchedRoot}` : "Chaque nouveau fichier (téléchargement, capture…) est signalé avec sa destination. Rien ne bouge sans ton accord."}
+      {watching ? t("Surveillance active : {r}", { r: watchedRoot }) : t("Chaque nouveau fichier (téléchargement, capture…) est signalé avec sa destination.")}
     </span>
   </div>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if arrived.length > 0}
-    <h3>{plural(arrived.length, "nouveau fichier", "nouveaux fichiers")}</h3>
+    <h3>{pl(arrived.length, "nouveau fichier", "nouveaux fichiers")}</h3>
     <ul class="cards">
       {#each arrived as item (item.path)}
         <li class="card">
           <span class="mono"><span class="strong"><PathLink path={item.path} root={watchedRoot} /></span> → {item.to}</span>
           <span class="choices">
-            <button class="primary" onclick={() => file([item])}>Ranger</button>
-            <button onclick={() => leave(item)}>Laisser</button>
+            <button class="primary" onclick={() => file([item])}>{t("Ranger")}</button>
+            <button onclick={() => leave(item)}>{t("Laisser")}</button>
           </span>
         </li>
       {/each}
     </ul>
-    {#if arrived.length > 1}<button class="primary" onclick={() => file(arrived)}>Tout ranger</button>{/if}
+    {#if arrived.length > 1}<button class="primary" onclick={() => file(arrived)}>{t("Tout ranger")}</button>{/if}
   {:else if watching}
-    <p class="empty">En attente de nouveaux fichiers…</p>
+    <p class="empty">{t("En attente de nouveaux fichiers…")}</p>
   {/if}
   {#if result}<ActOutcome {result} />{/if}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "../lib/i18n.svelte";
   import { onDestroy } from "svelte";
   import { health, type Health } from "../lib/api";
   import { formatSize } from "../lib/format";
@@ -29,42 +30,45 @@
 
 <div class="tab">
   <div class="row">
-    <button class="primary" onclick={measure} disabled={busy}>Mesurer maintenant</button>
-    <label class="check">Alerte au-delà de
-      <select bind:value={threshold}>{#each [70, 80, 90, 95] as t (t)}<option value={t}>{t} °C</option>{/each}</select>
+    <button class="primary" onclick={measure} disabled={busy}>{t("Mesurer maintenant")}</button>
+    <label class="check">{t("Alerte au-delà de")}
+      <select bind:value={threshold}>{#each [70, 80, 90, 95] as deg (deg)}<option value={deg}>{deg} °C</option>{/each}</select>
     </label>
   </div>
-  <p class="muted small">Lecture seule : rien n'est écrit dans le matériel. Mise à jour toutes les 5 secondes.</p>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  <p class="muted small">{t("Lecture seule : rien n'est écrit dans le matériel. Mise à jour toutes les 5 secondes.")}</p>
+  {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if data}
     {#if hot.length > 0}
       <p class="notice danger" role="alert">
-        {hot.length} capteur{hot.length > 1 ? "s" : ""} au-dessus de {threshold} °C. Applications les plus gourmandes :
-        {data.top_processes.map(([n, c]) => `${n} (${c.toFixed(0)} %)`).join(", ")}
+        {t("{n} capteur(s) au-dessus de {t} °C. Applications les plus gourmandes : {p}", {
+          n: hot.length,
+          t: threshold,
+          p: data.top_processes.map(([n, c]) => `${n} (${c.toFixed(0)} %)`).join(", "),
+        })}
       </p>
     {/if}
-    <h3>Charge</h3>
+    <h3>{t("Charge")}</h3>
     <ul class="bars">
-      <li><span>Processeur</span><span class="bar"><span style:width="{Math.min(100, data.cpu_percent)}%"></span></span><span class="mono small">{data.cpu_percent.toFixed(0)} %</span></li>
-      <li><span>Mémoire</span><span class="bar"><span style:width="{pct(data.memory_used, data.memory_total)}%"></span></span><span class="mono small">{pct(data.memory_used, data.memory_total)} %</span></li>
+      <li><span>{t("Processeur")}</span><span class="bar"><span style:width="{Math.min(100, data.cpu_percent)}%"></span></span><span class="mono small">{data.cpu_percent.toFixed(0)} %</span></li>
+      <li><span>{t("Mémoire")}</span><span class="bar"><span style:width="{pct(data.memory_used, data.memory_total)}%"></span></span><span class="mono small">{pct(data.memory_used, data.memory_total)} %</span></li>
     </ul>
     {#if data.batteries.length > 0}
-      <h3>Batterie</h3>
+      <h3>{t("Batterie")}</h3>
       {#each data.batteries as [charge, healthPct, cycles], i (i)}
-        <p class="mono">charge {charge.toFixed(0)} % · santé {healthPct.toFixed(0)} % de la capacité d'origine · {cycles ?? "—"} cycles</p>
+        <p class="mono">{t("charge {c} % · santé {h} % de la capacité d'origine · {y} cycles", { c: charge.toFixed(0), h: healthPct.toFixed(0), y: cycles ?? "—" })}</p>
       {/each}
     {/if}
-    <h3>Températures ({data.sensors.length} capteurs)</h3>
-    {#if data.sensors.length === 0}<p class="empty">Ce système n'expose aucun capteur de température.</p>{/if}
+    <h3>{t("Températures ({n} capteurs)", { n: data.sensors.length })}</h3>
+    {#if data.sensors.length === 0}<p class="empty">{t("Ce système n'expose aucun capteur de température.")}</p>{/if}
     <ul class="bars">
       {#each data.sensors.slice(0, 12) as [label, celsius], i (i)}
         <li><span class="mono">{label}</span><span class="bar"><span style:width="{Math.min(100, celsius)}%"></span></span><span class="mono small">{celsius.toFixed(1)} °C</span></li>
       {/each}
     </ul>
-    <h3>Disques</h3>
+    <h3>{t("Disques")}</h3>
     <ul class="bars">
       {#each data.disks as [name, free, total], i (i)}
-        <li><span class="mono">{name}</span><span class="bar"><span style:width="{pct(total - free, total)}%"></span></span><span class="mono small">{formatSize(free)} libres</span></li>
+        <li><span class="mono">{name}</span><span class="bar"><span style:width="{pct(total - free, total)}%"></span></span><span class="mono small">{t("{s} libres", { s: formatSize(free) })}</span></li>
       {/each}
     </ul>
   {/if}

@@ -28,12 +28,17 @@ fn a_hand_edited_plan_cannot_touch_a_git_repository() -> TestResult {
         .arg(&root)
         .env("HOME", home.path())
         .env("XDG_DATA_HOME", home.path().join("data"))
+        // Sous Windows, le dossier temporaire est dans %LOCALAPPDATA%, zone interdite : les
+        // données d'applications du test sont donc placées ailleurs, dans son propre dossier.
+        .env("APPDATA", home.path().join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.path().join("AppData").join("Local"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
     child.stdin.take().ok_or("stdin")?.write_all(b"o\n")?;
     let output = child.wait_with_output()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Chemins affichés avec « \\ » sous Windows.
+    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
 
     assert!(output.status.success(), "{stdout}");
     assert!(
@@ -59,6 +64,10 @@ fn nothing_moves_when_the_user_says_no() -> TestResult {
         .arg(&root)
         .env("HOME", home.path())
         .env("XDG_DATA_HOME", home.path().join("data"))
+        // Sous Windows, le dossier temporaire est dans %LOCALAPPDATA%, zone interdite : les
+        // données d'applications du test sont donc placées ailleurs, dans son propre dossier.
+        .env("APPDATA", home.path().join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.path().join("AppData").join("Local"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

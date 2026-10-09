@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   /* Contrôle du Mac : séparé du rangement. En haut ce qu'on règle (ventilateur),
      en dessous ce qu'on surveille (santé), mis à jour en continu. */
   import FansTab from "./FansTab.svelte";
@@ -7,13 +8,13 @@
 
 <div class="mac">
   <section class="block" aria-labelledby="titre-ventilateur">
-    <h2 id="titre-ventilateur">Ventilateur</h2>
-    <p class="lead">Automatique : le Mac décide. Manuel : tu choisis la vitesse avec le curseur.</p>
+    <h2 id="titre-ventilateur">{t("Ventilateur")}</h2>
+    <p class="lead">{t("Automatique : le Mac décide. Manuel : tu choisis la vitesse avec le curseur.")}</p>
     <FansTab />
   </section>
   <section class="block" aria-labelledby="titre-sante">
-    <h2 id="titre-sante">Santé de la machine</h2>
-    <p class="lead">Températures, processeur, mémoire, batterie et disques.</p>
+    <h2 id="titre-sante">{t("Santé de la machine")}</h2>
+    <p class="lead">{t("Températures, processeur, mémoire, batterie et disques.")}</p>
     <HealthTab />
   </section>
 </div>

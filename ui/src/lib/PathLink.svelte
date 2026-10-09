@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tb } from "./i18n.svelte";
   /* Un chemin cliquable : ouvre le dossier dans le Finder ou le document avec son
      application habituelle (un programme ou un installeur est seulement montré). */
   import { openPath } from "./api";
@@ -17,7 +18,7 @@
   }
 </script>
 
-<button class="path-link" type="button" onclick={open} title={`Ouvrir ${absolute}`}>{(label || path).normalize("NFC")}</button>{#if error}<span class="path-error" role="alert"> — {error}</span>{/if}
+<button class="path-link" type="button" onclick={open} title={t("Ouvrir {p}", { p: absolute })}>{(label || path).normalize("NFC")}</button>{#if error}<span class="path-error" role="alert"> — {tb(error)}</span>{/if}
 
 <style>
   .path-link {

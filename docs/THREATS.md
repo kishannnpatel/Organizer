@@ -133,6 +133,7 @@ Trois relectures indépendantes ont été lancées sur tout le code ajouté la n
 | Trouvaille | Gravité | État |
 |---|---|---|
 | Helper root remplaçable par l'utilisateur | bloquante | corrigé (H1') |
+| Premier essai réel (MacBook Pro M4) : le helper s'arrêtait avant de contacter l'app, car remettre en automatique un ventilateur qui l'était déjà est refusé tant que `Ftst` vaut 0 | bloquante | corrigé : rien n'est réécrit s'il est déjà en automatique ; le SMC est ouvert après la connexion, et toute erreur est affichée dans l'app |
 | Port pris par un autre compte, authentification à sens unique | bloquante | corrigé (H1') |
 | `auto()` dépendant d'une relecture, signaux, JSON invalide, fichier de jeton suivi | moyenne | corrigé (H4', H1') |
 | Clic sur un script sans extension lancé par Terminal | haute | corrigé (F11) |

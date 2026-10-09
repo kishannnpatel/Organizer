@@ -183,7 +183,13 @@ impl<S: Smc> Controller<S> {
             count,
             wait,
         };
-        controller.auto()?;
+        // Retour à l'automatique au départ (reprise après un arrêt brutal). Un refus n'est
+        // bloquant que si un ventilateur est réellement resté en manuel.
+        if let Err(error) = controller.auto()
+            && (0..count).any(|id| is_manual(&mut controller.smc, mode, id))
+        {
+            return Err(error);
+        }
         Ok(controller)
     }
 
@@ -257,15 +263,22 @@ impl<S: Smc> Controller<S> {
     }
 
     /// Rend tous les ventilateurs au mode automatique du constructeur, chacun quoi qu'il
-    /// arrive aux autres ; la première erreur est remontée.
+    /// arrive aux autres ; la première erreur est remontée. Un ventilateur déjà en automatique
+    /// n'est pas réécrit : sur M1 à M4, le firmware refuse toute écriture du mode tant que
+    /// `Ftst` vaut 0 (constaté sur un MacBook Pro M4). Le mode est rendu avant `Ftst`.
     pub fn auto(&mut self) -> Result<(), SmcError> {
         let mut first_error = None;
         for id in 0..self.count {
+            if !is_manual(&mut self.smc, self.mode, id) && self.mode != ModeKey::ForceBits {
+                continue;
+            }
             if let Err(error) = self.retry(|c| c.write_mode(id, false)) {
                 first_error.get_or_insert(error);
             }
         }
+        let ftst_on = read_number(&mut self.smc, *b"Ftst") != Ok(0.0);
         if self.has_ftst
+            && ftst_on
             && let Err(error) = self.retry(|c| c.smc.write(*b"Ftst", &[0]))
         {
             first_error.get_or_insert(error);
@@ -354,6 +367,7 @@ mod tests {
 
         fn write(&mut self, key: [u8; 4], bytes: &[u8]) -> Result<(), SmcError> {
             let mut keys = self.keys.borrow_mut();
+            let ftst_off = keys.get(b"Ftst").is_some_and(|(_, v)| v == &[0]);
             let Some((_, value)) = keys.get_mut(&key) else {
                 return Err(SmcError::Key(132));
             };
@@ -362,6 +376,10 @@ mod tests {
                     expected: value.len(),
                     got: bytes.len(),
                 });
+            }
+            // Comme le vrai firmware M4 : pas d'écriture du mode tant que Ftst vaut 0.
+            if &key == b"F0Md" && ftst_off {
+                return Err(SmcError::Key(130));
             }
             if &key == b"F0Md" && bytes == [1] {
                 let mut refuse = self.refuse_mode.borrow_mut();
@@ -471,6 +489,16 @@ mod tests {
         smc.keys.borrow_mut().remove(b"FNum");
         controller.auto()?;
         assert_eq!((smc.value(b"F0Md"), smc.value(b"Ftst")), (vec![0], vec![0]));
+        Ok(())
+    }
+
+    // Constaté sur le vrai Mac M4 : le helper s'arrêtait avant de contacter l'app, car
+    // remettre en automatique un ventilateur qui l'était déjà était refusé (Ftst = 0).
+    #[test]
+    fn starting_on_an_m4_already_in_auto_writes_nothing() -> Result<(), SmcError> {
+        let smc = FakeSmc::m4();
+        let _controller = Controller::new(smc.clone(), no_wait)?;
+        assert!(smc.written_keys().is_empty(), "{:?}", smc.written_keys());
         Ok(())
     }
 

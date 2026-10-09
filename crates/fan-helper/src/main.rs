@@ -227,10 +227,6 @@ fn serve(args: &[String]) -> Result<(), String> {
     // helper sans rendre la main : il s'arrête proprement (chien de garde, fin de connexion).
     smc::ignore_termination_signals();
     let (address, helper_token, app_token) = parse_serve_args(args)?;
-    let smc = smc::AppleSmc::open().map_err(|e| e.to_string())?;
-    // Le contrôleur remet tout en automatique dès sa création, et à sa destruction.
-    let mut controller =
-        fans::Controller::new(smc, std::thread::sleep).map_err(|e| e.to_string())?;
     let stream =
         TcpStream::connect_timeout(&address, Duration::from_secs(5)).map_err(|e| e.to_string())?;
     stream
@@ -245,6 +241,19 @@ fn serve(args: &[String]) -> Result<(), String> {
         Ok(Some(line)) if line == format!("ok {app_token}") => {}
         _ => return Err("l'application ne s'est pas authentifiée".to_owned()),
     }
+    // Le SMC est ouvert après la connexion : un échec est ainsi rapporté à l'app (affiché
+    // à l'utilisateur) au lieu d'un silence. Le contrôleur remet tout en automatique dès sa
+    // création, et à sa destruction.
+    let mut controller = match smc::AppleSmc::open()
+        .and_then(|smc| fans::Controller::new(smc, std::thread::sleep))
+    {
+        Ok(controller) => controller,
+        Err(error) => {
+            let message = format!("SMC : {error}");
+            let _ = writeln!(writer, "{}", json_error(&message));
+            return Err(message);
+        }
+    };
 
     // Fin de flux, silence de plus de 5 s, ligne trop longue ou erreur : on sort de la
     // boucle, et le contrôleur rend la main au constructeur.

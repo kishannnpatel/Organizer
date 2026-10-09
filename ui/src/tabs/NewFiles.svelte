@@ -6,7 +6,11 @@
   import { act, watchStart, watchStop, type ActResult, type NewFile } from "../lib/api";
   import ActOutcome from "./ActOutcome.svelte";
 
+  import { places } from "../lib/places.svelte";
+
   let { root }: { root: string } = $props();
+  /** Sans dossier choisi : les téléchargements, là où arrivent la plupart des fichiers. */
+  const target = $derived(root.trim() || places.downloads || "");
   let watching = $state(false);
   let arrived = $state<NewFile[]>([]);
   let error = $state("");
@@ -28,10 +32,10 @@
       watching = false;
       return;
     }
-    const r = await watchStart(root);
+    const r = await watchStart(target);
     if (r.ok) {
       watching = true;
-      watchedRoot = root;
+      watchedRoot = target;
       arrived = [];
     } else error = r.error;
   }
@@ -56,8 +60,8 @@
 
 <div class="tab">
   <div class="row">
-    <button class="primary" onclick={toggle} disabled={!watching && root.trim() === ""}>
-      {watching ? t("Arrêter la surveillance") : t("Surveiller ce dossier")}
+    <button class="primary" onclick={toggle} disabled={!watching && target === ""}>
+      {watching ? t("Arrêter la surveillance") : root.trim() ? t("Surveiller ce dossier") : t("Surveiller les Téléchargements")}
     </button>
     <span class="muted small">
       {watching ? t("Surveillance active : {r}", { r: watchedRoot }) : t("Chaque nouveau fichier (téléchargement, capture…) est signalé avec sa destination.")}

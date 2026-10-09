@@ -6,6 +6,7 @@
   import { act, emptyFolders, type ActResult, type EmptyScan } from "../lib/api";
   import PathLink from "../lib/PathLink.svelte";
   import ActOutcome from "./ActOutcome.svelte";
+  import ConfirmTrash from "./ConfirmTrash.svelte";
 
   let scan = $state<EmptyScan | null>(null);
   const unchecked = new SvelteSet<string>();
@@ -54,7 +55,7 @@
     {t("Organizer parcourt tout ton dossier personnel (Bureau, Documents, Téléchargements…) et trouve lui-même les dossiers vides : rien dedans, ou seulement des sous-dossiers vides et le .DS_Store du Finder. Jamais dans la Bibliothèque, un dossier caché, un dépôt git ou des dépendances.")}
   </p>
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
+  {#if result}<ActOutcome {result} onconfirm={() => run(true)} onundone={() => analyse()} />{/if}
   {#if scan}
     {#if !scan.complete}
       <p class="muted small" role="status">{t("Recherche arrêtée au bout d'une minute : voici ce qui a été trouvé jusque-là.")}</p>
@@ -74,9 +75,7 @@
           </li>
         {/each}
       </ul>
-      <button class="primary" onclick={() => run(false)} disabled={busy || chosen.length === 0}>
-        {t("Mettre à la corbeille ({n})", { n: chosen.length })}
-      </button>
+      <ConfirmTrash label={t("Mettre à la corbeille")} count={chosen.length} disabled={busy} onconfirm={() => run(false)} />
       <p class="muted small">{t("Corbeille seulement, jamais de suppression définitive : restaurables avec « Annuler le dernier rangement ».")}</p>
     {/if}
   {/if}

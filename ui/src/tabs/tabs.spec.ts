@@ -12,6 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+import ActOutcome from "./ActOutcome.svelte";
 import AppearanceTab from "./AppearanceTab.svelte";
 import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
@@ -87,6 +88,10 @@ describe("onglets", () => {
     await settle();
     click(target, "Appliquer mes choix");
     await settle();
+    // La corbeille demande une confirmation avant d'agir.
+    expect(invoke).not.toHaveBeenCalledWith("act", expect.anything());
+    click(target, "Oui, à la corbeille");
+    await settle();
     expect(invoke).toHaveBeenCalledWith("act", {
       root: "/Users/k",
       actions: [
@@ -112,6 +117,8 @@ describe("onglets", () => {
     target.querySelector<HTMLInputElement>('input[aria-label="Mettre Desktop/a (2).pdf à la corbeille"]')?.click();
     await settle();
     click(target, "Mettre les copies à la corbeille");
+    await settle();
+    click(target, "Oui, à la corbeille");
     await settle();
     expect(invoke).toHaveBeenLastCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).pdf" }], twice: false });
     click(target, "Je confirme une seconde fois");
@@ -176,14 +183,22 @@ describe("onglets", () => {
     expect(target.textContent).toContain("2,0 Ko mesurés");
   });
 
-  it("recherche : erreur affichée si le cœur refuse", async () => {
-    invoke.mockRejectedValue("Dossier introuvable : No such file");
-    const view = await render(Search);
+  it("recherche : dans les dossiers habituels par défaut ; erreur affichée si le cœur refuse", async () => {
+    invoke.mockResolvedValueOnce({ root: "/Users/k", scope: ["Documents"], complete: true, rows: [{ path: "Documents/Facture EDF.pdf", detail: "pertinence 5" }] });
+    const view = document.createElement("div");
+    document.body.append(view);
+    app = mount(Search, { target: view });
+    await settle();
     const input = view.querySelector<HTMLInputElement>('input[type="search"]');
     if (!input) throw new Error("champ absent");
     input.value = "facture";
     input.dispatchEvent(new Event("input"));
     await settle();
+    click(view, "Chercher");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("search", { root: null, query: "facture" });
+    expect(view.textContent).toContain("Documents/Facture EDF.pdf");
+    invoke.mockRejectedValue("Dossier introuvable : No such file");
     click(view, "Chercher");
     await settle();
     expect(view.querySelector('[role="alert"]')?.textContent).toContain("introuvable");
@@ -381,6 +396,8 @@ describe("onglets", () => {
     await settle();
     click(target, "Mettre à la corbeille (1)");
     await settle();
+    click(target, "Oui, à la corbeille");
+    await settle();
     expect(invoke).toHaveBeenCalledWith("act", {
       root: "/Users/k",
       actions: [{ kind: "trash", path: "Documents/Ancien projet/maquettes" }],
@@ -420,5 +437,19 @@ describe("onglets", () => {
     click(target, "Revenir aux réglages d'origine");
     await settle();
     expect([root.dataset.theme, root.dataset.accent, root.dataset.font, root.dataset.size]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("après une action de ménage, « Annuler » est sur place : pas besoin de changer de page", async () => {
+    invoke.mockResolvedValue({ root: "", moved: [{ path: "/Users/k/Vide", detail: "" }], failed: [], refused: [], left: [], kept_dirs: [] });
+    const target = document.createElement("div");
+    document.body.append(target);
+    let undone = false;
+    app = mount(ActOutcome, { target, props: { result: DONE, onundone: () => (undone = true) } });
+    await settle();
+    click(target, "Annuler");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("undo", undefined);
+    expect(target.textContent).toContain("1 élément revenu");
+    expect(undone).toBe(true);
   });
 });

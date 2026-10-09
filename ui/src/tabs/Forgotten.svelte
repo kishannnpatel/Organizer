@@ -6,6 +6,7 @@
   import { pl, t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   import ActOutcome from "./ActOutcome.svelte";
+  import ConfirmTrash from "./ConfirmTrash.svelte";
   import ScopeBar from "./ScopeBar.svelte";
 
   /** Seuils proposés, en mois. */
@@ -19,6 +20,7 @@
   let busy = $state(false);
   let result = $state<ActResult | null>(null);
   const planned = $derived(Object.values(choice).filter((c) => c !== "keep").length);
+  const trashed = $derived(Object.values(choice).filter((c) => c === "trash").length);
 
   async function analyse(root: string | null = chosen) {
     chosen = root;
@@ -67,7 +69,7 @@
     </label>
   </div>
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
+  {#if result}<ActOutcome {result} onconfirm={() => run(true)} onundone={() => analyse()} />{/if}
   {#if busy && !found}<p class="muted" role="status">{t("Recherche des dossiers oubliés…")}</p>{/if}
   {#if found}
     {#if found.rows.length === 0}<p class="empty">{t("Aucun dossier oublié ici.")}</p>{:else}
@@ -90,7 +92,11 @@
           </li>
         {/each}
       </ul>
-      <button class="primary" onclick={() => run(false)} disabled={busy || planned === 0}>{t("Appliquer mes choix")} ({planned})</button>
+      {#if trashed > 0}
+        <ConfirmTrash label={t("Appliquer mes choix")} count={planned} disabled={busy} onconfirm={() => run(false)} />
+      {:else}
+        <button class="primary" onclick={() => run(false)} disabled={busy || planned === 0}>{t("Appliquer mes choix")} ({planned})</button>
+      {/if}
     {/if}
   {/if}
 </div>

@@ -7,6 +7,7 @@
   import { pl, t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
   import ActOutcome from "./ActOutcome.svelte";
+  import ConfirmTrash from "./ConfirmTrash.svelte";
   import ScopeBar from "./ScopeBar.svelte";
 
   let found = $state<Found<DuplicateRow> | null>(null);
@@ -53,7 +54,7 @@
 <div class="tab">
   <ScopeBar scope={found?.scope ?? []} {chosen} {busy} onchange={(root) => analyse(root)} />
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if result}<ActOutcome {result} onconfirm={() => run(true)} />{/if}
+  {#if result}<ActOutcome {result} onconfirm={() => run(true)} onundone={() => analyse()} />{/if}
   {#if busy && !found}<p class="muted" role="status">{t("Recherche des doublons…")}</p>{/if}
   {#if found}
     {#if !found.complete}<p class="muted small">{t("Recherche arrêtée au bout d'une minute : voici ce qui a été trouvé jusque-là.")}</p>{/if}
@@ -75,9 +76,7 @@
           </li>
         {/each}
       </ul>
-      <button class="primary" onclick={() => run(false)} disabled={busy || copies.length === 0}>
-        {t("Mettre les copies à la corbeille")} ({copies.length})
-      </button>
+      <ConfirmTrash label={t("Mettre les copies à la corbeille")} count={copies.length} disabled={busy} onconfirm={() => run(false)} />
       <p class="muted small">{t("Les politiques s'appliquent : rien de récent, aucune photo, aucun papier administratif.")}</p>
     {/if}
   {/if}

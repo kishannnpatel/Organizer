@@ -175,8 +175,17 @@ export interface TidyRow {
 export const tidySuggestions = () => call<TidyRow[]>("tidy_suggestions");
 /** Ce qui occupe la place. */
 export const disk = (root: string) => call<Disk>("disk", { root });
-/** Recherche par mots. */
-export const search = (root: string, query: string) => call<Item[]>("search", { root, query });
+/** Recherche par mots (`root` absent : dossiers habituels). */
+export const search = (root: string | null, query: string) => call<Found<Item>>("search", { root, query });
+
+/** Dossier personnel et téléchargements. */
+export interface Places {
+  home: string;
+  downloads: string | null;
+}
+
+/** Où sont le dossier personnel et les téléchargements. */
+export const places = () => call<Places>("places");
 /** Exécute des actions (revue des politiques côté cœur). */
 export const act = (root: string, actions: ActRequest[], twice: boolean) =>
   call<ActResult>("act", { root, actions, twice });

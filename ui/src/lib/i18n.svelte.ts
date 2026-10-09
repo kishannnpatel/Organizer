@@ -377,6 +377,18 @@ const EN: Record<string, string> = {
     "Folders you have not opened for a long time, found automatically: keep, archive as .zip or move to the Trash.",
   "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.":
     "Bank details, IDs, taxes, payslips, passwords lying around, found automatically and put away in one click.",
+  "Par mots et par sens, dans les noms des fichiers de tes dossiers habituels ou d'un dossier choisi.":
+    "By words and meaning, in the file names of your usual folders or of a chosen folder.",
+  "Bureau, Documents, Téléchargements…": "Desktop, Documents, Downloads…",
+  "Surveiller les Téléchargements": "Watch Downloads",
+  "Annulé : {n} à leur place.": "Undone: {n} in their place.",
+  Annuler: "Undo",
+  "Tout revient à sa place, la corbeille comprise.": "Everything goes back, the Trash included.",
+  Confirmation: "Confirmation",
+  "Mettre {n} élément(s) à la corbeille ? Tout reste restaurable avec « Annuler ».": "Move {n} item(s) to the Trash? Everything stays restorable with “Undo”.",
+  "Oui, à la corbeille": "Yes, to the Trash",
+  Non: "No",
+  "Mettre à la corbeille": "Move to Trash",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",

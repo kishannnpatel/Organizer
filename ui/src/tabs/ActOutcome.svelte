@@ -1,8 +1,23 @@
 <script lang="ts">
+  /* Bilan d'une action de ménage, avec l'annulation à portée de main (sans changer de page). */
+  import { undo, type ActResult, type Outcome } from "../lib/api";
   import { pl, t, tb } from "../lib/i18n.svelte";
-  import type { ActResult } from "../lib/api";
 
-  let { result, onconfirm }: { result: ActResult; onconfirm?: () => void } = $props();
+  let { result, onconfirm, onundone }: { result: ActResult; onconfirm?: () => void; onundone?: () => void } = $props();
+  let undone = $state<Outcome | null>(null);
+  let error = $state("");
+  let busy = $state(false);
+
+  async function cancel() {
+    error = "";
+    busy = true;
+    const r = await undo();
+    busy = false;
+    if (r.ok) {
+      undone = r.value;
+      onundone?.();
+    } else error = r.error;
+  }
 </script>
 
 <section class="outcome" role="status">
@@ -20,6 +35,28 @@
     <button class="primary" onclick={onconfirm}>{t("Je confirme une seconde fois")}</button>
   {/if}
   {#if result.done.length > 0}
-    <p class="muted small">{t("Tout s'annule avec « Annuler le dernier rangement ».")}</p>
+    {#if undone}
+      <p class="small ok">{t("Annulé : {n} à leur place.", { n: pl(undone.moved.length, "élément revenu", "éléments revenus") })}</p>
+    {:else}
+      <div class="row">
+        <button class="ghost" onclick={cancel} disabled={busy}>{busy ? t("Annulation…") : t("Annuler")}</button>
+        <span class="muted small">{t("Tout revient à sa place, la corbeille comprise.")}</span>
+      </div>
+    {/if}
   {/if}
+  {#if error}<p class="danger-text small" role="alert">{tb(error)}</p>{/if}
 </section>
+
+<style>
+  .row {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .ghost {
+    background: transparent;
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule-2);
+  }
+</style>

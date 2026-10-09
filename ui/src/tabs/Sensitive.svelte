@@ -59,7 +59,7 @@
   <ScopeBar scope={found?.scope ?? []} {chosen} {busy} onchange={(root) => analyse(root)} />
   <p class="muted small">{t("Détection 100 % locale : IBAN (clé de contrôle), cartes (Luhn), mots de passe et clés d'API, et les noms qui trahissent un RIB, une pièce d'identité, des impôts ou une fiche de paie. Rien ne quitte la machine.")}</p>
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if result}<ActOutcome {result} />{/if}
+  {#if result}<ActOutcome {result} onundone={() => analyse()} />{/if}
   {#if busy && !found}<p class="muted" role="status">{t("Recherche des documents sensibles…")}</p>{/if}
   {#if found}
     {#if !found.complete}<p class="muted small">{t("Recherche arrêtée au bout d'une minute : voici ce qui a été trouvé jusque-là.")}</p>{/if}

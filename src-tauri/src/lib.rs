@@ -888,22 +888,58 @@ fn space(state: tauri::State<'_, AppState>, path: Option<String>) -> Result<Spac
 #[tauri::command(async)]
 fn search(
     state: tauri::State<'_, AppState>,
-    root: String,
+    root: Option<String>,
     query: String,
-) -> Result<Vec<Item>, String> {
-    let root = resolve_root(&state, &root)?;
+) -> Result<Found<Item>, String> {
     if query.trim().is_empty() {
         return Err("Tape ce que tu cherches.".into());
     }
+    let (root, roots) = scope(&state, root.as_deref())?;
     let rules = state.rules()?;
-    let hits = analysis::search(&root, &rules, &query).map_err(|e| e.to_string())?;
-    Ok(hits
-        .into_iter()
-        .map(|(p, score)| Item {
-            path: relative(&root, &p),
-            detail: format!("pertinence {score}"),
-        })
-        .collect())
+    let mut hits = Vec::new();
+    for dir in &roots {
+        match analysis::search(dir, &rules, &query) {
+            Ok(found) => hits.extend(found),
+            Err(error) if roots.len() == 1 => return Err(error.to_string()),
+            Err(_) => {}
+        }
+    }
+    hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hits.truncate(50);
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: scope_names(&root, &roots),
+        complete: true,
+        rows: hits
+            .into_iter()
+            .map(|(p, score)| Item {
+                path: relative(&root, &p),
+                detail: format!("pertinence {score}"),
+            })
+            .collect(),
+    })
+}
+
+/// Dossier personnel (pour afficher « ~ » au lieu du chemin complet) et dossier des
+/// téléchargements (suggéré pour la surveillance des nouveaux fichiers).
+#[derive(Debug, Serialize)]
+struct PlacesDto {
+    home: String,
+    downloads: Option<String>,
+}
+
+/// Où sont le dossier personnel et les téléchargements.
+#[tauri::command]
+fn places(state: tauri::State<'_, AppState>) -> PlacesDto {
+    let home = PathBuf::from(&state.home);
+    PlacesDto {
+        downloads: ["Downloads", "Téléchargements"]
+            .iter()
+            .map(|n| home.join(n))
+            .find(|p| p.is_dir())
+            .map(|p| p.to_string_lossy().into_owned()),
+        home: state.home.clone(),
+    }
 }
 
 /// Une action demandée par l'interface ; elle passe par les politiques comme les autres.
@@ -1262,6 +1298,7 @@ pub fn run() {
             disk,
             space,
             search,
+            places,
             act,
             health,
             watch_start,

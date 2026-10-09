@@ -3,6 +3,7 @@
   /* Un chemin cliquable : ouvre le dossier dans le Finder ou le document avec son
      application habituelle (un programme ou un installeur est seulement montré). */
   import { openPath } from "./api";
+  import { tilde } from "./places.svelte";
 
   let { path, root = "", label = "" }: { path: string; root?: string; label?: string } = $props();
   let error = $state("");
@@ -18,7 +19,7 @@
   }
 </script>
 
-<button class="path-link" type="button" onclick={open} title={t("Ouvrir {p}", { p: absolute })}>{(label || path).normalize("NFC")}</button>{#if error}<span class="path-error" role="alert"> — {tb(error)}</span>{/if}
+<button class="path-link" type="button" onclick={open} title={t("Ouvrir {p}", { p: absolute })}>{(label || tilde(path)).normalize("NFC")}</button>{#if error}<span class="path-error" role="alert"> — {tb(error)}</span>{/if}
 
 <style>
   .path-link {

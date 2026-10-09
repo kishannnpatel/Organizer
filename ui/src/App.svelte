@@ -29,6 +29,8 @@
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
+  import Logo from "./lib/Logo.svelte";
+  import { loadPlaces } from "./lib/places.svelte";
   import PathLink from "./lib/PathLink.svelte";
   import HistoryTab from "./tabs/HistoryTab.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
@@ -62,7 +64,7 @@
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
     demander: { title: "Demander à l'IA", lead: "Où est un fichier, quel fichier contient une phrase, où sont tes applications.", folder: true },
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
-    recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers du dossier.", folder: true },
+    recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers de tes dossiers habituels ou d'un dossier choisi.", folder: false },
     doublons: { title: "Doublons", lead: "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.", folder: false },
     oublies: { title: "Dossiers oubliés", lead: "Les dossiers que tu n'as pas ouverts depuis longtemps, trouvés tout seuls : garder, archiver en .zip ou mettre à la corbeille.", folder: false },
     vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
@@ -128,6 +130,8 @@
     root = path;
     await analyse();
   }
+
+  loadPlaces();
 
   startup().then((result) => {
     if (result.ok) boot = result.value;
@@ -233,6 +237,7 @@
 <div class="shell">
   <header class="topbar">
     <div class="brand">
+      <Logo size={40} />
       <span class="mark">Organizer</span>
     </div>
     <div class="corner">
@@ -366,7 +371,7 @@
       {:else if tab === "disque"}
         <DiskUsage />
       {:else if tab === "recherche"}
-        <Search {root} />
+        <Search />
       {:else if tab === "regles"}
         <Rules />
       {:else if tab === "bilan"}
@@ -556,9 +561,8 @@
   }
   .brand {
     display: flex;
-    align-items: baseline;
-    gap: 1rem;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
     min-width: 0;
   }
   .corner {
@@ -684,7 +688,8 @@
   }
   .mark {
     font-family: var(--font-display);
-    font-weight: 600;
+    font-weight: 700;
+    font-size: 1.6rem;
     letter-spacing: var(--tracking-tight);
     color: var(--color-ink);
   }

@@ -1,3 +1,5 @@
+<p align="center"><img src="design/icon-1024.png" width="128" alt="Logo d'Organizer : un « O » en six pales et, au centre, un fichier à sa place"></p>
+
 # Organizer
 
 Rangement de fichiers assisté, qui **ne peut pas** faire de dégâts. Tu choisis un dossier, il

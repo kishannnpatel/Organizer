@@ -7,8 +7,8 @@ describe("format", () => {
     expect(formatSize(0)).toBe("0 o");
     expect(formatSize(1536)).toBe("1,5 Ko");
     expect(formatSize(5 * 1024 ** 3)).toBe("5,0 Go");
-    expect(formatSize(Number.NaN)).toBe("—");
-    expect(formatSize(-1)).toBe("—");
+    expect(formatSize(Number.NaN)).toBe("-");
+    expect(formatSize(-1)).toBe("-");
   });
 
   it("accorde au pluriel", () => {

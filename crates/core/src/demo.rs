@@ -91,14 +91,14 @@ pub fn generate(dir: &Path, seed: u64) -> io::Result<DemoSummary> {
         };
         write(
             &name,
-            format!("{stem} — contenu de démonstration n°{index}"),
+            format!("{stem} - contenu de démonstration n°{index}"),
             &mut rng,
         )?;
     }
     // Doublons exacts (même contenu) sous un autre nom.
     write(
         "facture-octobre (copie).pdf",
-        "facture-octobre — contenu de démonstration n°0".into(),
+        "facture-octobre - contenu de démonstration n°0".into(),
         &mut rng,
     )?;
     // Un vieux dossier, un projet versionné, des dépendances : jamais proposés.

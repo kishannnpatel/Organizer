@@ -73,7 +73,7 @@
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
     apparence: { title: "Apparence", lead: "Thème, couleur principale, police et taille du texte de l'application.", folder: false },
-    mac: { title: "Contrôle du Mac", lead: "Ventilateur, températures, processeur, mémoire, batterie et disques — séparé du rangement.", folder: false },
+    mac: { title: "Contrôle du Mac", lead: "Ventilateur, températures, processeur, mémoire, batterie et disques - séparé du rangement.", folder: false },
   };
 
   /** Menu des fichiers, rangé par intention. */
@@ -98,7 +98,7 @@
   onDestroy(() => clearInterval(glanceTimer));
   const fanText = $derived.by(() => {
     const fan = glance?.fans[0];
-    if (!glance) return "—";
+    if (!glance) return "-";
     if (!fan) return t("aucun");
     return `${Math.round(fan.actual).toLocaleString(i18n.lang === "en" ? "en-US" : "fr-FR")} ${t("tr/min")}`;
   });
@@ -254,7 +254,7 @@
     >
       <span class="mac-label">{t("Mon Mac")}</span>
       <span class="mac-values">
-        <span><span class="muted">{t("Temp.")}</span> {glance && glance.celsius !== null ? `${Math.round(glance.celsius)} °C` : "—"}</span>
+        <span><span class="muted">{t("Temp.")}</span> {glance && glance.celsius !== null ? `${Math.round(glance.celsius)} °C` : "-"}</span>
         <span><span class="muted">{t("Ventilateur")}</span> {fanText}{glance?.manual ? t(" · manuel") : ""}</span>
         {#if glance && glance.battery !== null}<span><span class="muted">{t("Batterie")}</span> {Math.round(glance.battery)} %</span>{/if}
       </span>
@@ -272,7 +272,7 @@
         {pl(boot.recovered.length, "déplacement terminé", "déplacements terminés")} {t("proprement")}.
       {/if}
       {#each boot.attention as item, i (i)}
-        <p class="mono small">{item.path} — {tb(item.detail)}</p>
+        <p class="mono small">{item.path} - {tb(item.detail)}</p>
       {/each}
     </section>
   {/if}
@@ -452,10 +452,10 @@
 
       {#if notProposed.length > 0}
         <details class="left-alone">
-          <summary>{t("Laissés en place ({n}) — et pourquoi", { n: notProposed.length })}</summary>
+          <summary>{t("Laissés en place ({n}) - et pourquoi", { n: notProposed.length })}</summary>
           <ul>
             {#each notProposed as item, i (i)}
-              <li><span class="mono"><PathLink path={item.path} root={current.root} /></span> <span class="muted">— {tb(item.detail)}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={current.root} /></span> <span class="muted">- {tb(item.detail)}</span></li>
             {/each}
           </ul>
         </details>
@@ -480,7 +480,7 @@
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">
           {#each [...outcome.data.failed, ...outcome.data.refused] as item, i (i)}
-            <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="danger-text">— {tb(item.detail)}</span></li>
+            <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="danger-text">- {tb(item.detail)}</span></li>
           {/each}
         </ul>
       {/if}
@@ -516,10 +516,10 @@
       {/if}
       {#if leftOthers.length > 0}
         <details class="left-alone">
-          <summary>{t("Laissés à leur place ({n}) — et pourquoi", { n: leftOthers.length })}</summary>
+          <summary>{t("Laissés à leur place ({n}) - et pourquoi", { n: leftOthers.length })}</summary>
           <ul>
             {#each leftOthers as item, i (i)}
-              <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="muted">— {tb(item.detail)}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="muted">- {tb(item.detail)}</span></li>
             {/each}
           </ul>
         </details>

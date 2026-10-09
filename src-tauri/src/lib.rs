@@ -684,7 +684,7 @@ fn empty_folders(state: tauri::State<'_, AppState>) -> Result<EmptyDto, String> 
             .into_iter()
             .map(|f| EmptyRow {
                 path: relative(&root, &f.path),
-                modified: f.modified.map(day).unwrap_or_else(|| "—".into()),
+                modified: f.modified.map(day).unwrap_or_else(|| "-".into()),
             })
             .collect(),
         complete,
@@ -1043,7 +1043,7 @@ fn act(
             path: relative(&root, r.proposal.action.path()),
             detail: match &r.suggestion {
                 Some(Action::Archive { .. }) => {
-                    format!("{} — proposé à la place : archiver", r.reason)
+                    format!("{} - proposé à la place : archiver", r.reason)
                 }
                 _ => r.reason.to_string(),
             },

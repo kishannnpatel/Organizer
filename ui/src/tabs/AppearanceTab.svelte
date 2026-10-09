@@ -94,7 +94,7 @@
           onclick={() => setAppearance("font", id)}
         >
           <span class="font-name">{t(label)}</span>
-          <span class="font-sample">{t("Ranger, retrouver, faire le ménage — 0123456789")}</span>
+          <span class="font-sample">{t("Ranger, retrouver, faire le ménage - 0123456789")}</span>
         </button>
       {/each}
     </div>

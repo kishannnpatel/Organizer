@@ -24,10 +24,10 @@
   <h3>{pl(result.done.length, "action effectuée", "actions effectuées")}</h3>
   <ul>
     {#each result.done as item, i (i)}
-      <li><span class="mono">{item.path.normalize("NFC")}</span> <span class="ok">— {tb(item.detail)}</span></li>
+      <li><span class="mono">{item.path.normalize("NFC")}</span> <span class="ok">- {tb(item.detail)}</span></li>
     {/each}
     {#each [...result.failed, ...result.refused] as item, i (i)}
-      <li><span class="mono">{item.path.normalize("NFC")}</span> <span class="danger-text">— {tb(item.detail)}</span></li>
+      <li><span class="mono">{item.path.normalize("NFC")}</span> <span class="danger-text">- {tb(item.detail)}</span></li>
     {/each}
   </ul>
   {#if result.needs_second_confirmation && onconfirm}

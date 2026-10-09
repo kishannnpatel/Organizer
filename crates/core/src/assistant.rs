@@ -446,7 +446,7 @@ pub fn describe(whereabout: &Whereabout) -> String {
     let date = civil_date(whereabout.at_unix);
     let mut text = match &whereabout.place {
         Place::At(_) => format!(
-            "rangé le {date} — il était dans {}",
+            "rangé le {date} - il était dans {}",
             whereabout
                 .original
                 .parent()
@@ -454,12 +454,12 @@ pub fn describe(whereabout: &Whereabout) -> String {
         ),
         Place::BackInPlace => format!("remis à sa place d'origine le {date} (annulation)"),
         Place::InTrash => format!(
-            "mis à la corbeille le {date} — restaurable depuis la corbeille tant qu'elle n'est pas vidée"
+            "mis à la corbeille le {date} - restaurable depuis la corbeille tant qu'elle n'est pas vidée"
         ),
         Place::Archived(zip) => format!("dossier archivé le {date} dans {}", zip.display()),
     };
     if !whereabout.still_there && whereabout.place != Place::InTrash {
-        text.push_str(" — n'y est plus : il a été déplacé depuis, en dehors d'Organizer");
+        text.push_str(" - n'y est plus : il a été déplacé depuis, en dehors d'Organizer");
     }
     text
 }

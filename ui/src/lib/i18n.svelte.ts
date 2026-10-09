@@ -105,8 +105,8 @@ const EN: Record<string, string> = {
     "Your “if … then file in …” rules and what Organizer learned from your corrections.",
   "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.":
     "What was filed, archived, trashed or undone, month by month.",
-  "Ventilateur, températures, processeur, mémoire, batterie et disques — séparé du rangement.":
-    "Fan, temperatures, processor, memory, battery and disks — separate from organizing.",
+  "Ventilateur, températures, processeur, mémoire, batterie et disques - séparé du rangement.":
+    "Fan, temperatures, processor, memory, battery and disks - separate from organizing.",
   Langue: "Language",
   // Dossier choisi, aperçu, rapport
   "Journal indisponible : {e}": "Journal unavailable: {e}",
@@ -140,7 +140,7 @@ const EN: Record<string, string> = {
   "politiques vérifiées": "policies checked",
   "Ranger plutôt dans": "File instead in",
   "(retenu comme exemple pour la prochaine fois)": "(remembered as an example for next time)",
-  "Laissés en place ({n}) — et pourquoi": "Left in place ({n}) — and why",
+  "Laissés en place ({n}) - et pourquoi": "Left in place ({n}) - and why",
   "fichier sélectionné": "file selected",
   "fichiers sélectionnés": "files selected",
   "Rangement…": "Organizing…",
@@ -157,7 +157,7 @@ const EN: Record<string, string> = {
   "Applications ({n})": "Applications ({n})",
   "Organizer ne déplace jamais une application : elles sont restées ici.": "Organizer never moves an application: they stayed here.",
   Montrer: "Show",
-  "Laissés à leur place ({n}) — et pourquoi": "Left in their place ({n}) — and why",
+  "Laissés à leur place ({n}) - et pourquoi": "Left in their place ({n}) - and why",
   "Dossiers gardés car non vides : {d}": "Folders kept because not empty: {d}",
   "Tout reste retrouvable plus tard dans « Où sont mes fichiers », ou en demandant à l'IA.":
     "Everything can be found later in “Where are my files”, or by asking the AI.",
@@ -186,11 +186,11 @@ const EN: Record<string, string> = {
   Demander: "Ask",
   "Exemples de questions": "Example questions",
   "Moteur :": "Engine:",
-  "— ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.":
-    "— your question, paths and short excerpts are sent to Anthropic. It cannot move or delete anything.",
+  "- ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.":
+    "- your question, paths and short excerpts are sent to Anthropic. It cannot move or delete anything.",
   local: "local",
-  "— rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.":
-    "— nothing leaves your computer. Connect Claude with your own key for freer questions.",
+  "- rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.":
+    "- nothing leaves your computer. Connect Claude with your own key for freer questions.",
   "Fermer les réglages": "Close settings",
   "Réglages de l'IA": "AI settings",
   "Réglages de l'assistant": "Assistant settings",
@@ -441,7 +441,7 @@ const EN: Record<string, string> = {
   "À empattements (New York, Georgia)": "Serif (New York, Georgia)",
   "Très lisible (Verdana)": "Very legible (Verdana)",
   "Machine à écrire (monospace)": "Typewriter (monospace)",
-  "Ranger, retrouver, faire le ménage — 0123456789": "Organize, find, clean up — 0123456789",
+  "Ranger, retrouver, faire le ménage - 0123456789": "Organize, find, clean up - 0123456789",
   "Taille du texte": "Text size",
   Petit: "Small",
   Normal: "Normal",
@@ -512,9 +512,9 @@ const EN_PATTERNS: [RegExp, string][] = [
     "I found nothing for “$1”, neither in the chosen folder nor in the organizing history.",
   ],
   [/ Choisis un dossier en haut de la fenêtre pour que je cherche aussi dedans\./, " Choose a folder at the top so I can search it too."],
-  [/^rangé le (\S+) — il était dans (.+)$/, "filed on $1 — it was in $2"],
+  [/^rangé le (\S+) - il était dans (.+)$/, "filed on $1 - it was in $2"],
   [/^remis à sa place d'origine le (\S+) \(annulation\)/, "put back in its original place on $1 (undo)"],
-  [/^mis à la corbeille le (\S+) — restaurable depuis la corbeille tant qu'elle n'est pas vidée/, "moved to the Trash on $1 — restorable from the Trash until it is emptied"],
+  [/^mis à la corbeille le (\S+) - restaurable depuis la corbeille tant qu'elle n'est pas vidée/, "moved to the Trash on $1 - restorable from the Trash until it is emptied"],
   [/^dossier archivé le (\S+) dans (.+)$/, "folder archived on $1 in $2"],
   [/^laissé en place le (\S+) : /, "left in place on $1: "],
   [/^application laissée en place lors du rangement du (\S+)$/, "application left in place during the run of $1"],
@@ -535,7 +535,7 @@ const EN_PATTERNS: [RegExp, string][] = [
 
 /** Fragments récurrents (raisons des politiques, zones interdites…). */
 const EN_FRAGMENTS: [string, string][] = [
-  [" — n'y est plus : il a été déplacé depuis, en dehors d'Organizer", " — no longer there: it was moved since, outside Organizer"],
+  [" - n'y est plus : il a été déplacé depuis, en dehors d'Organizer", " - no longer there: it was moved since, outside Organizer"],
   ["application : Organizer ne déplace jamais une application, elle reste ici", "application: Organizer never moves an application, it stays here"],
   ["décoché par toi : reste à sa place", "unticked by you: stays in place"],
   ["paquet macOS (application, document ou image disque)", "macOS package (application, document or disk image)"],
@@ -568,7 +568,7 @@ const EN_FRAGMENTS: [string, string][] = [
   ["un client MCP ne peut pas faire exécuter", "an MCP client cannot execute anything"],
   ["protégé par une de tes politiques : ", "protected by one of your policies: "],
   ["une autre action du même lot touche cet élément : ", "another action in the same batch touches this item: "],
-  [" — proposé à la place : archiver", " — suggested instead: archive"],
+  [" - proposé à la place : archiver", " - suggested instead: archive"],
   ["le fichier a changé depuis l'aperçu", "the file changed since the preview"],
   ["le fichier n'est plus là", "the file is no longer there"],
   ["changé depuis l'aperçu", "changed since the preview"],

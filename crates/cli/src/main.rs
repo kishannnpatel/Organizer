@@ -20,7 +20,7 @@ use organizer_os::{NativeCloud, NativeTrash};
 
 mod mcp;
 
-const USAGE: &str = "organizer — rangement sûr, mêmes politiques que l'application
+const USAGE: &str = "organizer - rangement sûr, mêmes politiques que l'application
 
 Usage :
   organizer plan <dossier> [--recursive] [--json]   calcule l'aperçu, ne touche à rien
@@ -301,7 +301,7 @@ fn print_plan(root: &Path, plan: &Plan) {
 fn print_refusals(root: &Path, checked: &Review) {
     for r in &checked.refused {
         println!(
-            "  refusé : {} — {}",
+            "  refusé : {} - {}",
             rel(root, r.proposal.action.path()),
             r.reason
         );
@@ -313,7 +313,7 @@ fn print_report(root: &Path, report: &BatchReport) {
         println!("  {}  →  {}", rel(root, &m.from), rel(root, &m.to));
     }
     for f in &report.failed {
-        println!("  échec : {} — {}", rel(root, &f.from), f.error);
+        println!("  échec : {} - {}", rel(root, &f.from), f.error);
     }
     println!(
         "{} élément(s) déplacé(s), {} échec(s).",

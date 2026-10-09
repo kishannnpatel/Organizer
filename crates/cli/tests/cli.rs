@@ -42,7 +42,7 @@ fn a_hand_edited_plan_cannot_touch_a_git_repository() -> TestResult {
 
     assert!(output.status.success(), "{stdout}");
     assert!(
-        stdout.contains("refusé : mon-site/index.html — dépôt git"),
+        stdout.contains("refusé : mon-site/index.html - dépôt git"),
         "{stdout}"
     );
     assert!(root.join("mon-site/index.html").exists());

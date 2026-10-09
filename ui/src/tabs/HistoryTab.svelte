@@ -67,7 +67,7 @@
     {#if moved.length === 0}<p class="empty">{t("Rien pour l'instant : range un dossier depuis l'onglet Ranger.")}</p>{/if}
     <ul class="cards">{#each moved as row, i (i)}{@render line(row)}{/each}</ul>
     {#if others.length > 0}
-      <h3>{t("Laissés en place ({n}) — et pourquoi", { n: others.length })}</h3>
+      <h3>{t("Laissés en place ({n}) - et pourquoi", { n: others.length })}</h3>
       <ul class="cards">{#each others as row, i (i)}{@render line(row)}{/each}</ul>
     {/if}
   {/if}

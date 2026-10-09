@@ -112,9 +112,9 @@
   </div>
   <p class="muted small">
     {#if claudeReady}
-      {t("Moteur :")} <strong>Claude ({settings?.model})</strong> {t("— ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.")}
+      {t("Moteur :")} <strong>Claude ({settings?.model})</strong> {t("- ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.")}
     {:else}
-      {t("Moteur :")} <strong>{t("local")}</strong> {t("— rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.")}
+      {t("Moteur :")} <strong>{t("local")}</strong> {t("- rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.")}
     {/if}
     <button class="link" onclick={() => (showSettings = !showSettings)} aria-expanded={showSettings}>
       {showSettings ? t("Fermer les réglages") : t("Réglages de l'IA")}

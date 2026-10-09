@@ -1,8 +1,8 @@
-/* Tokens de design — seule source des couleurs et polices (CLAUDE.md, « Design »).
+/* Tokens de design - seule source des couleurs et polices (CLAUDE.md, « Design »).
    Base : thème Cobalt de Hallmark (genre modern-minimal), commit 13ac0ec.
    Variante sombre « graphite » dérivée pour respecter le thème système (docs/PLAN.md §8).
 
-   Réglages d'apparence (page « Apparence ») : attributs posés sur <html> —
+   Réglages d'apparence (page « Apparence ») : attributs posés sur <html> -
    data-theme (clair | sombre, absent = suit le système), data-accent (couleur principale),
    data-font (police du texte), data-size (taille du texte). Rien d'autre ne fixe une couleur. */
 

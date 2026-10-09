@@ -55,7 +55,7 @@
     {#if data.batteries.length > 0}
       <h3>{t("Batterie")}</h3>
       {#each data.batteries as [charge, healthPct, cycles], i (i)}
-        <p class="mono">{t("charge {c} % · santé {h} % de la capacité d'origine · {y} cycles", { c: charge.toFixed(0), h: healthPct.toFixed(0), y: cycles ?? "—" })}</p>
+        <p class="mono">{t("charge {c} % · santé {h} % de la capacité d'origine · {y} cycles", { c: charge.toFixed(0), h: healthPct.toFixed(0), y: cycles ?? "-" })}</p>
       {/each}
     {/if}
     <h3>{t("Températures ({n} capteurs)", { n: data.sensors.length })}</h3>

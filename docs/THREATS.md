@@ -112,7 +112,8 @@ essai à faire à la main, ventilateur à l'oreille.
 
 | # | Menace | Parade | Vérification |
 |---|---|---|---|
-| D1 | Clé d'API Claude en clair | prévu : trousseau de l'OS (`keyring`). **Livré** : fichier `claude-key` en `0600` dans le dossier de données de l'app (pas de nouvelle dépendance), jamais dans le journal, jamais renvoyée à l'interface (seuls ses 4 derniers caractères) ; « Oublier la clé » vide le fichier | revue + test UI |
+| D1 | Clé d'API Claude en clair | **Trousseau macOS** (Gestionnaire d'identification sous Windows) via `keyring` ; sous Linux, fichier `0600`. Une ancienne clé en fichier est reprise dans le trousseau puis le fichier est vidé. Jamais dans le journal, jamais renvoyée à l'interface (seuls ses 4 derniers caractères) ; « Oublier la clé » et « Effacer mes données » la retirent | tests sur un faux trousseau (`crates/os/src/secret.rs`) ; aucun test ne touche le vrai trousseau |
+| D5 | L'utilisateur veut que l'app oublie tout | Réglages › Confidentialité : liste de ce qui est gardé (journal, rapports, règles, réglages IA, clé) et « Effacer mes données » (journal vidé seulement si aucun lot n'est en cours ; fichiers vidés, jamais supprimés ; les fichiers rangés ne bougent pas) | test `forgetting_the_history_keeps_the_files_where_they_are` + test d'interface |
 | D2 | Contenu sensible dans les journaux | le journal note « document sensible déplacé » + identifiant, jamais le contenu ni le nom complet | sensible + test sur le journal |
 | D3 | Index de recherche lu par un autre processus | base chiffrée, clé dans le trousseau (Q : compatibilité SQLCipher + sqlite-vec ❓) | test : le fichier de base ne contient pas les noms en clair |
 | D4 | Télémétrie | aucune ; le seul trafic réseau possible : Claude (opt-in), Ollama (localhost) | recherche : « L'index reste local » |
@@ -121,7 +122,7 @@ essai à faire à la main, ventilateur à l'oreille.
 
 | # | Menace | Parade |
 |---|---|---|
-| S1 | Crate ou paquet malveillant | versions figées (`Cargo.lock`, `package-lock.json`), `cargo audit` et `npm audit` en CI, aucune dépendance sans ligne dans PLAN §6 |
+| S1 | Crate ou paquet malveillant | versions figées (`Cargo.lock`, `package-lock.json`), `cargo audit` et `npm audit` en CI (job `audit`, et `npm run audit` en local), aucune dépendance sans ligne dans PLAN §6. Au 2026-10-09 : 0 vulnérabilité ; 2 avertissements sur des dépendances indirectes de Tauri (proc-macro-error non maintenu, glib 0.18 « unsound » sous Linux, fonction non utilisée) |
 | S2 | Modèle d'embeddings modifié | modèle embarqué avec son hash vérifié au chargement (Q2) |
 | S3 | Skill de design tiers | copié et figé au commit `13ac0ec` (MIT) ; il ne contient que des consignes, pas de code exécuté |
 

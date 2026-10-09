@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import ActOutcome from "./ActOutcome.svelte";
 import AppearanceTab from "./AppearanceTab.svelte";
+import PrivacyTab from "./PrivacyTab.svelte";
 import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
 import EmptyFolders from "./EmptyFolders.svelte";
@@ -275,7 +276,7 @@ describe("onglets", () => {
   it("assistant : une question d'exemple donne une réponse avec les chemins, moteur local par défaut", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "assistant_settings")
-        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false };
+        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false, key_location: "Trousseau macOS" };
       if (command === "ask")
         return {
           text: "1 fichier contient « code wifi » :",
@@ -300,8 +301,8 @@ describe("onglets", () => {
   it("assistant : sans accord coché, la clé enregistrée n'active pas Claude", async () => {
     invoke.mockImplementation(async (command: string, args: { consent?: boolean; key?: string | null }) => {
       if (command === "assistant_configure")
-        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: args.consent, key_hint: "…abcd", key_from_env: false };
-      return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false };
+        return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: args.consent, key_hint: "…abcd", key_from_env: false, key_location: "Trousseau macOS" };
+      return { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false, key_location: "Trousseau macOS" };
     });
     const view = await render(Assistant);
     click(view, "Réglages de l'IA");
@@ -470,5 +471,30 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k/Desktop", actions: [{ kind: "trash", path: "Vieux projet" }], twice: false });
     expect(target.textContent).toContain("Annuler");
+  });
+
+  it("confidentialité : on voit ce qui est gardé ; « Effacer mes données » demande confirmation puis efface", async () => {
+    const full = {
+      folder: "/Users/k/Library/Application Support/fr.kishanpatel.organizer",
+      items: [
+        { name: "journal.jsonl", what: "chemins, tailles et dates…", bytes: 2048, present: true },
+        { name: "clé Claude (Trousseau macOS)", what: "ta clé d'API, si tu l'as enregistrée", bytes: 0, present: true },
+      ],
+    };
+    const empty = { ...full, items: full.items.map((i) => ({ ...i, bytes: 0, present: false })) };
+    invoke.mockImplementation(async (command: string) => (command === "erase_my_data" ? empty : full));
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PrivacyTab, { target });
+    await settle();
+    expect(target.textContent).toContain("journal.jsonl");
+    expect(target.textContent).toContain("2,0 Ko");
+    click(target, "Effacer mes données");
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("erase_my_data", undefined);
+    click(target, "Oui, tout effacer");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("erase_my_data", undefined);
+    expect(target.textContent).toContain("Tout est effacé");
   });
 });

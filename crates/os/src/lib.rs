@@ -3,6 +3,7 @@
 mod claude;
 mod cloud;
 pub mod health;
+pub mod secret;
 mod spotlight;
 mod trash;
 

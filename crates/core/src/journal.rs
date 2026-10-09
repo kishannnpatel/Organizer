@@ -227,6 +227,16 @@ impl Journal {
         Ok(())
     }
 
+    /// Vide le journal à la demande de l'utilisateur (« Effacer mes données ») : l'historique
+    /// et l'annulation des rangements passés disparaissent ; les fichiers, eux, ne bougent pas.
+    /// Le fichier est vidé, jamais supprimé. Passer par `exec::forget_history`, qui vérifie
+    /// qu'aucun lot n'est en cours.
+    pub fn erase(&mut self) -> Result<(), JournalError> {
+        self.file.set_len(0)?;
+        self.file.sync_all()?;
+        Ok(())
+    }
+
     /// Tous les événements, dans l'ordre. Une dernière ligne incomplète est ignorée.
     pub fn records(&self) -> Result<Vec<Record>, JournalError> {
         // Relu par le descripteur qui tient le verrou : sous Windows, le verrou interdit la

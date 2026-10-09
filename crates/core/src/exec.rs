@@ -443,6 +443,18 @@ pub fn monthly_summary(journal: &Journal) -> Result<Vec<MonthSummary>, ExecError
     Ok(months.into_values().rev().collect())
 }
 
+/// Oublie tout l'historique (« Effacer mes données »). Refusé tant qu'un lot n'est pas
+/// terminé : il faut d'abord le reprendre (`recover`), sinon un fichier interrompu en plein
+/// déplacement ne pourrait plus être remis d'aplomb.
+pub fn forget_history(journal: &mut Journal) -> Result<(), ExecError> {
+    let state = State::read(journal)?;
+    if state.batches.values().any(|batch| !batch.finished) {
+        return Err(ExecError::NeedsRecovery);
+    }
+    journal.erase()?;
+    Ok(())
+}
+
 /// Où se trouve aujourd'hui un élément que l'organisateur a touché.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {

@@ -38,3 +38,22 @@ jobs:
       - name: Vraie corbeille (machines jetables uniquement)
         if: runner.os == 'macOS'
         run: cargo test -p organizer-os --locked -- --ignored
+
+  # Failles connues dans les dépendances (THREATS S1) : base RustSec et registre npm.
+  # Les avertissements « non maintenu » / « unsound » d'une dépendance indirecte de Tauri
+  # sont affichés mais ne bloquent pas ; une vulnérabilité, si.
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm audit
+        run: npm audit --audit-level=moderate

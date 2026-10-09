@@ -23,6 +23,7 @@ use tauri::Manager;
 
 mod assistant;
 mod fans;
+mod privacy;
 mod watch;
 
 /// Identité du cœur telle que l'interface la reçoit.
@@ -95,6 +96,8 @@ impl AppState {
     /// Règles et exemples appris (fichier absent = rien d'appris).
     fn learning(&self) -> Result<Learning, String> {
         match std::fs::read_to_string(&self.learning_path) {
+            // Vidé par « Effacer mes données » : rien d'appris.
+            Ok(text) if text.trim().is_empty() => Ok(Learning::default()),
             Ok(text) => {
                 serde_json::from_str(&text).map_err(|e| format!("apprentissage illisible : {e}"))
             }
@@ -1341,6 +1344,8 @@ pub fn run() {
             assistant::history,
             assistant::reveal,
             assistant::open_path,
+            privacy::privacy_overview,
+            privacy::erase_my_data,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

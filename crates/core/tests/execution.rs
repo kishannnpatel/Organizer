@@ -630,3 +630,41 @@ fn whereabouts_follow_a_file_through_apply_undo_and_apply_again() -> TestResult 
     assert!(matches!(again[0].place, Place::At(_)));
     Ok(())
 }
+
+// « Effacer mes données » : l'historique disparaît, les fichiers restent où ils sont.
+#[test]
+fn forgetting_the_history_keeps_the_files_where_they_are() -> TestResult {
+    use organizer_core::exec::{forget_history, whereabouts};
+    let sandbox = Sandbox::new()?;
+    sandbox.write("facture.pdf", "a")?;
+    let mut journal = sandbox.journal()?;
+    execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
+    )?;
+    let moved_to = match &whereabouts(&journal)?[0].place {
+        organizer_core::exec::Place::At(path) => path.clone(),
+        other => return Err(format!("{other:?}").into()),
+    };
+
+    forget_history(&mut journal)?;
+
+    assert!(whereabouts(&journal)?.is_empty());
+    assert!(matches!(
+        undo_last(&mut journal, &sandbox.rules, &sandbox.trash),
+        Err(ExecError::NothingToUndo)
+    ));
+    assert!(moved_to.exists());
+    // Le journal reste utilisable après coup.
+    sandbox.write("autre.pdf", "b")?;
+    execute(
+        &mut journal,
+        &sandbox.rules,
+        &sandbox.trash,
+        approve_plan(&sandbox.rules, &sandbox.plan(Depth::TopLevel)?),
+    )?;
+    assert_eq!(whereabouts(&journal)?.len(), 1);
+    Ok(())
+}

@@ -195,8 +195,8 @@ const EN: Record<string, string> = {
   "Réglages de l'IA": "AI settings",
   "Réglages de l'assistant": "Assistant settings",
   "Brancher Claude (facultatif)": "Connect Claude (optional)",
-  "Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur, dans un fichier lisible par toi seul.":
-    "Everyone who installs Organizer uses their own key, created on console.anthropic.com. It stays on this computer, in a file only you can read.",
+  "Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur, rangée dans : {l}.":
+    "Everyone who installs Organizer uses their own key, created on console.anthropic.com. It stays on this computer, stored in: {l}.",
   "Clé actuelle : {k}": "Current key: {k}",
   "lue dans ANTHROPIC_API_KEY": "read from ANTHROPIC_API_KEY",
   "Clé d'API Anthropic": "Anthropic API key",
@@ -395,6 +395,23 @@ const EN: Record<string, string> = {
   "Mettre un dossier de mon choix à la corbeille…": "Move a folder of my choice to the Trash…",
   "Choisir pour tous": "Choose for all",
   "Tout :": "All:",
+  // Confidentialité
+  Confidentialité: "Privacy",
+  "Ce que l'application garde sur cet ordinateur, et comment tout effacer.": "What the app keeps on this computer, and how to erase it all.",
+  "Ce qui sort de ton ordinateur": "What leaves your computer",
+  "Rien n'est envoyé à l'auteur de l'application, ni à aucun serveur : il n'y en a pas.": "Nothing is sent to the app's author or to any server: there is none.",
+  "Seule exception : si tu branches Claude avec ta clé et coches l'accord, ta question, des chemins et de courts extraits partent chez Anthropic. Jamais l'extrait d'un document sensible.":
+    "Only exception: if you connect Claude with your key and tick the consent box, your question, paths and short excerpts go to Anthropic. Never an excerpt of a sensitive document.",
+  "Les questions posées à l'IA et ses réponses ne sont enregistrées nulle part.": "Questions asked to the AI and its answers are stored nowhere.",
+  "Ce que l'application garde sur cet ordinateur": "What the app keeps on this computer",
+  "Dossier :": "Folder:",
+  enregistrée: "saved",
+  vide: "empty",
+  "Tout est effacé. Tes fichiers rangés n'ont pas bougé.": "Everything is erased. Your organized files did not move.",
+  "Effacer l'historique, les rapports, les règles, les réglages de l'IA et la clé ? Les rangements passés ne pourront plus être annulés. Tes fichiers ne bougent pas.":
+    "Erase the history, reports, rules, AI settings and key? Past organizing can no longer be undone. Your files do not move.",
+  "Oui, tout effacer": "Yes, erase everything",
+  "Effacer mes données": "Erase my data",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",
@@ -453,6 +470,15 @@ const EN: Record<string, string> = {
 
 /** Messages exacts du cœur. */
 const EN_BACKEND: Record<string, string> = {
+  "chemins, tailles et dates des fichiers rangés, archivés ou mis à la corbeille (pour annuler et pour « Où sont mes fichiers ») ; jamais leur contenu":
+    "paths, sizes and dates of files organized, archived or trashed (to undo and for “Where are my files”); never their content",
+  "ce qui a été laissé en place lors des rangements, et pourquoi": "what was left in place when organizing, and why",
+  "tes règles et les corrections que tu as faites": "your rules and the corrections you made",
+  "le modèle Claude choisi et ton accord d'envoi": "the chosen Claude model and your consent",
+  "ta clé d'API, si tu l'as enregistrée": "your API key, if you saved it",
+  "Trousseau macOS": "macOS Keychain",
+  "Gestionnaire d'identification Windows": "Windows Credential Manager",
+  "fichier privé": "private file",
   "dossier principal de ton compte : jamais à la corbeille": "main folder of your account: never to the Trash",
   "Aucun dossier habituel (Bureau, Documents, Téléchargements…) trouvé.": "No usual folder (Desktop, Documents, Downloads…) found.",
   "Choisis d'abord un dossier.": "Choose a folder first.",
@@ -523,6 +549,7 @@ const EN_PATTERNS: [RegExp, string][] = [
   [/^rangé dans (.+)$/, "filed in $1"],
   [/^archivé dans (.+) \((\d+) fichiers vérifiés\)$/, "archived in $1 ($2 files verified)"],
   [/^pertinence (\d+)$/, "relevance $1"],
+  [/^clé Claude \((.+)\)$/, "Claude key ($1)"],
   [/^(.+), d'après le nom du fichier$/, "$1, judging by the file name"],
   [/^Dossier introuvable : /, "Folder not found: "],
   [
@@ -535,6 +562,9 @@ const EN_PATTERNS: [RegExp, string][] = [
 
 /** Fragments récurrents (raisons des politiques, zones interdites…). */
 const EN_FRAGMENTS: [string, string][] = [
+  ["Trousseau macOS", "macOS Keychain"],
+  ["Gestionnaire d'identification Windows", "Windows Credential Manager"],
+  ["fichier privé", "private file"],
   [" - n'y est plus : il a été déplacé depuis, en dehors d'Organizer", " - no longer there: it was moved since, outside Organizer"],
   ["application : Organizer ne déplace jamais une application, elle reste ici", "application: Organizer never moves an application, it stays here"],
   ["décoché par toi : reste à sa place", "unticked by you: stays in place"],

@@ -26,6 +26,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
+  import PrivacyTab from "./tabs/PrivacyTab.svelte";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
@@ -56,6 +57,7 @@
     | "regles"
     | "bilan"
     | "apparence"
+    | "confidentialite"
     | "mac";
 
   /** Chaque page : titre, phrase qui dit à quoi elle sert, et si elle travaille sur le dossier choisi. */
@@ -73,6 +75,7 @@
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
     apparence: { title: "Apparence", lead: "Thème, couleur principale, police et taille du texte de l'application.", folder: false },
+    confidentialite: { title: "Confidentialité", lead: "Ce que l'application garde sur cet ordinateur, et comment tout effacer.", folder: false },
     mac: { title: "Contrôle du Mac", lead: "Ventilateur, températures, processeur, mémoire, batterie et disques - séparé du rangement.", folder: false },
   };
 
@@ -81,7 +84,7 @@
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
     { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
-    { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"]] },
+    { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
 
   let tab = $state<PageId>("ranger");
@@ -378,6 +381,8 @@
         <Summary />
       {:else if tab === "apparence"}
         <AppearanceTab />
+      {:else if tab === "confidentialite"}
+        <PrivacyTab />
       {/if}
 
   {#if tab === "ranger" && current}

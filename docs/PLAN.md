@@ -310,6 +310,10 @@ Livraison du 2026-10-09 (demandée par l'utilisateur : « utilise Claude, chacun
 pour l'API Messages d'Anthropic. Le helper des ventilateurs (`crates/fan-helper`) n'a
 **aucune** dépendance : IOKit est appelé directement (FFI), au lieu de `io-kit-sys`.
 
+Toujours le 2026-10-09 (accord de l'utilisateur, « B : oui ») : `keyring` 3.6.3 (MIT OR
+Apache-2.0), seulement sous macOS (`apple-native`) et Windows (`windows-native`), pour ranger
+la clé Claude dans le trousseau du système.
+
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
 ---

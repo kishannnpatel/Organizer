@@ -12,6 +12,7 @@ use organizer_core::assistant::{
     Answer, LeftItem, Toolbox, answer_locally, answer_with_claude, describe,
 };
 use organizer_core::exec::{self, Place, civil_date};
+use organizer_os::secret::KeyStore;
 use organizer_os::{ClaudeHttp, SystemSpotlight};
 use serde::{Deserialize, Serialize};
 
@@ -47,26 +48,8 @@ pub struct SettingsDto {
     consent: bool,
     key_hint: Option<String>,
     key_from_env: bool,
-}
-
-/// Fichier privé (0600) : la clé ne doit être lisible que par l'utilisateur.
-fn write_private(path: &Path, text: &str) -> Result<(), String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(0o600);
-        let mut file = options.open(path).map_err(|e| e.to_string())?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())?;
-        file.write_all(text.as_bytes()).map_err(|e| e.to_string())
-    }
-    #[cfg(not(unix))]
-    {
-        let mut file = options.open(path).map_err(|e| e.to_string())?;
-        file.write_all(text.as_bytes()).map_err(|e| e.to_string())
-    }
+    /// Où la clé est rangée (« Trousseau macOS »…).
+    key_location: String,
 }
 
 impl AppState {
@@ -81,12 +64,14 @@ impl AppState {
             .unwrap_or_default()
     }
 
+    /// Magasin de la clé : trousseau du système (ancien fichier repris puis vidé).
+    pub fn key_store(&self) -> KeyStore {
+        KeyStore::for_this_system(self.data_file("claude-key"))
+    }
+
     /// Clé enregistrée dans l'app, sinon variable d'environnement `ANTHROPIC_API_KEY`.
     fn api_key(&self) -> (Option<String>, bool) {
-        let stored = std::fs::read_to_string(self.data_file("claude-key"))
-            .ok()
-            .map(|k| k.trim().to_owned())
-            .filter(|k| !k.is_empty());
+        let stored = self.key_store().load().ok().flatten();
         match stored {
             Some(key) => (Some(key), false),
             None => {
@@ -118,6 +103,7 @@ impl AppState {
                 format!("…{tail}")
             }),
             key_from_env,
+            key_location: self.key_store().location().to_owned(),
         }
     }
 
@@ -177,7 +163,7 @@ pub fn assistant_configure(
         if key.len() < 20 || key.len() > 300 || key.chars().any(char::is_whitespace) {
             return Err("Cette clé ne ressemble pas à une clé d'API Anthropic (sk-ant-…).".into());
         }
-        write_private(&state.data_file("claude-key"), &key)?;
+        state.key_store().save(&key)?;
     }
     let text =
         serde_json::to_string_pretty(&Settings { model, consent }).map_err(|e| e.to_string())?;
@@ -185,13 +171,10 @@ pub fn assistant_configure(
     Ok(state.settings_dto())
 }
 
-/// Oublie la clé enregistrée (le fichier est vidé, jamais supprimé).
+/// Oublie la clé enregistrée (trousseau et ancien fichier).
 #[tauri::command]
 pub fn assistant_forget_key(state: tauri::State<'_, AppState>) -> Result<SettingsDto, String> {
-    let path = state.data_file("claude-key");
-    if path.exists() {
-        write_private(&path, "")?;
-    }
+    state.key_store().forget()?;
     Ok(state.settings_dto())
 }
 

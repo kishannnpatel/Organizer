@@ -125,7 +125,7 @@
     <section class="settings" aria-label={t("Réglages de l'assistant")}>
       <h3>{t("Brancher Claude (facultatif)")}</h3>
       <p class="muted small">
-        {t("Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur, dans un fichier lisible par toi seul.")}
+        {t("Chaque personne qui installe Organizer utilise sa propre clé, créée sur console.anthropic.com. Elle reste sur cet ordinateur, rangée dans : {l}.", { l: tb(settings.key_location) })}
         {#if settings.key_hint}{t("Clé actuelle : {k}", { k: settings.key_hint })}{settings.key_from_env ? ` (${t("lue dans ANTHROPIC_API_KEY")})` : ""}{/if}
       </p>
       <div class="row">

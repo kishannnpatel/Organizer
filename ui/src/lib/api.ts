@@ -272,6 +272,8 @@ export interface AssistantSettings {
   consent: boolean;
   key_hint: string | null;
   key_from_env: boolean;
+  /** Où la clé est rangée (« Trousseau macOS »…). */
+  key_location: string;
 }
 
 /** Pose une question sur l'emplacement ou le contenu des fichiers (lecture seule). */
@@ -372,3 +374,22 @@ export interface Space {
 
 /** Mesure la place prise par chaque élément de `path` (dossier personnel par défaut). */
 export const space = (path: string | null) => call<Space>("space", { path });
+
+/** Une donnée gardée par l'application, sur cet ordinateur. */
+export interface StoredItem {
+  name: string;
+  what: string;
+  bytes: number;
+  present: boolean;
+}
+
+/** Ce que l'application garde, et où. */
+export interface Privacy {
+  folder: string;
+  items: StoredItem[];
+}
+
+/** Ce que l'application garde sur cet ordinateur. */
+export const privacyOverview = () => call<Privacy>("privacy_overview");
+/** Efface tout ce que l'application garde (les fichiers rangés ne bougent pas). */
+export const eraseMyData = () => call<Privacy>("erase_my_data");

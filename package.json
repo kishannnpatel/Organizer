@@ -14,7 +14,8 @@
     "check": "bash scripts/check.sh",
     "check:quick": "bash scripts/check-quick.sh",
     "eval": "cargo run -q -p organizer-cli -- eval",
-    "organizer": "cargo run -q -p organizer-cli --"
+    "organizer": "cargo run -q -p organizer-cli --",
+    "audit": "npm audit --audit-level=moderate && cargo audit"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.1",

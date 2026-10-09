@@ -309,31 +309,38 @@ describe("onglets", () => {
     expect(applyButton?.disabled).toBe(true);
   });
 
-  it("dossiers vides : trouvés, décochables, envoyés à la corbeille ; chaque chemin s'ouvre d'un clic", async () => {
+  it("dossiers vides : l'app les cherche seule dans le dossier personnel ; décochables, corbeille ; chaque chemin s'ouvre d'un clic", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "empty_folders"
-        ? [
-            { path: "Vide", modified: "2026-10-09" },
-            { path: "Ancien projet/maquettes", modified: "2025-01-02" },
-          ]
+        ? {
+            root: "/Users/k",
+            complete: true,
+            folders: [
+              { path: "Bureau/Vide", modified: "2026-10-09" },
+              { path: "Documents/Ancien projet/maquettes", modified: "2025-01-02" },
+            ],
+          }
         : command === "act"
           ? DONE
           : null,
     );
-    const view = await render(EmptyFolders);
-    click(view, "Chercher les dossiers vides");
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(EmptyFolders, { target });
     await settle();
-    expect(view.textContent).toContain("Ancien projet/maquettes/");
-    click(view, "Vide/");
+    // Aucune recherche à lancer : la page a déjà demandé la liste, sans dossier à choisir.
+    expect(invoke).toHaveBeenCalledWith("empty_folders", undefined);
+    expect(target.textContent).toContain("Documents/Ancien projet/maquettes/");
+    click(target, "Bureau/Vide/");
     await settle();
-    expect(invoke).toHaveBeenLastCalledWith("open_path", { path: "/tmp/demo/Vide" });
-    view.querySelector<HTMLInputElement>('input[aria-label="Mettre Vide à la corbeille"]')?.click();
+    expect(invoke).toHaveBeenLastCalledWith("open_path", { path: "/Users/k/Bureau/Vide" });
+    target.querySelector<HTMLInputElement>('input[aria-label="Mettre Bureau/Vide à la corbeille"]')?.click();
     await settle();
-    click(view, "Mettre à la corbeille (1)");
+    click(target, "Mettre à la corbeille (1)");
     await settle();
-    expect(invoke).toHaveBeenLastCalledWith("act", {
-      root: "/tmp/demo",
-      actions: [{ kind: "trash", path: "Ancien projet/maquettes" }],
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: "/Users/k",
+      actions: [{ kind: "trash", path: "Documents/Ancien projet/maquettes" }],
       twice: false,
     });
   });

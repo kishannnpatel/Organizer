@@ -72,7 +72,8 @@ use organizer_core::cloud::NoCloud;
 use organizer_core::forbidden::ForbiddenRules;
 use organizer_core::plan::Plan;
 use organizer_core::policy::{
-    Action, ApprovedBatch, Consent, Origin, PolicyConfig, PolicyContext, Proposal, Review, review,
+    Action, ApprovedBatch, Consent, Origin, PolicyConfig, PolicyContext, Proposal, Review,
+    review_at,
 };
 
 /// Revue des politiques avec le consentement donné (cloud : aucun).
@@ -94,7 +95,16 @@ pub fn review_with(
             origin: Origin::User,
         })
         .collect();
-    review(root, proposals, &ctx, consent)
+    // Jugé deux mois plus tard : sous Linux, la date de création (que `make_old` ne peut pas
+    // reculer) rendrait sinon chaque fichier de test « trop récent ». La règle des 30 jours
+    // elle-même est testée avec la vraie date dans tests/politiques.rs.
+    review_at(
+        root,
+        proposals,
+        &ctx,
+        consent,
+        SystemTime::now() + Duration::from_secs(60 * 86_400),
+    )
 }
 
 /// Fait approuver des actions que le test sait conformes aux politiques.

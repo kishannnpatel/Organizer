@@ -171,3 +171,26 @@ fn empty_folders_are_found_top_most_only_and_never_in_forbidden_zones() -> TestR
     );
     Ok(())
 }
+
+// Parcours interrompu (tout le dossier personnel peut être long) : rien n'est annoncé vide
+// sans avoir été vu en entier.
+#[test]
+fn an_interrupted_search_never_reports_a_folder_it_did_not_finish() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let rules = rules_for(&root)?;
+    fs::create_dir_all(root.join("Vide"))?;
+    let (found, complete) = organizer_core::analysis::empty_folders_until(
+        &root,
+        &rules,
+        Some(std::time::Instant::now()),
+    )?;
+    assert!(!complete);
+    assert!(found.is_empty());
+    let (found, complete) = organizer_core::analysis::empty_folders_until(&root, &rules, None)?;
+    assert!(complete);
+    assert_eq!(names(found.into_iter().map(|f| f.path)), vec!["Vide"]);
+    Ok(())
+}

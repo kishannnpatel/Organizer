@@ -595,19 +595,35 @@ struct EmptyRow {
     modified: String,
 }
 
-/// Dossiers vides (seuls les plus hauts), hors zones interdites.
+#[derive(Debug, Serialize)]
+struct EmptyDto {
+    /// Dossier parcouru (le dossier personnel) : les chemins sont relatifs à lui.
+    root: String,
+    folders: Vec<EmptyRow>,
+    /// Faux si le parcours a été arrêté au bout d'une minute.
+    complete: bool,
+}
+
+/// Tous les dossiers vides du dossier personnel (les plus hauts seulement), trouvés par
+/// l'application elle-même : hors `~/Library`, dossiers cachés, dépôts git, dépendances.
 #[tauri::command(async)]
-fn empty_folders(state: tauri::State<'_, AppState>, root: String) -> Result<Vec<EmptyRow>, String> {
-    let root = resolve_root(&state, &root)?;
+fn empty_folders(state: tauri::State<'_, AppState>) -> Result<EmptyDto, String> {
+    let root = resolve_root(&state, "~")?;
     let rules = state.rules()?;
-    let found = analysis::empty_folders(&root, &rules).map_err(|e| e.to_string())?;
-    Ok(found
-        .into_iter()
-        .map(|f| EmptyRow {
-            path: relative(&root, &f.path),
-            modified: f.modified.map(day).unwrap_or_else(|| "—".into()),
-        })
-        .collect())
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let (found, complete) =
+        analysis::empty_folders_until(&root, &rules, Some(deadline)).map_err(|e| e.to_string())?;
+    Ok(EmptyDto {
+        root: root.to_string_lossy().into_owned(),
+        folders: found
+            .into_iter()
+            .map(|f| EmptyRow {
+                path: relative(&root, &f.path),
+                modified: f.modified.map(day).unwrap_or_else(|| "—".into()),
+            })
+            .collect(),
+        complete,
+    })
 }
 
 #[derive(Debug, Serialize)]

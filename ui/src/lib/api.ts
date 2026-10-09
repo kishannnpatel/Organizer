@@ -139,8 +139,15 @@ export interface EmptyRow {
   modified: string;
 }
 
-/** Dossiers vides, les plus hauts seulement. */
-export const emptyFolders = (root: string) => call<EmptyRow[]>("empty_folders", { root });
+/** Résultat de la recherche des dossiers vides dans tout le dossier personnel. */
+export interface EmptyScan {
+  root: string;
+  folders: EmptyRow[];
+  complete: boolean;
+}
+
+/** Tous les dossiers vides du dossier personnel, trouvés par l'application. */
+export const emptyFolders = () => call<EmptyScan>("empty_folders");
 /** Doublons exacts. */
 export const duplicates = (root: string) => call<DuplicateRow[]>("duplicates", { root });
 /** Documents sensibles qui traînent. */

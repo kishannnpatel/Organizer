@@ -381,7 +381,18 @@ pub fn review(
     ctx: &PolicyContext<'_>,
     consent: Consent,
 ) -> Review {
-    let now = SystemTime::now();
+    review_at(root, proposals, ctx, consent, SystemTime::now())
+}
+
+/// La même revue, jugée à la date `now`. Sert aux tests : sous Linux, la date de création
+/// d'un fichier ne peut pas être reculée, donc un fichier de test n'est jamais « ancien ».
+pub fn review_at(
+    root: &Path,
+    proposals: Vec<Proposal>,
+    ctx: &PolicyContext<'_>,
+    consent: Consent,
+    now: SystemTime,
+) -> Review {
     let mut approved: Vec<(Proposal, Option<ContentSummary>)> = Vec::new();
     let mut refused = Vec::new();
     let mut destructive_items = 0usize;

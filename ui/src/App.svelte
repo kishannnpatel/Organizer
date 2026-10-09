@@ -60,7 +60,7 @@
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers du dossier.", folder: true },
     doublons: { title: "Doublons", lead: "Fichiers identiques octet par octet : on garde le plus ancien.", folder: true },
     oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des mois ou des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
-    vides: { title: "Dossiers vides", lead: "Des dossiers qui ont un nom mais rien dedans : les trouver et les mettre à la corbeille.", folder: true },
+    vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
     sensibles: { title: "Documents sensibles", lead: "IBAN, cartes bancaires et mots de passe qui traînent.", folder: true },
     disque: { title: "Espace disque", lead: "Ce qui prend de la place dans le dossier, mesuré.", folder: true },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
@@ -322,7 +322,7 @@
       {:else if tab === "oublies"}
         <Forgotten {root} />
       {:else if tab === "vides"}
-        <EmptyFolders {root} />
+        <EmptyFolders />
       {:else if tab === "doublons"}
         <Duplicates {root} />
       {:else if tab === "sensibles"}

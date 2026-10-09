@@ -425,7 +425,19 @@ pub struct EmptyFolder {
 /// la racine, jamais dans une zone interdite (dépôt git, dépendances, dossier caché…) : un
 /// dossier qui en contient une n'est pas vide.
 pub fn empty_folders(root: &Path, rules: &ForbiddenRules) -> Result<Vec<EmptyFolder>, ScanError> {
+    Ok(empty_folders_until(root, rules, None)?.0)
+}
+
+/// Comme [`empty_folders`], mais s'arrête à `deadline` (tout le dossier personnel peut être
+/// long à parcourir). Renvoie aussi `true` si le parcours est allé au bout. Un dossier dont
+/// le contenu n'a pas été vu en entier n'est jamais annoncé vide.
+pub fn empty_folders_until(
+    root: &Path,
+    rules: &ForbiddenRules,
+    deadline: Option<std::time::Instant>,
+) -> Result<(Vec<EmptyFolder>, bool), ScanError> {
     let root = scan(root, rules, Depth::TopLevel)?.root;
+    let mut complete = true;
     let mut dirs: Vec<PathBuf> = Vec::new();
     // Dossiers qui contiennent quelque chose (directement ou plus bas).
     let mut busy: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
@@ -441,6 +453,15 @@ pub fn empty_folders(root: &Path, rules: &ForbiddenRules) -> Result<Vec<EmptyFol
         .min_depth(1)
         .into_iter();
     while let Some(entry) = walker.next() {
+        if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+            // Parcours en profondeur : seuls les dossiers en cours (parents de l'entrée
+            // actuelle) ne sont pas vus en entier ; ils comptent comme non vides.
+            if let Ok(entry) = &entry {
+                mark(entry.path(), &mut busy);
+            }
+            complete = false;
+            break;
+        }
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -473,14 +494,15 @@ pub fn empty_folders(root: &Path, rules: &ForbiddenRules) -> Result<Vec<EmptyFol
     }
     let empty: std::collections::BTreeSet<PathBuf> =
         dirs.into_iter().filter(|d| !busy.contains(d)).collect();
-    Ok(empty
+    let found = empty
         .iter()
         .filter(|d| d.parent().is_none_or(|p| !empty.contains(p)))
         .map(|d| EmptyFolder {
             path: d.clone(),
             modified: fs::symlink_metadata(d).and_then(|m| m.modified()).ok(),
         })
-        .collect())
+        .collect();
+    Ok((found, complete))
 }
 
 /// Rapprochements de sens simples pour la recherche (sans IA, sans réseau).

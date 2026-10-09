@@ -167,7 +167,6 @@ impl From<std::io::Error> for JournalError {
 /// Journal ouvert en ajout.
 #[derive(Debug)]
 pub struct Journal {
-    path: PathBuf,
     file: File,
     broken: bool,
 }
@@ -198,7 +197,6 @@ impl Journal {
             }
         }
         Ok(Journal {
-            path: path.to_path_buf(),
             file,
             broken: false,
         })
@@ -231,7 +229,12 @@ impl Journal {
 
     /// Tous les événements, dans l'ordre. Une dernière ligne incomplète est ignorée.
     pub fn records(&self) -> Result<Vec<Record>, JournalError> {
-        let reader = BufReader::new(File::open(&self.path)?);
+        // Relu par le descripteur qui tient le verrou : sous Windows, le verrou interdit la
+        // lecture par tout autre descripteur, même du même processus. Les écritures se font
+        // en mode ajout, la position de lecture ne les gêne pas.
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(0))?;
+        let reader = BufReader::new(file);
         let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
         let last = lines.len().saturating_sub(1);
         let mut records = Vec::new();

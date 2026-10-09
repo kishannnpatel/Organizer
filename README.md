@@ -6,7 +6,12 @@ tu veux garder, tu appliques — et tout s'annule d'un clic. Ensuite, tu demande
 est ma facture EDF ? » ou « quel fichier contient « code wifi » ? », et tu règles le
 ventilateur toi-même. Application de bureau Tauri v2 : cœur Rust, interface Svelte.
 
-![Aperçu d'un dossier en désordre](captures/01-apercu-dossier-demo.jpg)
+![Ranger un dossier : menu des fichiers à gauche, coin « Mon Mac » en haut à droite](captures/26-nouvelle-interface-ranger.jpg)
+
+L'interface a deux espaces bien séparés : **les fichiers**, dans le menu de gauche rangé par
+intention (Ranger · Retrouver · Faire le ménage · Réglages), et **le Mac**, dans le coin en haut
+à droite, toujours visible (température, ventilateur, batterie en direct) ; un clic ouvre le
+contrôle du Mac (ventilateur automatique ou manuel, santé de la machine).
 
 ## Lancer
 
@@ -32,7 +37,7 @@ application `Calculette.app` et des notes où l'IA retrouvera une phrase).
 
 ## Ce que fait l'application
 
-| Onglet | Ce qu'il fait |
+| Page | Ce qu'elle fait |
 |---|---|
 | Ranger | aperçu « avant → après » par type (factures, captures, photos, documents…), raison de chaque déplacement, décocher, corriger une destination, appliquer, annuler ; **rapport final** : où est chaque fichier, dossier par dossier, où sont restées les applications (jamais déplacées) et pourquoi le reste n'a pas bougé |
 | Demander à l'IA | « où est ma facture EDF ? », « quel fichier contient « code wifi » ? », « où sont mes applications ? », « où est passé contrat.docx ? » — cherche dans les noms, **dans le contenu** (texte, CSV, JSON, Word, Excel, PowerPoint, OpenDocument ; PDF et images via Spotlight), dans l'historique des rangements ; bouton « Montrer » dans le Finder |
@@ -44,8 +49,7 @@ application `Calculette.app` et des notes où l'IA retrouvera une phrase).
 | Espace disque | ce qui prend de la place, mesuré (pas estimé) |
 | Recherche | locale, par mots et rapprochements de sens (énergie → électricité, EDF, facture → invoice…), aucune requête réseau |
 | Règles et apprentissage | règles « nom contient + extension → dossier » ; chaque correction devient un exemple, les fichiers qui lui ressemblent suivent |
-| Santé | capteurs, processeur, mémoire, batterie, disques — en lecture seule |
-| Ventilateur | vitesse réelle, minimum et maximum lus dans le SMC ; **automatique** (le Mac décide) ou **manuel** (curseur, tu fixes la vitesse) ; détecte Macs Fan Control & co. pour ne pas se battre avec eux |
+| Contrôle du Mac (coin « Mon Mac ») | **ventilateur** : vitesse réelle, minimum et maximum lus dans le SMC, **automatique** (le Mac décide) ou **manuel** (curseur, tu fixes la vitesse), détecte Macs Fan Control & co. pour ne pas se battre avec eux ; **santé** : capteurs, processeur, mémoire, batterie, disques, mis à jour toutes les 5 s, en lecture seule |
 | Bilan | ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois, calculé depuis le journal |
 
 En ligne de commande, avec les **mêmes politiques** (`cargo run -p organizer-cli -- <commande>`) :
@@ -115,7 +119,7 @@ Preuves dans [captures/](captures) : l'app en marche (01 à 04, puis 09 à 17 : 
 refusés par une politique, documents sensibles, espace disque, nouveaux fichiers, dossiers
 oubliés, recherche, règles, bilan ; 18 à 24 : ventilateur, rapport après rangement avec les
 applications, l'IA qui trouve un fichier par son contenu, les applications, une facture
-rangée, l'historique), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
+rangée, l'historique ; 25 et 26 : la nouvelle interface, contrôle du Mac et rangement), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
 l'historique par incrément (07), les failles trouvées par les agents relecteurs puis
 corrigées (08).
 

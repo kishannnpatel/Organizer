@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { health, type Health } from "../lib/api";
   import { formatSize } from "../lib/format";
 
@@ -7,7 +8,13 @@
   let busy = $state(false);
   let threshold = $state(90);
 
+  // Tableau de bord vivant : une mesure à l'ouverture, puis toutes les 5 secondes.
+  measure();
+  const timer = setInterval(measure, 5000);
+  onDestroy(() => clearInterval(timer));
+
   async function measure() {
+    if (busy) return;
     error = "";
     busy = true;
     const r = await health();
@@ -22,12 +29,12 @@
 
 <div class="tab">
   <div class="row">
-    <button class="primary" onclick={measure} disabled={busy}>{busy ? "Mesure…" : "Mesurer maintenant"}</button>
+    <button class="primary" onclick={measure} disabled={busy}>Mesurer maintenant</button>
     <label class="check">Alerte au-delà de
       <select bind:value={threshold}>{#each [70, 80, 90, 95] as t (t)}<option value={t}>{t} °C</option>{/each}</select>
     </label>
   </div>
-  <p class="muted small">Lecture seule : rien n'est écrit dans le matériel. Le réglage du ventilateur est dans l'onglet Ventilateur.</p>
+  <p class="muted small">Lecture seule : rien n'est écrit dans le matériel. Mise à jour toutes les 5 secondes.</p>
   {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
   {#if data}
     {#if hot.length > 0}

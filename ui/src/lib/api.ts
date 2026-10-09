@@ -286,3 +286,14 @@ export const fansRead = () => call<Fans>("fans_read");
 export const fansSet = (fan: number, rpm: number) => call<Fans>("fans_set", { fan, rpm });
 /** Rend la main au mode automatique. */
 export const fansAuto = () => call<Fans>("fans_auto");
+
+/** Coup d'œil permanent sur le Mac (coin « Mon Mac »). */
+export interface Glance {
+  celsius: number | null;
+  battery: number | null;
+  fans: Fan[];
+  manual: boolean;
+}
+
+/** Température, batterie et ventilateurs, en lecture seule. */
+export const macGlance = () => call<Glance>("mac_glance");

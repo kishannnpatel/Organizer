@@ -166,6 +166,31 @@ pub fn fans_read(state: tauri::State<'_, FanState>) -> Result<FansDto, String> {
     Ok(dto(read_helper()?, false))
 }
 
+/// Coup d'œil sur le Mac, affiché en permanence dans le coin « Mon Mac ».
+#[derive(Debug, Serialize)]
+pub struct GlanceDto {
+    celsius: Option<f32>,
+    battery: Option<f32>,
+    fans: Vec<Fan>,
+    manual: bool,
+}
+
+/// Température la plus haute, batterie et ventilateurs, sans calcul lourd.
+#[tauri::command(async)]
+pub fn mac_glance(state: tauri::State<'_, FanState>) -> GlanceDto {
+    // En mode manuel, le battement de cœur tient déjà l'état à jour : on ne relance rien.
+    let (fans, manual) = match lock(&state).as_ref() {
+        Some(session) => (session.last.clone(), true),
+        None => (read_helper().map(|s| s.fans).unwrap_or_default(), false),
+    };
+    GlanceDto {
+        celsius: organizer_os::health::max_temperature(),
+        battery: organizer_os::health::battery_percent(),
+        fans,
+        manual,
+    }
+}
+
 /// Jeton aléatoire de 32 octets, en hexadécimal.
 #[cfg(unix)]
 fn random_token() -> Result<String, String> {

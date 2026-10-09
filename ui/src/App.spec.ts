@@ -5,6 +5,7 @@ const invoke = vi.hoisted(() => vi.fn());
 const open = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
 
 import App from "./App.svelte";
 
@@ -146,5 +147,29 @@ describe("App", () => {
     backend();
     const view = await render();
     expect(button(view, "Aperçu du rangement").disabled).toBe(true);
+  });
+
+  it("le coin « Mon Mac » est toujours visible et ouvre le contrôle du Mac, séparé du rangement", async () => {
+    backend({
+      mac_glance: {
+        celsius: 54.2,
+        battery: 81,
+        fans: [{ id: 0, actual: 2317, min: 2317, max: 6550, target: null, manual: false }],
+        manual: false,
+      },
+    });
+    const view = await render();
+    const corner = button(view, "Mon Mac");
+    expect(corner.textContent).toContain("54 °C");
+    expect(corner.textContent).toMatch(/2\s?317 tr\/min/);
+    expect(corner.textContent).toContain("81 %");
+    // Le menu de gauche ne parle que des fichiers.
+    const menu = view.querySelector('nav[aria-label="Fichiers"]');
+    expect(menu?.textContent).not.toContain("Ventilateur");
+    corner.click();
+    await settle();
+    expect(view.querySelector("h1")?.textContent).toBe("Contrôle du Mac");
+    expect(view.textContent).toContain("Santé de la machine");
+    expect(view.querySelector('input[aria-label="Chemin du dossier"]')).toBeNull();
   });
 });

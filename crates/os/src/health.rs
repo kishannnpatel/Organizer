@@ -111,6 +111,16 @@ pub fn max_temperature() -> Option<f32> {
         .reduce(f32::max)
 }
 
+/// Charge de la première batterie, en pourcentage (aucune sur un ordinateur de bureau).
+pub fn battery_percent() -> Option<f32> {
+    starship_battery::Manager::new()
+        .and_then(|m| m.batteries())
+        .ok()?
+        .flatten()
+        .next()
+        .map(|b| b.state_of_charge().value * 100.0)
+}
+
 /// Applications connues qui pilotent déjà les ventilateurs : deux pilotes en même temps se
 /// disputeraient la consigne, donc le mode manuel est refusé tant qu'elles tournent.
 const FAN_CONTROLLERS: [&str; 4] = ["Macs Fan Control", "TG Pro", "smcFanControl", "FanControl"];

@@ -1,14 +1,20 @@
 <script lang="ts">
-  /* Hallmark · genre modern-minimal, base Cobalt, variante graphite pour le thème sombre.
-     Parti pris : l'aperçu se lit comme un diff du disque (avant → après). */
+  /* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V4
+     Genre modern-minimal, base Cobalt, variante graphite pour le thème sombre.
+     Parti pris : l'aperçu se lit comme un diff du disque (avant → après).
+     Deux espaces bien séparés : les fichiers (menu à gauche, rangé par intention) et le Mac
+     (coin en haut à droite, toujours visible, avec la température et le ventilateur en direct). */
+  import { onDestroy } from "svelte";
   import {
     apply,
     createDemo,
+    macGlance,
     pickFolder,
     preview,
     reveal,
     startup,
     undo,
+    type Glance,
     type Item,
     type Outcome,
     type Preview,
@@ -18,33 +24,72 @@
   import { formatSize, groupBy, plural } from "./lib/format";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
-  import FansTab from "./tabs/FansTab.svelte";
   import HistoryTab from "./tabs/HistoryTab.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
-  import HealthTab from "./tabs/HealthTab.svelte";
+  import MacControl from "./tabs/MacControl.svelte";
   import NewFiles from "./tabs/NewFiles.svelte";
   import Rules from "./tabs/Rules.svelte";
   import Summary from "./tabs/Summary.svelte";
   import Search from "./tabs/Search.svelte";
   import Sensitive from "./tabs/Sensitive.svelte";
 
-  const TABS = [
-    ["ranger", "Ranger"],
-    ["demander", "Demander à l'IA"],
-    ["historique", "Où sont mes fichiers"],
-    ["nouveaux", "Nouveaux fichiers"],
-    ["oublies", "Dossiers oubliés"],
-    ["doublons", "Doublons"],
-    ["sensibles", "Documents sensibles"],
-    ["disque", "Espace disque"],
-    ["recherche", "Recherche"],
-    ["regles", "Règles et apprentissage"],
-    ["sante", "Santé"],
-    ["ventilateur", "Ventilateur"],
-    ["bilan", "Bilan"],
-  ] as const;
-  let tab = $state<(typeof TABS)[number][0]>("ranger");
+  type PageId =
+    | "ranger"
+    | "nouveaux"
+    | "demander"
+    | "historique"
+    | "recherche"
+    | "doublons"
+    | "oublies"
+    | "sensibles"
+    | "disque"
+    | "regles"
+    | "bilan"
+    | "mac";
+
+  /** Chaque page : titre, phrase qui dit à quoi elle sert, et si elle travaille sur le dossier choisi. */
+  const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
+    ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
+    nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
+    demander: { title: "Demander à l'IA", lead: "Où est un fichier, quel fichier contient une phrase, où sont tes applications.", folder: true },
+    historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
+    recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers du dossier.", folder: true },
+    doublons: { title: "Doublons", lead: "Fichiers identiques octet par octet : on garde le plus ancien.", folder: true },
+    oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
+    sensibles: { title: "Documents sensibles", lead: "IBAN, cartes bancaires et mots de passe qui traînent.", folder: true },
+    disque: { title: "Espace disque", lead: "Ce qui prend de la place dans le dossier, mesuré.", folder: true },
+    regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
+    bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
+    mac: { title: "Contrôle du Mac", lead: "Ventilateur, températures, processeur, mémoire, batterie et disques — séparé du rangement.", folder: false },
+  };
+
+  /** Menu des fichiers, rangé par intention. */
+  const MENU: { label: string; pages: [PageId, string][] }[] = [
+    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
+    { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
+    { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
+    { label: "Réglages", pages: [["regles", "Règles et apprentissage"], ["bilan", "Bilan"]] },
+  ];
+
+  let tab = $state<PageId>("ranger");
+  const page = $derived(PAGES[tab]);
+
+  // Coin « Mon Mac » : toujours visible, rafraîchi toutes les 5 secondes, en lecture seule.
+  let glance = $state<Glance | null>(null);
+  async function refreshGlance() {
+    const r = await macGlance();
+    if (r.ok && r.value) glance = r.value;
+  }
+  refreshGlance();
+  const glanceTimer = setInterval(refreshGlance, 5000);
+  onDestroy(() => clearInterval(glanceTimer));
+  const fanText = $derived.by(() => {
+    const fan = glance?.fans[0];
+    if (!glance) return "—";
+    if (!fan) return "aucun";
+    return `${Math.round(fan.actual).toLocaleString("fr-FR")} tr/min`;
+  });
 
   let root = $state("");
   let recursive = $state(false);
@@ -74,7 +119,7 @@
     if (!result.ok) error = result.error;
     else if (result.value) {
       root = result.value;
-      await analyse();
+      if (tab === "ranger") await analyse();
     }
   }
 
@@ -88,7 +133,7 @@
       return;
     }
     root = result.value;
-    await analyse();
+    if (tab === "ranger") await analyse();
   }
 
   async function analyse() {
@@ -166,10 +211,23 @@
 
 <div class="shell">
   <header class="topbar">
-    <span class="mark">Organizer</span>
-    <span class="tag">rien ne bouge sans ton accord · tout s'annule</span>
-    <button class="ghost" onclick={undoLast} disabled={busy !== ""}>
-      {busy === "undo" ? "Annulation…" : "Annuler le dernier rangement"}
+    <div class="brand">
+      <span class="mark">Organizer</span>
+      <span class="tag">rien ne bouge sans ton accord · tout s'annule</span>
+    </div>
+    <button
+      class="mac-corner"
+      class:active={tab === "mac"}
+      onclick={() => (tab = "mac")}
+      aria-current={tab === "mac" ? "page" : undefined}
+      aria-label="Contrôle du Mac : ventilateur et santé"
+    >
+      <span class="mac-label">Mon Mac</span>
+      <span class="mac-values">
+        <span><span class="muted">Temp.</span> {glance && glance.celsius !== null ? `${Math.round(glance.celsius)} °C` : "—"}</span>
+        <span><span class="muted">Ventilateur</span> {fanText}{glance?.manual ? " · manuel" : ""}</span>
+        {#if glance && glance.battery !== null}<span><span class="muted">Batterie</span> {Math.round(glance.battery)} %</span>{/if}
+      </span>
     </button>
   </header>
 
@@ -188,65 +246,91 @@
     </section>
   {/if}
 
-  <section class="pick" aria-label="Dossier à ranger">
-    <h1>Quel dossier ranger&nbsp;?</h1>
-    <div class="row">
-      <input
-        class="path mono"
-        type="text"
-        placeholder="/Users/toi/Téléchargements"
-        bind:value={root}
-        onkeydown={(e) => e.key === "Enter" && busy === "" && analyse()}
-        aria-label="Chemin du dossier"
-      />
-      <button class="ghost" onclick={choose} disabled={busy !== ""}>Choisir…</button>
-      <button class="primary" onclick={analyse} disabled={busy !== "" || root.trim() === ""}>
-        {busy === "analyse" ? "Analyse…" : "Aperçu du rangement"}
-      </button>
-    </div>
-    <div class="row options">
-      <label class="check"><input type="checkbox" bind:checked={recursive} /> Inclure les sous-dossiers</label>
-      <button class="link" onclick={demo} disabled={busy !== ""}>
-        {busy === "demo" ? "Création…" : "Pas d'idée ? Créer un dossier de démo en désordre"}
-      </button>
-    </div>
-  </section>
+  <div class="layout">
+    <nav class="side" aria-label="Fichiers">
+      {#each MENU as section (section.label)}
+        <p class="side-label">{section.label}</p>
+        <ul>
+          {#each section.pages as [id, label] (id)}
+            <li>
+              <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{label}</button>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </nav>
 
-  <nav class="tabs" aria-label="Fonctions">
-    {#each TABS as [id, label] (id)}
-      <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{label}</button>
-    {/each}
-  </nav>
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1>{page.title}</h1>
+          <p class="lead">{page.lead}</p>
+        </div>
+        {#if tab === "ranger"}
+          <button class="ghost" onclick={undoLast} disabled={busy !== ""}>
+            {busy === "undo" ? "Annulation…" : "Annuler le dernier rangement"}
+          </button>
+        {/if}
+      </div>
 
-  {#if error}
-    <p class="notice danger" role="alert">{error}</p>
-  {/if}
+      {#if page.folder}
+        <section class="pick" aria-label="Dossier">
+          <div class="row">
+            <input
+              class="path mono"
+              type="text"
+              placeholder="Dossier, par exemple /Users/toi/Bureau"
+              bind:value={root}
+              onkeydown={(e) => e.key === "Enter" && busy === "" && tab === "ranger" && analyse()}
+              aria-label="Chemin du dossier"
+            />
+            <button class="ghost" onclick={choose} disabled={busy !== ""}>Choisir…</button>
+            {#if tab === "ranger"}
+              <button class="primary" onclick={analyse} disabled={busy !== "" || root.trim() === ""}>
+                {busy === "analyse" ? "Analyse…" : "Aperçu du rangement"}
+              </button>
+            {/if}
+          </div>
+          <div class="row options">
+            {#if tab === "ranger"}
+              <label class="check"><input type="checkbox" bind:checked={recursive} /> Inclure les sous-dossiers</label>
+            {:else}
+              <span class="muted small">Le même dossier sert à toutes les pages.</span>
+            {/if}
+            <button class="link" onclick={demo} disabled={busy !== ""}>
+              {busy === "demo" ? "Création…" : "Pas d'idée ? Créer un dossier de démo en désordre"}
+            </button>
+          </div>
+        </section>
+      {/if}
 
-  {#if tab === "demander"}
-    <Assistant {root} />
-  {:else if tab === "historique"}
-    <HistoryTab />
-  {:else if tab === "ventilateur"}
-    <FansTab />
-  {:else if tab === "nouveaux"}
-    <NewFiles {root} />
-  {:else if tab === "oublies"}
-    <Forgotten {root} />
-  {:else if tab === "doublons"}
-    <Duplicates {root} />
-  {:else if tab === "sensibles"}
-    <Sensitive {root} />
-  {:else if tab === "disque"}
-    <DiskUsage {root} />
-  {:else if tab === "recherche"}
-    <Search {root} />
-  {:else if tab === "regles"}
-    <Rules />
-  {:else if tab === "sante"}
-    <HealthTab />
-  {:else if tab === "bilan"}
-    <Summary />
-  {/if}
+      {#if error}
+        <p class="notice danger" role="alert">{error}</p>
+      {/if}
+
+      {#if tab === "demander"}
+        <Assistant {root} />
+      {:else if tab === "historique"}
+        <HistoryTab />
+      {:else if tab === "mac"}
+        <MacControl />
+      {:else if tab === "nouveaux"}
+        <NewFiles {root} />
+      {:else if tab === "oublies"}
+        <Forgotten {root} />
+      {:else if tab === "doublons"}
+        <Duplicates {root} />
+      {:else if tab === "sensibles"}
+        <Sensitive {root} />
+      {:else if tab === "disque"}
+        <DiskUsage {root} />
+      {:else if tab === "recherche"}
+        <Search {root} />
+      {:else if tab === "regles"}
+        <Rules />
+      {:else if tab === "bilan"}
+        <Summary />
+      {/if}
 
   {#if tab === "ranger" && current}
     <section class="preview" aria-label="Aperçu du rangement">
@@ -403,11 +487,13 @@
       {/if}
     </section>
   {/if}
+    </main>
+  </div>
 </div>
 
 <style>
   .shell {
-    max-width: 72rem;
+    max-width: 80rem;
     margin: 0 auto;
     padding: 0 1rem 6rem;
   }
@@ -416,10 +502,114 @@
     -webkit-user-select: none;
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
-    padding: 0.9rem 0;
+    padding: 0.75rem 0;
     border-bottom: 1px solid var(--color-rule);
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  /* Coin « Mon Mac » : séparé du rangement, toujours visible. */
+  .mac-corner {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.5rem 0.85rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+    text-align: left;
+    white-space: normal;
+  }
+  .mac-corner:hover,
+  .mac-corner.active {
+    border-color: var(--color-accent);
+  }
+  .mac-label {
+    font-family: var(--font-display);
+    font-weight: 600;
+    color: var(--color-accent);
+    white-space: nowrap;
+  }
+  .mac-values {
+    display: flex;
+    gap: 0.25rem 0.9rem;
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .mac-values > span {
+    white-space: nowrap;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  .side {
+    position: sticky;
+    top: 0;
+    padding: 1.25rem 0;
+  }
+  .side-label {
+    margin: 1rem 0 0.3rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+  .side-label:first-child {
+    margin-top: 0;
+  }
+  .side button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: none;
+    border-left: 2px solid transparent;
+    border-radius: 0;
+    color: var(--color-ink-2);
+    padding: 0.4rem 0.75rem;
+  }
+  .side button:hover {
+    color: var(--color-ink);
+    background: var(--color-paper-2);
+  }
+  .side button.active {
+    color: var(--color-ink);
+    font-weight: 500;
+    border-left-color: var(--color-accent);
+    background: var(--color-paper-2);
+  }
+  .main {
+    min-width: 0;
+    padding-top: 1.25rem;
+  }
+  .page-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .page-head > div {
+    flex: 1 1 22rem;
+    min-width: 0;
+  }
+  .lead {
+    margin: 0.35rem 0 0;
+    color: var(--color-ink-2);
+    max-width: 44rem;
   }
   .mark {
     font-family: var(--font-display);
@@ -443,31 +633,15 @@
     margin: 0;
   }
   h1 {
-    font-size: clamp(1.5rem, 2.5vw + 0.75rem, 2.25rem);
+    font-size: clamp(1.4rem, 1.5vw + 0.9rem, 1.9rem);
+    overflow-wrap: anywhere;
   }
   h2 {
     font-size: 1.25rem;
   }
   .pick {
-    padding: 2rem 0 1.25rem;
-  }
-  .tabs {
-    display: flex;
-    gap: 0.25rem;
-    flex-wrap: wrap;
+    padding: 0.5rem 0 0.75rem;
     border-bottom: 1px solid var(--color-rule);
-  }
-  .tabs button {
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    color: var(--color-muted);
-    padding: 0.6rem 0.75rem;
-  }
-  .tabs button.active {
-    color: var(--color-ink);
-    border-bottom-color: var(--color-accent);
   }
   .row {
     display: flex;
@@ -721,6 +895,35 @@
     align-items: baseline;
     flex-wrap: wrap;
     padding: 0.25rem 0;
+  }
+  @media (max-width: 760px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+    .side {
+      position: static;
+      padding: 0.75rem 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 0.5rem;
+      border-bottom: 1px solid var(--color-rule);
+    }
+    .side-label {
+      display: none;
+    }
+    .side ul {
+      display: contents;
+    }
+    .side button {
+      border-left: none;
+      border-bottom: 2px solid transparent;
+      padding: 0.4rem 0.5rem;
+      white-space: nowrap;
+    }
+    .side button.active {
+      border-bottom-color: var(--color-accent);
+    }
   }
   @media (max-width: 640px) {
     .group li {

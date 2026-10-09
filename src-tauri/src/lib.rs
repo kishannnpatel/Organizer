@@ -1054,6 +1054,7 @@ pub fn run() {
             assistant::history,
             assistant::reveal,
             fans::fans_read,
+            fans::mac_glance,
             fans::fans_set,
             fans::fans_auto
         ])

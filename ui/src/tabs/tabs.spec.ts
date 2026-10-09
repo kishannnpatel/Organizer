@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
+import EmptyFolders from "./EmptyFolders.svelte";
 import FansTab from "./FansTab.svelte";
 import HistoryTab from "./HistoryTab.svelte";
 import DiskUsage from "./DiskUsage.svelte";
@@ -306,5 +307,48 @@ describe("onglets", () => {
     expect(sliders.map((s) => [s.min, s.max])).toEqual([["1200", "6000"], ["1200", "5800"]]);
     const applyButton = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Appliquer cette vitesse"));
     expect(applyButton?.disabled).toBe(true);
+  });
+
+  it("dossiers vides : trouvés, décochables, envoyés à la corbeille ; chaque chemin s'ouvre d'un clic", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "empty_folders"
+        ? [
+            { path: "Vide", modified: "2026-10-09" },
+            { path: "Ancien projet/maquettes", modified: "2025-01-02" },
+          ]
+        : command === "act"
+          ? DONE
+          : null,
+    );
+    const view = await render(EmptyFolders);
+    click(view, "Chercher les dossiers vides");
+    await settle();
+    expect(view.textContent).toContain("Ancien projet/maquettes/");
+    click(view, "Vide/");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("open_path", { path: "/tmp/demo/Vide" });
+    view.querySelector<HTMLInputElement>('input[aria-label="Mettre Vide à la corbeille"]')?.click();
+    await settle();
+    click(view, "Mettre à la corbeille (1)");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("act", {
+      root: "/tmp/demo",
+      actions: [{ kind: "trash", path: "Ancien projet/maquettes" }],
+      twice: false,
+    });
+  });
+
+  it("dossiers oubliés : le seuil se règle aussi en mois", async () => {
+    invoke.mockResolvedValue([]);
+    const view = await render(Forgotten);
+    const select = view.querySelector("select");
+    if (!select) throw new Error("sélecteur absent");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["1 mois", "3 mois", "6 mois", "1 an", "2 ans", "3 ans", "5 ans", "10 ans"]);
+    select.value = "3";
+    select.dispatchEvent(new Event("change"));
+    await settle();
+    click(view, "Chercher les dossiers oubliés");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("forgotten", { root: "/tmp/demo", months: 3 });
   });
 });

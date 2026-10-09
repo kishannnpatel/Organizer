@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
   import { act, watchStart, watchStop, type ActResult, type NewFile } from "../lib/api";
@@ -68,7 +69,7 @@
     <ul class="cards">
       {#each arrived as item (item.path)}
         <li class="card">
-          <span class="mono"><span class="strong">{item.path}</span> → {item.to}</span>
+          <span class="mono"><span class="strong"><PathLink path={item.path} root={watchedRoot} /></span> → {item.to}</span>
           <span class="choices">
             <button class="primary" onclick={() => file([item])}>Ranger</button>
             <button onclick={() => leave(item)}>Laisser</button>

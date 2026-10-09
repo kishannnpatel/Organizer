@@ -24,6 +24,8 @@
   import { formatSize, groupBy, plural } from "./lib/format";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
+  import EmptyFolders from "./tabs/EmptyFolders.svelte";
+  import PathLink from "./lib/PathLink.svelte";
   import HistoryTab from "./tabs/HistoryTab.svelte";
   import Duplicates from "./tabs/Duplicates.svelte";
   import Forgotten from "./tabs/Forgotten.svelte";
@@ -42,6 +44,7 @@
     | "recherche"
     | "doublons"
     | "oublies"
+    | "vides"
     | "sensibles"
     | "disque"
     | "regles"
@@ -56,7 +59,8 @@
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers du dossier.", folder: true },
     doublons: { title: "Doublons", lead: "Fichiers identiques octet par octet : on garde le plus ancien.", folder: true },
-    oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
+    oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des mois ou des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
+    vides: { title: "Dossiers vides", lead: "Des dossiers qui ont un nom mais rien dedans : les trouver et les mettre à la corbeille.", folder: true },
     sensibles: { title: "Documents sensibles", lead: "IBAN, cartes bancaires et mots de passe qui traînent.", folder: true },
     disque: { title: "Espace disque", lead: "Ce qui prend de la place dans le dossier, mesuré.", folder: true },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
@@ -68,7 +72,7 @@
   const MENU: { label: string; pages: [PageId, string][] }[] = [
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
     { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
-    { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
+    { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Réglages", pages: [["regles", "Règles et apprentissage"], ["bilan", "Bilan"]] },
   ];
 
@@ -213,7 +217,6 @@
   <header class="topbar">
     <div class="brand">
       <span class="mark">Organizer</span>
-      <span class="tag">rien ne bouge sans ton accord · tout s'annule</span>
     </div>
     <button
       class="mac-corner"
@@ -318,6 +321,8 @@
         <NewFiles {root} />
       {:else if tab === "oublies"}
         <Forgotten {root} />
+      {:else if tab === "vides"}
+        <EmptyFolders {root} />
       {:else if tab === "doublons"}
         <Duplicates {root} />
       {:else if tab === "sensibles"}
@@ -364,7 +369,7 @@
                   onchange={() => flip(unchecked, row.index)}
                   aria-label={`Ranger ${row.from}`}
                 />
-                <span class="before mono">{row.from}</span>
+                <span class="before mono"><PathLink path={row.from} root={current.root} /></span>
                 <span class="arrow" aria-hidden="true">→</span>
                 <span class="after mono">
                   {#if overrides.has(row.index)}{overrides.get(row.index)}/{row.from.split("/").pop()} <span class="pill">corrigé</span>{:else}{row.to}{/if}
@@ -407,7 +412,7 @@
           <summary>Laissés en place ({notProposed.length}) — et pourquoi</summary>
           <ul>
             {#each notProposed as item, i (i)}
-              <li><span class="mono">{item.path}</span> <span class="muted">— {item.detail}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={current.root} /></span> <span class="muted">— {item.detail}</span></li>
             {/each}
           </ul>
         </details>
@@ -432,7 +437,7 @@
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">
           {#each [...outcome.data.failed, ...outcome.data.refused] as item, i (i)}
-            <li><span class="mono">{item.path}</span> <span class="danger-text">— {item.detail}</span></li>
+            <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="danger-text">— {item.detail}</span></li>
           {/each}
         </ul>
       {/if}
@@ -442,13 +447,13 @@
         {#each movedGroups as [folder, items] (folder)}
           <div class="report-group">
             <div class="report-head">
-              <span class="folder">{folder || "(racine)"}/</span>
+              <span class="folder"><PathLink path={folder} root={outcome.data.root} label={`${folder || "(racine)"}/`} /></span>
               <span class="muted small">{plural(items.length, "fichier")}</span>
               <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", items[0]?.detail ?? ""))}>Montrer dans le Finder</button>
             </div>
             <ul>
               {#each items as item, i (i)}
-                <li class="mono small">{item.detail.split("/").pop()} <span class="muted">← {item.path}</span></li>
+                <li class="mono small"><PathLink path={item.detail} root={outcome.data.root} label={item.detail.split("/").pop()} /> <span class="muted">← {item.path}</span></li>
               {/each}
             </ul>
           </div>
@@ -460,7 +465,7 @@
         <ul>
           {#each leftApps as item, i (i)}
             <li class="report-line">
-              <span class="mono small">{join(outcome.data.root, item.path)}</span>
+              <span class="mono small"><PathLink path={join(outcome.data.root, item.path)} /></span>
               <button class="link small" onclick={() => show(join(outcome?.data.root ?? "", item.path))}>Montrer</button>
             </li>
           {/each}
@@ -471,7 +476,7 @@
           <summary>Laissés à leur place ({leftOthers.length}) — et pourquoi</summary>
           <ul>
             {#each leftOthers as item, i (i)}
-              <li><span class="mono">{item.path}</span> <span class="muted">— {item.detail}</span></li>
+              <li><span class="mono"><PathLink path={item.path} root={outcome.data.root} /></span> <span class="muted">— {item.detail}</span></li>
             {/each}
           </ul>
         </details>
@@ -616,13 +621,6 @@
     font-weight: 600;
     letter-spacing: var(--tracking-tight);
     color: var(--color-ink);
-  }
-  .tag {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--color-muted);
-    flex: 1;
-    min-width: 0;
   }
   h1,
   h2 {

@@ -1,10 +1,14 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { act, forgotten, type ActResult, type ForgottenRow } from "../lib/api";
   import { formatSize, plural } from "../lib/format";
   import ActOutcome from "./ActOutcome.svelte";
 
   let { root }: { root: string } = $props();
-  let years = $state(2);
+  /** Seuils proposés, en mois. */
+  const THRESHOLDS = [1, 3, 6, 12, 24, 36, 60, 120];
+  let months = $state(24);
+  const label = (m: number) => (m < 12 ? `${m} mois` : plural(m / 12, "an"));
   let rows = $state<ForgottenRow[] | null>(null);
   let choice = $state<Record<string, "keep" | "archive" | "trash">>({});
   let error = $state("");
@@ -15,7 +19,7 @@
     error = "";
     result = null;
     busy = true;
-    const r = await forgotten(root, years);
+    const r = await forgotten(root, months);
     busy = false;
     if (r.ok) {
       rows = r.value;
@@ -40,8 +44,8 @@
 <div class="tab">
   <div class="row">
     <label class="check">Rien ouvert depuis
-      <select bind:value={years}>
-        {#each [1, 2, 3, 5, 10] as y (y)}<option value={y}>{plural(y, "an")}</option>{/each}
+      <select bind:value={months}>
+        {#each THRESHOLDS as m (m)}<option value={m}>{label(m)}</option>{/each}
       </select>
     </label>
     <button class="primary" onclick={analyse} disabled={busy || root.trim() === ""}>Chercher les dossiers oubliés</button>
@@ -53,7 +57,7 @@
       {#each rows as row (row.path)}
         <li class="card">
           <div>
-            <span class="mono strong">{row.path}/</span>
+            <span class="mono strong"><PathLink path={row.path} {root} label={`${row.path}/`} /></span>
             <p class="muted small">
               {plural(row.files, "fichier")} · {formatSize(row.bytes)} · dernière utilisation {row.last_used}
               <br />source : {row.source}{row.protected ? " · contient des documents protégés : jamais de corbeille" : ""}

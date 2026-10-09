@@ -1,6 +1,7 @@
 //! Analyses en lecture seule sur le jeu de démo : dossiers oubliés, doublons, documents
 //! sensibles (features/sensible.feature), espace disque, recherche (features/recherche.feature).
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -136,5 +137,37 @@ fn searching_by_meaning_finds_the_energy_bill() -> TestResult {
         vec!["Facture EDF mars.pdf"]
     );
     assert!(search(&root, &rules, "  ")?.is_empty());
+    Ok(())
+}
+
+// « Un dossier avec un nom mais vide : le trouver, puis le supprimer » (corbeille).
+#[test]
+fn empty_folders_are_found_top_most_only_and_never_in_forbidden_zones() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let rules = rules_for(&root)?;
+    for sub in [
+        "Vide",
+        "Vide imbriqué/a/b",
+        "Plein/sous",
+        "Seulement Finder",
+        "projet/vide",
+        "projet/.git",
+        ".cache/vide",
+    ] {
+        fs::create_dir_all(root.join(sub))?;
+    }
+    fs::write(root.join("Plein/sous/note.txt"), "x")?;
+    fs::write(root.join("Seulement Finder/.DS_Store"), "")?;
+    fs::write(root.join("fichier.txt"), "x")?;
+
+    let found = organizer_core::analysis::empty_folders(&root, &rules)?;
+
+    assert_eq!(
+        names(found.into_iter().map(|f| f.path)),
+        vec!["Seulement Finder", "Vide", "Vide imbriqué"]
+    );
     Ok(())
 }

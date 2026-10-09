@@ -527,8 +527,12 @@ fn judge(
                 ));
             };
             let min = Duration::from_secs(u64::from(ctx.config.trash_min_age_days) * 86_400);
+            // Un dossier vide ne contient aucun travail : le délai de 30 jours ne s'applique pas.
+            // L'exécuteur remesure son contenu juste avant d'agir (un fichier arrivé entre-temps
+            // fait échouer la mise à la corbeille).
+            let empty_folder = content.is_dir && is_empty_folder(path);
             // Une date dans le futur compte comme « à l'instant ».
-            if now.duration_since(newest).unwrap_or(Duration::ZERO) < min {
+            if !empty_folder && now.duration_since(newest).unwrap_or(Duration::ZERO) < min {
                 return refuse(PolicyReason::RecentlyModified {
                     path: path.clone(),
                     min_days: ctx.config.trash_min_age_days,
@@ -699,6 +703,27 @@ fn inspect(
         summary,
         protected,
     })
+}
+
+/// Fichiers que le système dépose tout seul dans un dossier (réglages d'affichage du Finder
+/// ou de l'Explorateur) : ils ne rendent pas un dossier « plein ».
+pub const SYSTEM_CLUTTER: [&str; 4] = [".DS_Store", ".localized", "Thumbs.db", "desktop.ini"];
+
+/// Vrai si `path` est un dossier qui ne contient, à toutes profondeurs, que des dossiers et
+/// des fichiers déposés par le système. Un lien, un fichier illisible : pas vide.
+pub fn is_empty_folder(path: &Path) -> bool {
+    WalkDir::new(path)
+        .follow_links(false)
+        .into_iter()
+        .all(|entry| {
+            entry.is_ok_and(|e| {
+                e.file_type().is_dir()
+                    || (e.file_type().is_file()
+                        && SYSTEM_CLUTTER
+                            .iter()
+                            .any(|name| e.file_name() == std::ffi::OsStr::new(name)))
+            })
+        })
 }
 
 /// Catégorie protégée d'un dossier, d'après son seul nom (« Impôts », « Sauvegardes »…).

@@ -165,6 +165,9 @@ pub fn generate(dir: &Path, seed: u64) -> io::Result<DemoSummary> {
             .into(),
         &mut rng,
     )?;
+    // Des dossiers qui ont un nom mais rien dedans.
+    fs::create_dir_all(dir.join("Dossier vide"))?;
+    fs::create_dir_all(dir.join("Projet abandonné/maquettes"))?;
     Ok(DemoSummary { files, traps: 2 })
 }
 

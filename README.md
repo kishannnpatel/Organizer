@@ -8,6 +8,10 @@ ventilateur toi-même. Application de bureau Tauri v2 : cœur Rust, interface Sv
 
 ![Ranger un dossier : menu des fichiers à gauche, coin « Mon Mac » en haut à droite](captures/26-nouvelle-interface-ranger.jpg)
 
+Chaque chemin affiché (dossier, fichier, photo…) est **cliquable** : un dossier s'ouvre dans le
+Finder, un document ou une image avec son application habituelle ; un programme, un script ou
+un installeur est seulement montré dans le Finder, jamais lancé.
+
 L'interface a deux espaces bien séparés : **les fichiers**, dans le menu de gauche rangé par
 intention (Ranger · Retrouver · Faire le ménage · Réglages), et **le Mac**, dans le coin en haut
 à droite, toujours visible (température, ventilateur, batterie en direct) ; un clic ouvre le
@@ -43,7 +47,8 @@ application `Calculette.app` et des notes où l'IA retrouvera une phrase).
 | Demander à l'IA | « où est ma facture EDF ? », « quel fichier contient « code wifi » ? », « où sont mes applications ? », « où est passé contrat.docx ? » — cherche dans les noms, **dans le contenu** (texte, CSV, JSON, Word, Excel, PowerPoint, OpenDocument ; PDF et images via Spotlight), dans l'historique des rangements ; bouton « Montrer » dans le Finder |
 | Où sont mes fichiers | historique permanent : chaque fichier rangé, archivé, mis à la corbeille ou remis en place, avec sa place actuelle ; applications et éléments laissés en place à part |
 | Nouveaux fichiers | surveille le dossier : chaque fichier arrivé est proposé (téléchargements en cours `.crdownload`, `.part`… ignorés) — rien ne bouge sans clic |
-| Dossiers oubliés | dossiers dont rien n'a servi depuis N ans (date d'accès ou de modification, la source est affichée) → garder, archiver en `.zip` vérifié, ou corbeille |
+| Dossiers oubliés | dossiers dont rien n'a servi depuis 1, 3 ou 6 mois, ou 1 à 10 ans (date d'accès ou de modification, la source est affichée) → garder, archiver en `.zip` vérifié, ou corbeille |
+| Dossiers vides | dossiers qui ont un nom mais rien dedans (ou seulement des sous-dossiers vides et le `.DS_Store` du Finder) → corbeille d'un clic, annulable ; jamais dans un dépôt git, des dépendances ou un dossier caché |
 | Doublons | taille, puis empreinte, puis comparaison octet par octet ; on garde le plus ancien, les copies vont à la corbeille après confirmation et seulement si les politiques l'acceptent |
 | Documents sensibles | IBAN (clé mod 97), cartes (Luhn), clés et secrets → proposés dans « Documents sensibles/ » |
 | Espace disque | ce qui prend de la place, mesuré (pas estimé) |
@@ -92,7 +97,7 @@ d'abord.
 | Tout s'annule | journal écrit **avant** chaque action ; annulation fichier par fichier |
 | Rien n'est perdu sur crash | reprise au démarrage ; testé en **tuant réellement** le processus en plein lot |
 | Zones intouchables | système, `~/Library`, applications, dépôts git, `node_modules`, environnements virtuels, paquets macOS, bibliothèques Photos/Musique, fichiers cachés |
-| Politiques non contournables | l'exécuteur n'accepte qu'un `ApprovedBatch` que seule la revue des politiques sait construire (test `compile_fail`) ; pas de corbeille avant 30 jours ni pour photos, papiers, code, sauvegardes |
+| Politiques non contournables | l'exécuteur n'accepte qu'un `ApprovedBatch` que seule la revue des politiques sait construire (test `compile_fail`) ; pas de corbeille avant 30 jours (sauf un dossier vide, qui ne contient aucun travail) ni pour photos, papiers, code, sauvegardes |
 | Course entre aperçu et exécution | identité (inode, taille, date) et contenu revérifiés au moment d'agir ; lien symbolique planté → refus |
 | L'IA ne peut rien casser | ses outils ne font que chercher et lire ; un outil inventé est refusé ; 6 allers-retours au plus ; testé avec un faux Claude qui demande `supprimer_fichier` |
 | Retrouver ses fichiers plus tard | la place actuelle de chaque fichier est recalculée à partir du journal (rangé → annulé → rangé à nouveau : testé) |
@@ -119,7 +124,8 @@ Preuves dans [captures/](captures) : l'app en marche (01 à 04, puis 09 à 17 : 
 refusés par une politique, documents sensibles, espace disque, nouveaux fichiers, dossiers
 oubliés, recherche, règles, bilan ; 18 à 24 : ventilateur, rapport après rangement avec les
 applications, l'IA qui trouve un fichier par son contenu, les applications, une facture
-rangée, l'historique ; 25 et 26 : la nouvelle interface, contrôle du Mac et rangement), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
+rangée, l'historique ; 25 et 26 : la nouvelle interface, contrôle du Mac et rangement ; 27 :
+dossiers vides mis à la corbeille), le filet qui tourne (05), le hook qui refuse un commit dangereux (06),
 l'historique par incrément (07), les failles trouvées par les agents relecteurs puis
 corrigées (08).
 

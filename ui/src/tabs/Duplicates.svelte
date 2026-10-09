@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { act, duplicates, type ActResult, type DuplicateRow } from "../lib/api";
   import { formatSize, plural } from "../lib/format";
   import ActOutcome from "./ActOutcome.svelte";
@@ -41,8 +42,8 @@
         {#each groups as g (g.keep)}
           <li class="card">
             <div>
-              <p class="small">On garde <span class="mono strong">{g.keep}</span> (le plus ancien)</p>
-              {#each g.copies as c (c)}<p class="small mono danger-text">corbeille : {c}</p>{/each}
+              <p class="small">On garde <span class="mono strong"><PathLink path={g.keep} {root} /></span> (le plus ancien)</p>
+              {#each g.copies as c (c)}<p class="small mono danger-text">corbeille : <PathLink path={c} {root} /></p>{/each}
             </div>
             <span class="muted small">{formatSize(g.size)}</span>
           </li>

@@ -387,3 +387,78 @@ pub fn reveal(path: String) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| format!("Impossible d'ouvrir le gestionnaire de fichiers : {e}"))
 }
+
+/// Extensions qui lancent un programme : on les montre dans le Finder au lieu de les ouvrir,
+/// pour qu'un clic sur un chemin ne puisse jamais exécuter quoi que ce soit.
+const RUNNABLE: [&str; 22] = [
+    "app",
+    "command",
+    "sh",
+    "zsh",
+    "bash",
+    "tool",
+    "pkg",
+    "mpkg",
+    "dmg",
+    "exe",
+    "msi",
+    "bat",
+    "cmd",
+    "ps1",
+    "jar",
+    "scpt",
+    "applescript",
+    "workflow",
+    "terminal",
+    "py",
+    "deb",
+    "appimage",
+];
+
+/// Ouvre un dossier (Finder) ou un document avec son application habituelle ; un programme,
+/// un installeur ou un script est seulement montré dans le Finder. Ne modifie rien.
+#[tauri::command(async)]
+pub fn open_path(path: String) -> Result<(), String> {
+    let path = PathBuf::from(path);
+    let meta = std::fs::symlink_metadata(&path)
+        .ok()
+        .filter(|_| path.is_absolute())
+        .ok_or("Ce fichier n'existe plus à cet endroit.")?;
+    let extension = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let runnable = RUNNABLE.contains(&extension.as_str());
+    if meta.file_type().is_symlink() || runnable {
+        return reveal(path.to_string_lossy().into_owned());
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("/usr/bin/open");
+        c.arg(&path);
+        c
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(&path);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&path);
+        c
+    };
+    command
+        .status()
+        .map(|_| ())
+        .map_err(|e| format!("Impossible d'ouvrir : {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_or_relative_path_is_refused_before_anything_runs() {
+        assert!(open_path("/chemin/qui/n/existe/pas.pdf".into()).is_err());
+        assert!(open_path("relatif.pdf".into()).is_err());
+        assert!(reveal("relatif.pdf".into()).is_err());
+    }
+}

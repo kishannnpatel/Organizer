@@ -129,9 +129,18 @@ export interface ActResult {
   needs_second_confirmation: boolean;
 }
 
-/** Dossiers dont rien n'a servi depuis `years` ans. */
-export const forgotten = (root: string, years: number) =>
-  call<ForgottenRow[]>("forgotten", { root, years });
+/** Dossiers dont rien n'a servi depuis `months` mois. */
+export const forgotten = (root: string, months: number) =>
+  call<ForgottenRow[]>("forgotten", { root, months });
+
+/** Dossier vide (chemin relatif au dossier choisi). */
+export interface EmptyRow {
+  path: string;
+  modified: string;
+}
+
+/** Dossiers vides, les plus hauts seulement. */
+export const emptyFolders = (root: string) => call<EmptyRow[]>("empty_folders", { root });
 /** Doublons exacts. */
 export const duplicates = (root: string) => call<DuplicateRow[]>("duplicates", { root });
 /** Documents sensibles qui traînent. */
@@ -297,3 +306,6 @@ export interface Glance {
 
 /** Température, batterie et ventilateurs, en lecture seule. */
 export const macGlance = () => call<Glance>("mac_glance");
+
+/** Ouvre un dossier ou un document ; un programme est seulement montré dans le Finder. */
+export const openPath = (path: string) => call<null>("open_path", { path });

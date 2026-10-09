@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { disk, type Disk } from "../lib/api";
   import { formatSize, plural } from "../lib/format";
 
@@ -33,13 +34,13 @@
     <h3>Plus gros dossiers</h3>
     <ul class="bars">
       {#each usage.largest_folders as [name, bytes] (name)}
-        <li><span class="mono">{name}/</span><span class="bar"><span style:width="{share(bytes)}%"></span></span><span class="mono small">{formatSize(bytes)}</span></li>
+        <li><span class="mono"><PathLink path={name} {root} label={`${name}/`} /></span><span class="bar"><span style:width="{share(bytes)}%"></span></span><span class="mono small">{formatSize(bytes)}</span></li>
       {/each}
     </ul>
     <h3>Plus gros fichiers</h3>
     <ul class="bars">
       {#each usage.largest_files as [name, bytes] (name)}
-        <li><span class="mono">{name}</span><span class="bar"><span style:width="{share(bytes)}%"></span></span><span class="mono small">{formatSize(bytes)}</span></li>
+        <li><span class="mono"><PathLink path={name} {root} /></span><span class="bar"><span style:width="{share(bytes)}%"></span></span><span class="mono small">{formatSize(bytes)}</span></li>
       {/each}
     </ul>
   {/if}

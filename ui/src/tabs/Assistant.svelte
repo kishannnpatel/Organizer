@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   /* Assistant : on lui demande où est un fichier, ou quel fichier contient un texte.
      Il ne fait que chercher et lire ; Claude n'est appelé qu'avec la clé et l'accord de l'utilisateur. */
   import {
@@ -157,7 +158,7 @@
             <li class="card">
               <div class="what">
                 <span class="strong">{f.name}</span>
-                <span class="mono muted">{f.path}</span>
+                <span class="mono muted"><PathLink path={f.path} /></span>
                 <span class="small">{f.detail} <span class="pill">{SOURCES[f.source] ?? f.source}</span></span>
               </div>
               {#if !f.detail.includes("à la corbeille")}

@@ -414,6 +414,75 @@ pub fn disk_usage(root: &Path, rules: &ForbiddenRules) -> Result<DiskUsage, Scan
     })
 }
 
+/// Un dossier vide (ou qui ne contient que des fichiers déposés par le système).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmptyFolder {
+    pub path: PathBuf,
+    pub modified: Option<SystemTime>,
+}
+
+/// Dossiers vides de `root`, les plus hauts seulement (« A/B/ » vides → « A » seul). Jamais
+/// la racine, jamais dans une zone interdite (dépôt git, dépendances, dossier caché…) : un
+/// dossier qui en contient une n'est pas vide.
+pub fn empty_folders(root: &Path, rules: &ForbiddenRules) -> Result<Vec<EmptyFolder>, ScanError> {
+    let root = scan(root, rules, Depth::TopLevel)?.root;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    // Dossiers qui contiennent quelque chose (directement ou plus bas).
+    let mut busy: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    let mark = |path: &Path, busy: &mut std::collections::BTreeSet<PathBuf>| {
+        for ancestor in path.ancestors() {
+            if ancestor == root || !busy.insert(ancestor.to_path_buf()) {
+                break;
+            }
+        }
+    };
+    let mut walker = walkdir::WalkDir::new(&root)
+        .follow_links(false)
+        .min_depth(1)
+        .into_iter();
+    while let Some(entry) = walker.next() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                // Illisible : on ne sait pas ce qu'il contient, donc ni lui ni ses parents.
+                if let Some(path) = error.path() {
+                    mark(path, &mut busy);
+                }
+                continue;
+            }
+        };
+        let path = entry.path();
+        if entry.file_type().is_dir() {
+            let forbidden = rules.check(&path.to_string_lossy()).is_some()
+                || !matches!(content_rule(path, rules.platform()), Ok(None));
+            if forbidden {
+                mark(path, &mut busy);
+                walker.skip_current_dir();
+            } else {
+                dirs.push(path.to_path_buf());
+            }
+        } else {
+            let clutter = entry.file_type().is_file()
+                && crate::policy::SYSTEM_CLUTTER
+                    .iter()
+                    .any(|name| entry.file_name() == std::ffi::OsStr::new(name));
+            if !clutter {
+                mark(path, &mut busy);
+            }
+        }
+    }
+    let empty: std::collections::BTreeSet<PathBuf> =
+        dirs.into_iter().filter(|d| !busy.contains(d)).collect();
+    Ok(empty
+        .iter()
+        .filter(|d| d.parent().is_none_or(|p| !empty.contains(p)))
+        .map(|d| EmptyFolder {
+            path: d.clone(),
+            modified: fs::symlink_metadata(d).and_then(|m| m.modified()).ok(),
+        })
+        .collect())
+}
+
 /// Rapprochements de sens simples pour la recherche (sans IA, sans réseau).
 const SYNONYMS: [(&str, &[&str]); 8] = [
     ("energie", &["electricite", "edf", "gaz"]),

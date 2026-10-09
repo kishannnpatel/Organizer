@@ -197,3 +197,43 @@ fn a_cloud_file_that_is_not_downloaded_is_left_alone() -> TestResult {
     ));
     Ok(())
 }
+
+// Un dossier vide ne contient aucun travail : il peut aller à la corbeille tout de suite ;
+// un dossier récent qui contient un fichier, non.
+#[test]
+fn an_empty_folder_can_be_trashed_at_once_but_not_a_recent_full_one() -> TestResult {
+    let (_dir, root, rules) = sandbox()?;
+    fs::create_dir_all(root.join("Vide/sous-dossier"))?;
+    fs::write(root.join("Vide/.DS_Store"), "")?;
+    fs::create_dir_all(root.join("Récent"))?;
+    fs::write(root.join("Récent/brouillon.txt"), "travail du jour")?;
+    let trash = |name: &str| Action::Trash {
+        path: root.join(name),
+        identity: None,
+    };
+
+    let empty = judge(
+        &root,
+        &rules,
+        &NoCloud,
+        trash("Vide"),
+        Origin::User,
+        Consent::Validated,
+    );
+    assert_eq!(empty.approved.actions().len(), 1, "{:?}", empty.refused);
+
+    let full = judge(
+        &root,
+        &rules,
+        &NoCloud,
+        trash("Récent"),
+        Origin::User,
+        Consent::Validated,
+    );
+    assert!(full.approved.actions().is_empty());
+    assert!(matches!(
+        full.refused[0].reason,
+        PolicyReason::RecentlyModified { .. }
+    ));
+    Ok(())
+}

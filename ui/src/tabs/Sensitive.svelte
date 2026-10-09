@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { act, sensitive, type ActResult, type Item } from "../lib/api";
   import ActOutcome from "./ActOutcome.svelte";
 
@@ -43,7 +44,7 @@
     {#if found.length === 0}<p class="empty">Aucun document sensible qui traîne.</p>{:else}
       <ul class="cards">
         {#each found as f (f.path)}
-          <li class="card"><span class="mono strong">{f.path}</span><span class="danger-text small">{f.detail}</span></li>
+          <li class="card"><span class="mono strong"><PathLink path={f.path} {root} /></span><span class="danger-text small">{f.detail}</span></li>
         {/each}
       </ul>
       <button class="primary" onclick={protect} disabled={busy}>Ranger dans « Documents sensibles »</button>

@@ -32,3 +32,16 @@ Feature: Dossiers oubliés
     Given j'ai coché 60 éléments à mettre à la corbeille
     When je clique sur "Appliquer"
     Then un récapitulatif me demande une seconde confirmation
+
+  Scenario: Dossiers vides
+    Given un dossier "Projet abandonné/maquettes" sans aucun fichier
+    And un dossier "Seulement Finder" qui ne contient qu'un ".DS_Store"
+    When je cherche les dossiers vides
+    Then je vois "Projet abandonné" et "Seulement Finder", jamais un dossier d'un dépôt git ni un dossier caché
+    When je les mets à la corbeille
+    Then ils vont dans la corbeille du système, même créés aujourd'hui, et « Annuler » les remet en place
+
+  Scenario: Un fichier arrivé entre-temps sauve le dossier
+    Given un dossier vide proposé à la corbeille
+    When un fichier y apparaît avant que je valide
+    Then le dossier n'est pas mis à la corbeille

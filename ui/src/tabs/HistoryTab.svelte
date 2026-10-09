@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   /* « Même plus tard, je veux savoir où sont mes fichiers » : tout vient du journal. */
   import { history, reveal, type History, type HistoryRow } from "../lib/api";
 
@@ -39,7 +40,7 @@
   <li class="card">
     <div class="what">
       <span class="strong">{row.name} <span class="pill">{row.status}</span></span>
-      <span class="mono">{row.now ?? "dans la corbeille"}</span>
+      <span class="mono">{#if row.now && row.still_there}<PathLink path={row.now} />{:else}{row.now ?? "dans la corbeille"}{/if}</span>
       <span class="muted small">{row.date} · {row.detail}</span>
     </div>
     {#if row.now && row.still_there}

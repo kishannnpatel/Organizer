@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PathLink from "../lib/PathLink.svelte";
   import { search, type Item } from "../lib/api";
 
   let { root }: { root: string } = $props();
@@ -35,7 +36,7 @@
     {#if hits.length === 0}<p class="empty">Rien trouvé.</p>{/if}
     <ul class="cards">
       {#each hits as hit (hit.path)}
-        <li class="card"><span class="mono strong">{hit.path}</span><span class="muted small">{hit.detail}</span></li>
+        <li class="card"><span class="mono strong"><PathLink path={hit.path} {root} /></span><span class="muted small">{hit.detail}</span></li>
       {/each}
     </ul>
   {/if}

@@ -555,19 +555,20 @@ struct ForgottenRow {
     protected: bool,
 }
 
-/// Sous-dossiers dont rien n'a servi depuis `years` ans.
+/// Sous-dossiers dont rien n'a servi depuis `months` mois.
 #[tauri::command(async)]
 fn forgotten(
     state: tauri::State<'_, AppState>,
     root: String,
-    years: u32,
+    months: u32,
 ) -> Result<Vec<ForgottenRow>, String> {
     let root = resolve_root(&state, &root)?;
-    if !(1..=20).contains(&years) {
-        return Err("Le seuil doit être compris entre 1 et 20 ans.".into());
+    if !(1..=240).contains(&months) {
+        return Err("Le seuil doit être compris entre 1 mois et 20 ans.".into());
     }
     let rules = state.rules()?;
-    let threshold = std::time::Duration::from_secs(u64::from(years) * 365 * 86_400);
+    // Un mois = 30,44 jours (année de 365,25 jours / 12).
+    let threshold = std::time::Duration::from_secs(u64::from(months) * 2_629_800);
     let found = analysis::forgotten_folders(&root, &rules, threshold, std::time::SystemTime::now())
         .map_err(|e| e.to_string())?;
     Ok(found
@@ -584,6 +585,27 @@ fn forgotten(
             files: f.files,
             bytes: f.bytes,
             protected: f.protected,
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize)]
+struct EmptyRow {
+    path: String,
+    modified: String,
+}
+
+/// Dossiers vides (seuls les plus hauts), hors zones interdites.
+#[tauri::command(async)]
+fn empty_folders(state: tauri::State<'_, AppState>, root: String) -> Result<Vec<EmptyRow>, String> {
+    let root = resolve_root(&state, &root)?;
+    let rules = state.rules()?;
+    let found = analysis::empty_folders(&root, &rules).map_err(|e| e.to_string())?;
+    Ok(found
+        .into_iter()
+        .map(|f| EmptyRow {
+            path: relative(&root, &f.path),
+            modified: f.modified.map(day).unwrap_or_else(|| "—".into()),
         })
         .collect())
 }
@@ -1034,6 +1056,7 @@ pub fn run() {
             undo,
             create_demo,
             forgotten,
+            empty_folders,
             duplicates,
             sensitive,
             disk,
@@ -1053,6 +1076,7 @@ pub fn run() {
             assistant::assistant_forget_key,
             assistant::history,
             assistant::reveal,
+            assistant::open_path,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

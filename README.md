@@ -25,7 +25,7 @@ npm run audit        # failles connues des dépendances (npm + RustSec)
 ```
 
 Pour essayer sans risque : **« Créer un dossier de démo en désordre »** dans l'app.
-Déroulé d'une démo de 2 minutes : [docs/DEMO.md](docs/DEMO.md).
+Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo de 2 minutes : [docs/DEMO.md](docs/DEMO.md).
 
 ## Ce qu'elle fait
 

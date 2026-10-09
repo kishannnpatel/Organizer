@@ -19,13 +19,21 @@ fn an_mcp_client_gets_a_plan_but_cannot_execute_it() -> TestResult {
         root.join("rib.txt"),
         "IBAN FR76 3000 6000 0112 3456 7890 189",
     )?;
+    // Chemin échappé en JSON : sous Windows, il contient des « \\ ».
     let folder = root.to_string_lossy();
+    let call = |id: u32, tool: &str| {
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": tool, "arguments": { "folder": folder } }
+        })
+        .to_string()
+    };
     let requests = [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#.to_owned(),
         r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_owned(),
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.to_owned(),
-        format!(r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"plan_folder","arguments":{{"folder":"{folder}"}}}}}}"#),
-        format!(r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"apply_plan","arguments":{{"folder":"{folder}"}}}}}}"#),
+        call(3, "plan_folder"),
+        call(4, "apply_plan"),
     ];
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_organizer"))

@@ -400,8 +400,34 @@ const EN: Record<string, string> = {
   "Ce que l'application garde sur cet ordinateur, et comment tout effacer.": "What the app keeps on this computer, and how to erase it all.",
   "Ce qui sort de ton ordinateur": "What leaves your computer",
   "Rien n'est envoyé à l'auteur de l'application, ni à aucun serveur : il n'y en a pas.": "Nothing is sent to the app's author or to any server: there is none.",
-  "Seule exception : si tu branches Claude avec ta clé et coches l'accord, ta question, des chemins et de courts extraits partent chez Anthropic. Jamais l'extrait d'un document sensible.":
-    "Only exception: if you connect Claude with your key and tick the consent box, your question, paths and short excerpts go to Anthropic. Never an excerpt of a sensitive document.",
+  "Seule exception : si tu branches Claude avec ta clé et coches l'accord, ta question et des chemins de fichiers partent chez Anthropic (États-Unis). Jamais le contenu d'un fichier, et un document sensible n'est même pas nommé.":
+    "Only exception: if you connect Claude with your key and tick the consent box, your question and file paths go to Anthropic (United States). Never a file's content, and a sensitive document is not even named.",
+  "Tes droits (RGPD)": "Your rights (GDPR)",
+  "Responsable du traitement :": "Data controller:",
+  "personne d'autre que toi. L'auteur d'Organizer ne reçoit aucune donnée : pas de compte, pas de serveur, pas de statistiques, pas de cookies, pas de publicité.":
+    "nobody but you. Organizer's author receives no data: no account, no server, no analytics, no cookies, no ads.",
+  "Finalité et minimisation :": "Purpose and minimisation:",
+  "l'app ne garde que ce qu'il faut pour annuler un rangement, dire où sont tes fichiers et retenir tes règles. Jamais le contenu de tes fichiers.":
+    "the app keeps only what it needs to undo organizing, tell where your files are and remember your rules. Never your files' content.",
+  "Durée de conservation :": "Retention:",
+  "tant que tu ne l'effaces pas ; tout part avec le bouton ci-dessous, ou en supprimant l'application et son dossier.":
+    "until you erase it; everything goes with the button below, or by deleting the app and its folder.",
+  "Accès (art. 15) :": "Access (art. 15):",
+  "la liste ci-dessus montre tout ce qui est gardé.": "the list above shows everything that is kept.",
+  "Portabilité (art. 20) :": "Portability (art. 20):",
+  "« Exporter mes données » crée un fichier JSON lisible avec tout cela (sauf la clé, jamais exportée).":
+    "\"Export my data\" creates a readable JSON file with all of it (except the key, never exported).",
+  "Effacement (art. 17) :": "Erasure (art. 17):",
+  "« Effacer mes données » efface tout, tout de suite.": "\"Erase my data\" erases everything, right away.",
+  "Consentement (art. 7) :": "Consent (art. 7):",
+  "l'envoi à Claude n'a lieu qu'avec ton accord explicite, que tu retires ici en un clic. Anthropic traite alors ces données selon ses propres conditions, comme destinataire choisi par toi (transfert hors UE).":
+    "sending to Claude only happens with your explicit consent, which you withdraw here in one click. Anthropic then processes this data under its own terms, as a recipient you chose (transfer outside the EU).",
+  "Exporter mes données": "Export my data",
+  "Retirer mon accord d'envoi à Claude": "Withdraw my consent to send to Claude",
+  "Où enregistrer l'export de tes données": "Where to save the export of your data",
+  "Export créé :": "Export created:",
+  "Accord retiré : plus rien ne part chez Claude. L'IA locale reste disponible.": "Consent withdrawn: nothing goes to Claude anymore. The local AI stays available.",
+  "Dossier introuvable.": "Folder not found.",
   "Les questions posées à l'IA et ses réponses ne sont enregistrées nulle part.": "Questions asked to the AI and its answers are stored nowhere.",
   "Ce que l'application garde sur cet ordinateur": "What the app keeps on this computer",
   "Dossier :": "Folder:",

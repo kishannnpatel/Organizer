@@ -393,3 +393,4 @@ export interface Privacy {
 export const privacyOverview = () => call<Privacy>("privacy_overview");
 /** Efface tout ce que l'application garde (les fichiers rangés ne bougent pas). */
 export const eraseMyData = () => call<Privacy>("erase_my_data");
+export const exportMyData = (folder: string) => call<string>("export_my_data", { folder });

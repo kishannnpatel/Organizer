@@ -1347,6 +1347,7 @@ pub fn run() {
             assistant::open_path,
             privacy::privacy_overview,
             privacy::erase_my_data,
+            privacy::export_my_data,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

@@ -52,6 +52,9 @@ Tout le détail : [docs/FONCTIONNALITES.md](docs/FONCTIONNALITES.md).
 - **Données** : rien n'est envoyé nulle part, sauf à Claude si la personne branche sa propre
   clé (rangée dans le Trousseau macOS) et coche l'accord ; même alors, aucun extrait de
   fichier ne part, et un document sensible n'est même pas nommé.
+- **RGPD** : Réglages › Confidentialité donne l'accès à tout ce qui est gardé (art. 15),
+  l'export JSON (art. 20), l'effacement immédiat (art. 17) et le retrait de l'accord Claude
+  en un clic (art. 7) ; aucun responsable de traitement autre que l'utilisateur.
 - **Relu par 3 agents** le 9 octobre : failles corrigées, points restants listés
   honnêtement dans [docs/THREATS.md](docs/THREATS.md) §4.7.
 

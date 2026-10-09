@@ -48,12 +48,15 @@ fn an_old_folder_is_forgotten_but_git_and_dependencies_never_are() -> TestResult
 
     let forgotten = forgotten_folders(&root, &rules, Duration::from_secs(2 * 365 * 86_400), later)?;
 
-    // Dix ans plus tard, les notes aussi sont oubliées ; le dépôt git, les dépendances et
-    // l'application (Calculette.app) ne le sont jamais.
-    assert_eq!(
-        names(forgotten.into_iter().map(|f| f.path)),
+    // Dix ans plus tard, les notes aussi sont oubliées ; le dépôt git et les dépendances ne
+    // le sont jamais. Sous macOS, Calculette.app est un paquet (une application) : jamais
+    // proposé ; ailleurs, ce n'est qu'un dossier ordinaire.
+    let expected = if cfg!(target_os = "macos") {
         vec!["Notes", "Vieux projet 2019"]
-    );
+    } else {
+        vec!["Calculette.app", "Notes", "Vieux projet 2019"]
+    };
+    assert_eq!(names(forgotten.into_iter().map(|f| f.path)), expected);
     Ok(())
 }
 

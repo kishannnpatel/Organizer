@@ -11,6 +11,7 @@ use organizer_os::NativeTrash;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn round_trip() -> TestResult {
     let dir = tempfile::Builder::new()
         .prefix("organizer-test-")

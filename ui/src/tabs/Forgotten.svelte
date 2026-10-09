@@ -7,6 +7,7 @@
   import PathLink from "../lib/PathLink.svelte";
   import ActOutcome from "./ActOutcome.svelte";
   import ConfirmTrash from "./ConfirmTrash.svelte";
+  import ManualTrash from "./ManualTrash.svelte";
   import ScopeBar from "./ScopeBar.svelte";
 
   /** Seuils proposés, en mois. */
@@ -36,6 +37,12 @@
   }
   analyse(null);
 
+  /** Le même choix pour tous les dossiers (jamais la corbeille pour un dossier protégé). */
+  function setAll(kind: "keep" | "archive" | "trash") {
+    if (!found) return;
+    choice = Object.fromEntries(found.rows.map((f) => [f.path, kind === "trash" && f.protected ? "archive" : kind]));
+  }
+
   async function run(twice: boolean) {
     if (!found) return;
     const actions = Object.entries(choice)
@@ -55,6 +62,7 @@
 
 <div class="tab">
   <ScopeBar scope={found?.scope ?? []} {chosen} {busy} onchange={(root) => analyse(root)} />
+  <ManualTrash ondone={() => analyse()} />
   <div class="row">
     <label class="check">{t("Rien ouvert depuis")}
       <select
@@ -74,6 +82,12 @@
   {#if found}
     {#if found.rows.length === 0}<p class="empty">{t("Aucun dossier oublié ici.")}</p>{:else}
       <h3>{t("Suggestions : {n} à archiver", { n: pl(found.rows.length, "dossier") })}</h3>
+      <div class="row all" role="group" aria-label={t("Choisir pour tous")}>
+        <span class="muted small">{t("Tout :")}</span>
+        <button class="ghost" onclick={() => setAll("keep")} disabled={busy}>{t("Garder")}</button>
+        <button class="ghost" onclick={() => setAll("archive")} disabled={busy}>{t("Archiver (.zip)")}</button>
+        <button class="ghost" onclick={() => setAll("trash")} disabled={busy}>{t("Corbeille")}</button>
+      </div>
       <ul class="cards">
         {#each found.rows as row (row.path)}
           <li class="card">
@@ -100,3 +114,15 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .all {
+    gap: 0.4rem;
+  }
+  .ghost {
+    background: transparent;
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule-2);
+    padding: 0.35rem 0.7rem;
+  }
+</style>

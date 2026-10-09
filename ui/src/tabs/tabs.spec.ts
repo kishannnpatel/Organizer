@@ -17,6 +17,8 @@ import AppearanceTab from "./AppearanceTab.svelte";
 import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
 import EmptyFolders from "./EmptyFolders.svelte";
+import ManualTrash from "./ManualTrash.svelte";
+import { open as pickDialog } from "@tauri-apps/plugin-dialog";
 import FansTab from "./FansTab.svelte";
 import HistoryTab from "./HistoryTab.svelte";
 import DiskUsage from "./DiskUsage.svelte";
@@ -451,5 +453,22 @@ describe("onglets", () => {
     expect(invoke).toHaveBeenCalledWith("undo", undefined);
     expect(target.textContent).toContain("1 élément revenu");
     expect(undone).toBe(true);
+  });
+
+  it("corbeille à la main : un dossier choisi, une confirmation, puis la corbeille (annulable)", async () => {
+    vi.mocked(pickDialog).mockResolvedValue("/Users/k/Desktop/Vieux projet");
+    invoke.mockResolvedValue(DONE);
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(ManualTrash, { target });
+    await settle();
+    click(target, "Mettre un dossier de mon choix à la corbeille");
+    await settle();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(target.textContent).toContain("Vieux projet");
+    click(target, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k/Desktop", actions: [{ kind: "trash", path: "Vieux projet" }], twice: false });
+    expect(target.textContent).toContain("Annuler");
   });
 });

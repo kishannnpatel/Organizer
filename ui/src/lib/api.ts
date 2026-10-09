@@ -79,9 +79,9 @@ export const undo = () => call<Outcome>("undo");
 export const createDemo = () => call<string>("create_demo");
 
 /** Ouvre le sélecteur de dossier du système ; `null` si l'utilisateur annule. */
-export async function pickFolder(): Promise<Result<string | null>> {
+export async function pickFolder(title = "Dossier à ranger"): Promise<Result<string | null>> {
   try {
-    const chosen = await open({ directory: true, multiple: false, title: "Dossier à ranger" });
+    const chosen = await open({ directory: true, multiple: false, title });
     return { ok: true, value: typeof chosen === "string" ? chosen : null };
   } catch (error) {
     return { ok: false, error: String(error) };

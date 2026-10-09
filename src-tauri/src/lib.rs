@@ -970,9 +970,26 @@ fn act(
         return Err("Aucun élément sélectionné.".into());
     }
     let root = resolve_root(&state, &root)?;
+    // Le dossier personnel et ses dossiers principaux (Bureau, Documents…) ne partent jamais
+    // à la corbeille ni en archive, même choisis à la main.
+    let home = resolve_root(&state, "~")?;
+    let mut main_folders = analysis::usual_folders(&home);
+    main_folders.push(home.clone());
+    let mut kept_out: Vec<Item> = Vec::new();
     let mut proposals = Vec::new();
     for request in actions {
         let path = root.join(&request.path);
+        if matches!(request.kind.as_str(), "trash" | "archive")
+            && path
+                .canonicalize()
+                .is_ok_and(|p| main_folders.iter().any(|m| m == &p))
+        {
+            kept_out.push(Item {
+                path: request.path.clone(),
+                detail: "dossier principal de ton compte : jamais à la corbeille".into(),
+            });
+            continue;
+        }
         let action = match request.kind.as_str() {
             "trash" => Action::Trash {
                 path,
@@ -997,6 +1014,14 @@ fn act(
             origin: Origin::User,
         });
     }
+    if proposals.is_empty() {
+        return Ok(ActDto {
+            done: Vec::new(),
+            failed: Vec::new(),
+            refused: kept_out,
+            needs_second_confirmation: false,
+        });
+    }
     let rules = state.rules()?;
     let cloud = NativeCloud;
     let consent = if twice {
@@ -1011,7 +1036,7 @@ fn act(
             organizer_core::policy::PolicyReason::NeedsSecondConfirmation { .. }
         )
     });
-    let refused = checked
+    let mut refused: Vec<Item> = checked
         .refused
         .iter()
         .map(|r| Item {
@@ -1024,6 +1049,7 @@ fn act(
             },
         })
         .collect();
+    refused.extend(kept_out);
     let mut guard = state
         .journal
         .lock()

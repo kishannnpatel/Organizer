@@ -389,6 +389,12 @@ const EN: Record<string, string> = {
   "Oui, à la corbeille": "Yes, to the Trash",
   Non: "No",
   "Mettre à la corbeille": "Move to Trash",
+  "Dossier à mettre à la corbeille": "Folder to move to the Trash",
+  "Dossier à ranger": "Folder to organize",
+  "Mettre « {p} » à la corbeille ? Tout reste restaurable avec « Annuler ».": "Move “{p}” to the Trash? Everything stays restorable with “Undo”.",
+  "Mettre un dossier de mon choix à la corbeille…": "Move a folder of my choice to the Trash…",
+  "Choisir pour tous": "Choose for all",
+  "Tout :": "All:",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",
@@ -447,6 +453,7 @@ const EN: Record<string, string> = {
 
 /** Messages exacts du cœur. */
 const EN_BACKEND: Record<string, string> = {
+  "dossier principal de ton compte : jamais à la corbeille": "main folder of your account: never to the Trash",
   "Aucun dossier habituel (Bureau, Documents, Téléchargements…) trouvé.": "No usual folder (Desktop, Documents, Downloads…) found.",
   "Choisis d'abord un dossier.": "Choose a folder first.",
   "Indique un chemin complet, par exemple /Users/toi/Téléchargements.": "Enter a full path, for example /Users/you/Downloads.",

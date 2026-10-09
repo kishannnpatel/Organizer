@@ -7,6 +7,7 @@
   import PathLink from "../lib/PathLink.svelte";
   import ActOutcome from "./ActOutcome.svelte";
   import ConfirmTrash from "./ConfirmTrash.svelte";
+  import ManualTrash from "./ManualTrash.svelte";
 
   let scan = $state<EmptyScan | null>(null);
   const unchecked = new SvelteSet<string>();
@@ -48,6 +49,9 @@
 </script>
 
 <div class="tab">
+  <div class="row">
+    <ManualTrash ondone={() => analyse()} />
+  </div>
   <div class="row">
     <button class="primary" onclick={analyse} disabled={busy}>{busy ? t("Recherche dans ton dossier personnel…") : t("Chercher à nouveau")}</button>
   </div>

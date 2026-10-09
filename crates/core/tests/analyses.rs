@@ -194,3 +194,50 @@ fn an_interrupted_search_never_reports_a_folder_it_did_not_finish() -> TestResul
     assert_eq!(names(found.into_iter().map(|f| f.path)), vec!["Vide"]);
     Ok(())
 }
+
+// « Montre-moi quel dossier prend de la place » : chaque sous-dossier mesuré en entier.
+#[test]
+fn every_child_is_measured_and_sorted_by_space() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    fs::create_dir_all(root.join("Vidéos/2024"))?;
+    fs::write(root.join("Vidéos/2024/film.mov"), vec![1u8; 300_000])?;
+    fs::create_dir_all(root.join("Notes"))?;
+    fs::write(root.join("Notes/a.txt"), "a")?;
+    fs::write(root.join("gros.zip"), vec![2u8; 100_000])?;
+
+    let rules = rules_for(&root)?;
+    let entries = organizer_core::analysis::space_by_child(&root, &rules, None)?;
+
+    assert_eq!(
+        names(entries.iter().map(|e| e.path.clone())),
+        vec!["Vidéos", "gros.zip", "Notes"]
+    );
+    assert!(entries[0].is_dir && entries[0].complete && entries[0].files == 1);
+    assert!(entries[0].bytes >= 300_000);
+    assert!(!entries[1].is_dir);
+    Ok(())
+}
+
+// Les zones que macOS protège (Bibliothèque, photothèque) sont listées mais jamais
+// parcourues : aucune demande d'accès aux données des autres applications.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_photo_library_is_listed_but_never_walked() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    fs::create_dir_all(root.join("Photos Library.photoslibrary/originals"))?;
+    fs::write(
+        root.join("Photos Library.photoslibrary/originals/IMG.heic"),
+        vec![0u8; 50_000],
+    )?;
+    let rules = rules_for(&root)?;
+    let entries = organizer_core::analysis::space_by_child(&root, &rules, None)?;
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].protected && entries[0].bytes == 0, "{entries:?}");
+    Ok(())
+}

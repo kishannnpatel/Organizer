@@ -12,6 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+import AppearanceTab from "./AppearanceTab.svelte";
 import Assistant from "./Assistant.svelte";
 import Duplicates from "./Duplicates.svelte";
 import EmptyFolders from "./EmptyFolders.svelte";
@@ -125,12 +126,41 @@ describe("onglets", () => {
     });
   });
 
-  it("espace disque : affiche les tailles mesurées", async () => {
-    invoke.mockResolvedValue({ total: 2048, files: 2, largest_files: [["a.mov", 2048]], largest_folders: [], by_type: [["Vidéos", 2048]] });
-    const view = await render(DiskUsage);
-    click(view, "Mesurer l'espace");
+  it("espace disque : mesuré tout seul dans le dossier personnel ; un clic descend dans un dossier", async () => {
+    invoke.mockImplementation(async (command: string, args: { path?: string | null }) => {
+      if (command === "space")
+        return args.path === "/Users/k/Movies"
+          ? { path: "/Users/k/Movies", parent: "/Users/k", home: "/Users/k", total: 2048, complete: true, entries: [{ name: "film.mov", path: "/Users/k/Movies/film.mov", bytes: 2048, files: 1, is_dir: false, hidden: false, complete: true, protected: false }] }
+          : {
+              path: "/Users/k",
+              parent: "/Users",
+              home: "/Users/k",
+              total: 4096,
+              complete: true,
+              entries: [
+                { name: "Movies", path: "/Users/k/Movies", bytes: 2048, files: 1, is_dir: true, hidden: false, complete: true, protected: false },
+                { name: ".cache", path: "/Users/k/.cache", bytes: 1024, files: 3, is_dir: true, hidden: true, complete: true, protected: false },
+                { name: "Library", path: "/Users/k/Library", bytes: 0, files: 0, is_dir: true, hidden: false, complete: true, protected: true },
+              ],
+            };
+      return { total: 2048, files: 1, largest_files: [["film.mov", 2048]], largest_folders: [], by_type: [["Vidéos", 2048]] };
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(DiskUsage, { target });
     await settle();
-    expect(view.textContent).toContain("2,0 Ko mesurés");
+    expect(invoke).toHaveBeenCalledWith("space", { path: null });
+    expect(target.textContent).toContain("4,0 Ko");
+    expect(target.textContent).toContain("caché");
+    expect(target.textContent).toContain("non mesuré");
+    click(target, "Movies/");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("space", { path: "/Users/k/Movies" });
+    expect(target.textContent).toContain("film.mov");
+    click(target, "Détail par type et plus gros fichiers");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("disk", { root: "/Users/k/Movies" });
+    expect(target.textContent).toContain("2,0 Ko mesurés");
   });
 
   it("recherche : erreur affichée si le cœur refuse", async () => {
@@ -357,5 +387,23 @@ describe("onglets", () => {
     click(view, "Chercher les dossiers oubliés");
     await settle();
     expect(invoke).toHaveBeenLastCalledWith("forgotten", { root: "/tmp/demo", months: 3 });
+  });
+
+  it("apparence : thème, couleur, police et taille s'appliquent tout de suite à toute l'app", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(AppearanceTab, { target });
+    await settle();
+    const root = document.documentElement;
+    click(target, "Sombre");
+    click(target, "Violet");
+    click(target, "Très lisible (Verdana)");
+    click(target, "Très grand");
+    await settle();
+    expect([root.dataset.theme, root.dataset.accent, root.dataset.font, root.dataset.size]).toEqual(["sombre", "violet", "lisible", "tres-grand"]);
+    expect(target.querySelector('[aria-checked="true"]')?.textContent).toContain("Sombre");
+    click(target, "Revenir aux réglages d'origine");
+    await settle();
+    expect([root.dataset.theme, root.dataset.accent, root.dataset.font, root.dataset.size]).toEqual([undefined, undefined, undefined, undefined]);
   });
 });

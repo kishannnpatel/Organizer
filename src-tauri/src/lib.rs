@@ -701,6 +701,66 @@ fn disk(state: tauri::State<'_, AppState>, root: String) -> Result<DiskDto, Stri
     })
 }
 
+#[derive(Debug, Serialize)]
+struct SpaceRow {
+    name: String,
+    path: String,
+    bytes: u64,
+    files: u64,
+    is_dir: bool,
+    hidden: bool,
+    complete: bool,
+    protected: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct SpaceDto {
+    path: String,
+    parent: Option<String>,
+    home: String,
+    total: u64,
+    entries: Vec<SpaceRow>,
+    complete: bool,
+}
+
+/// Ce qui prend de la place dans `path` (le dossier personnel si rien n'est donné), élément
+/// par élément. Lecture seule ; mesure arrêtée au bout de 40 secondes.
+#[tauri::command(async)]
+fn space(state: tauri::State<'_, AppState>, path: Option<String>) -> Result<SpaceDto, String> {
+    let dir = resolve_root(&state, path.as_deref().unwrap_or("~"))?;
+    if !dir.is_dir() {
+        return Err(format!("{} n'est pas un dossier", dir.display()));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    let entries = analysis::space_by_child(&dir, &state.rules()?, Some(deadline))
+        .map_err(|e| format!("Dossier illisible : {e}"))?;
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    Ok(SpaceDto {
+        path: dir.to_string_lossy().into_owned(),
+        parent: dir.parent().map(|p| p.to_string_lossy().into_owned()),
+        home: state.home.clone(),
+        total: entries.iter().map(|e| e.bytes).sum(),
+        complete: entries.iter().all(|e| e.complete),
+        entries: entries
+            .into_iter()
+            .map(|e| SpaceRow {
+                hidden: name(&e.path).starts_with('.'),
+                name: name(&e.path),
+                path: e.path.to_string_lossy().into_owned(),
+                bytes: e.bytes,
+                files: e.files,
+                is_dir: e.is_dir,
+                complete: e.complete,
+                protected: e.protected,
+            })
+            .collect(),
+    })
+}
+
 /// Recherche par mots, sans réseau.
 #[tauri::command(async)]
 fn search(
@@ -1076,6 +1136,7 @@ pub fn run() {
             duplicates,
             sensitive,
             disk,
+            space,
             search,
             act,
             health,

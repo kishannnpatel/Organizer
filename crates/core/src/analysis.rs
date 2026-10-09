@@ -414,6 +414,129 @@ pub fn disk_usage(root: &Path, rules: &ForbiddenRules) -> Result<DiskUsage, Scan
     })
 }
 
+/// Un élément d'un dossier et la place qu'il occupe sur le disque.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceEntry {
+    pub path: PathBuf,
+    /// Place réellement occupée (blocs alloués sous Unix, taille ailleurs).
+    pub bytes: u64,
+    pub files: u64,
+    pub is_dir: bool,
+    /// Faux si la mesure a été arrêtée avant la fin (la taille est alors un minimum).
+    pub complete: bool,
+    /// Zone que macOS protège (Bibliothèque, photothèque…) : pas mesurée, pour ne pas
+    /// déclencher de demandes d'accès aux données des autres applications.
+    pub protected: bool,
+}
+
+/// Zones jamais parcourues par la mesure : données d'applications, système, photothèques.
+fn guarded(path: &Path, rules: &ForbiddenRules) -> bool {
+    use crate::forbidden::ForbiddenReason::{AppConfig, MediaLibrary, System};
+    matches!(
+        rules.check(&path.to_string_lossy()),
+        Some(AppConfig | MediaLibrary | System)
+    )
+}
+
+fn occupied(meta: &fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.blocks().saturating_mul(512)
+    }
+    #[cfg(not(unix))]
+    {
+        meta.len()
+    }
+}
+
+fn measure_entry(
+    path: &Path,
+    rules: &ForbiddenRules,
+    deadline: Option<std::time::Instant>,
+) -> SpaceEntry {
+    let mut entry = SpaceEntry {
+        path: path.to_path_buf(),
+        bytes: 0,
+        files: 0,
+        is_dir: false,
+        complete: true,
+        protected: false,
+    };
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return entry;
+    };
+    entry.is_dir = meta.is_dir();
+    if guarded(path, rules) {
+        entry.protected = true;
+        return entry;
+    }
+    entry.bytes = occupied(&meta);
+    if !entry.is_dir {
+        entry.files = 1;
+        return entry;
+    }
+    // Ni liens suivis, ni autre volume traversé, ni zone protégée ; ce qui est illisible est
+    // simplement sauté.
+    for item in walkdir::WalkDir::new(path)
+        .follow_links(false)
+        .same_file_system(true)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(|e| !(e.file_type().is_dir() && guarded(e.path(), rules)))
+        .flatten()
+    {
+        if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+            entry.complete = false;
+            break;
+        }
+        if let Ok(meta) = item.metadata() {
+            entry.bytes = entry.bytes.saturating_add(occupied(&meta));
+            if !meta.is_dir() {
+                entry.files += 1;
+            }
+        }
+    }
+    entry
+}
+
+/// Place occupée par chaque élément direct de `dir`, du plus gros au plus petit. Les dossiers
+/// sont mesurés en entier, plusieurs à la fois. Lecture seule : rien n'est modifié, aucun
+/// lien n'est suivi, les zones protégées par macOS ne sont pas parcourues ; ce qui est
+/// illisible est compté pour zéro. Arrêt à `deadline`.
+pub fn space_by_child(
+    dir: &Path,
+    rules: &ForbiddenRules,
+    deadline: Option<std::time::Instant>,
+) -> io::Result<Vec<SpaceEntry>> {
+    let children: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    let queue = std::sync::Mutex::new(children);
+    let results = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let next = match queue.lock() {
+                        Ok(mut q) => q.pop(),
+                        Err(_) => None,
+                    };
+                    let Some(path) = next else { break };
+                    let measured = measure_entry(&path, rules, deadline);
+                    if let Ok(mut r) = results.lock() {
+                        r.push(measured);
+                    }
+                }
+            });
+        }
+    });
+    let mut entries = results.into_inner().unwrap_or_default();
+    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
+    Ok(entries)
+}
+
 /// Un dossier vide (ou qui ne contient que des fichiers déposés par le système).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmptyFolder {

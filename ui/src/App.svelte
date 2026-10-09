@@ -23,6 +23,7 @@
   } from "./lib/api";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
+  import AppearanceTab from "./tabs/AppearanceTab.svelte";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
@@ -50,6 +51,7 @@
     | "disque"
     | "regles"
     | "bilan"
+    | "apparence"
     | "mac";
 
   /** Chaque page : titre, phrase qui dit à quoi elle sert, et si elle travaille sur le dossier choisi. */
@@ -63,9 +65,10 @@
     oublies: { title: "Dossiers oubliés", lead: "Rien ouvert depuis des mois ou des années : garder, archiver en .zip ou mettre à la corbeille.", folder: true },
     vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
     sensibles: { title: "Documents sensibles", lead: "IBAN, cartes bancaires et mots de passe qui traînent.", folder: true },
-    disque: { title: "Espace disque", lead: "Ce qui prend de la place dans le dossier, mesuré.", folder: true },
+    disque: { title: "Espace disque", lead: "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.", folder: false },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
+    apparence: { title: "Apparence", lead: "Thème, couleur principale, police et taille du texte de l'application.", folder: false },
     mac: { title: "Contrôle du Mac", lead: "Ventilateur, températures, processeur, mémoire, batterie et disques — séparé du rangement.", folder: false },
   };
 
@@ -74,7 +77,7 @@
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
     { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
-    { label: "Réglages", pages: [["regles", "Règles et apprentissage"], ["bilan", "Bilan"]] },
+    { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"]] },
   ];
 
   let tab = $state<PageId>("ranger");
@@ -335,13 +338,15 @@
       {:else if tab === "sensibles"}
         <Sensitive {root} />
       {:else if tab === "disque"}
-        <DiskUsage {root} />
+        <DiskUsage />
       {:else if tab === "recherche"}
         <Search {root} />
       {:else if tab === "regles"}
         <Rules />
       {:else if tab === "bilan"}
         <Summary />
+      {:else if tab === "apparence"}
+        <AppearanceTab />
       {/if}
 
   {#if tab === "ranger" && current}

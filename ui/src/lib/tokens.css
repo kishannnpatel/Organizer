@@ -1,10 +1,17 @@
 /* Tokens de design — seule source des couleurs et polices (CLAUDE.md, « Design »).
    Base : thème Cobalt de Hallmark (genre modern-minimal), commit 13ac0ec.
    Variante sombre « graphite » dérivée pour respecter le thème système (docs/PLAN.md §8).
-   Les polices nommées seront embarquées à l'incrément 10 ; d'ici là, repli système. */
+
+   Réglages d'apparence (page « Apparence ») : attributs posés sur <html> —
+   data-theme (clair | sombre, absent = suit le système), data-accent (couleur principale),
+   data-font (police du texte), data-size (taille du texte). Rien d'autre ne fixe une couleur. */
 
 :root {
   color-scheme: light;
+  /* Couleur principale : teinte et saturation, déclinées en clair et en sombre. */
+  --accent-h: 256;
+  --accent-c: 0.2;
+
   --color-paper: oklch(98.5% 0.004 250);
   --color-paper-2: oklch(96.5% 0.005 252);
   --color-paper-3: oklch(94% 0.006 254);
@@ -14,10 +21,32 @@
   --color-neutral: oklch(46% 0.015 255);
   --color-ink-2: oklch(34% 0.018 257);
   --color-ink: oklch(24% 0.02 258);
-  --color-accent: oklch(58% 0.2 256);
+  --color-accent: oklch(58% var(--accent-c) var(--accent-h));
   --color-accent-ink: oklch(99% 0.004 256);
-  --color-focus: oklch(58% 0.2 256);
+  --color-focus: var(--color-accent);
   --color-danger: oklch(52% 0.18 27);
+
+  /* Échantillons des couleurs proposées (page Apparence). */
+  --swatch-cobalt: oklch(58% 0.2 256);
+  --swatch-emeraude: oklch(58% 0.15 160);
+  --swatch-violet: oklch(56% 0.2 300);
+  --swatch-ambre: oklch(62% 0.16 65);
+  --swatch-rose: oklch(60% 0.2 355);
+  --swatch-graphite: oklch(48% 0.02 260);
+  /* Vignettes des thèmes (fixes : elles montrent l'autre thème que celui affiché). */
+  --preview-clair-paper: oklch(98.5% 0.004 250);
+  --preview-clair-rule: oklch(91% 0.008 255);
+  --preview-sombre-paper: oklch(20% 0.016 260);
+  --preview-sombre-rule: oklch(32% 0.016 258);
+
+  /* Polices proposées (page Apparence), toutes fournies par le système. */
+  --font-choice-defaut: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-choice-systeme: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-choice-arrondie: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --font-choice-avenir: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+  --font-choice-empattements: ui-serif, "New York", Georgia, "Times New Roman", serif;
+  --font-choice-lisible: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  --font-choice-machine: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -28,8 +57,25 @@
   --tracking-label: 0.06em;
 }
 
+/* Thème sombre : choisi explicitement, ou suivi du système si rien n'est choisi. */
+:root[data-theme="sombre"] {
+  color-scheme: dark;
+  --color-paper: oklch(20% 0.016 260);
+  --color-paper-2: oklch(23% 0.017 260);
+  --color-paper-3: oklch(27% 0.018 259);
+  --color-rule: oklch(32% 0.016 258);
+  --color-rule-2: oklch(40% 0.016 257);
+  --color-muted: oklch(66% 0.013 255);
+  --color-neutral: oklch(74% 0.012 255);
+  --color-ink-2: oklch(86% 0.008 255);
+  --color-ink: oklch(95% 0.006 255);
+  --color-accent: oklch(68% calc(var(--accent-c) * 0.85) var(--accent-h));
+  --color-accent-ink: oklch(16% 0.02 258);
+  --color-danger: oklch(70% 0.15 27);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="clair"]) {
     color-scheme: dark;
     --color-paper: oklch(20% 0.016 260);
     --color-paper-2: oklch(23% 0.017 260);
@@ -40,11 +86,69 @@
     --color-neutral: oklch(74% 0.012 255);
     --color-ink-2: oklch(86% 0.008 255);
     --color-ink: oklch(95% 0.006 255);
-    --color-accent: oklch(68% 0.17 256);
+    --color-accent: oklch(68% calc(var(--accent-c) * 0.85) var(--accent-h));
     --color-accent-ink: oklch(16% 0.02 258);
-    --color-focus: oklch(68% 0.17 256);
     --color-danger: oklch(70% 0.15 27);
   }
+}
+
+/* Couleurs principales proposées. */
+:root[data-accent="emeraude"] {
+  --accent-h: 160;
+  --accent-c: 0.15;
+}
+:root[data-accent="violet"] {
+  --accent-h: 300;
+  --accent-c: 0.2;
+}
+:root[data-accent="ambre"] {
+  --accent-h: 65;
+  --accent-c: 0.16;
+}
+:root[data-accent="rose"] {
+  --accent-h: 355;
+  --accent-c: 0.2;
+}
+:root[data-accent="graphite"] {
+  --accent-h: 260;
+  --accent-c: 0.025;
+}
+
+/* Polices du texte : celles du système, aucune n'est téléchargée. */
+:root[data-font="systeme"] {
+  --font-body: var(--font-choice-systeme);
+  --font-display: var(--font-choice-systeme);
+}
+:root[data-font="arrondie"] {
+  --font-body: var(--font-choice-arrondie);
+  --font-display: var(--font-choice-arrondie);
+}
+:root[data-font="empattements"] {
+  --font-body: var(--font-choice-empattements);
+  --font-display: var(--font-choice-empattements);
+}
+:root[data-font="lisible"] {
+  --font-body: var(--font-choice-lisible);
+  --font-display: var(--font-choice-lisible);
+}
+:root[data-font="avenir"] {
+  --font-body: var(--font-choice-avenir);
+  --font-display: var(--font-choice-avenir);
+}
+:root[data-font="machine"] {
+  --font-body: var(--font-choice-machine);
+  --font-display: var(--font-choice-machine);
+}
+
+/* Taille du texte (tout est en rem : l'interface entière suit). */
+:root[data-size="petit"] {
+  font-size: 93.75%;
+}
+:root[data-size="grand"] {
+  font-size: 112.5%;
+}
+:root[data-size="tres-grand"] {
+  font-size: 125%;
 }
 
 html,

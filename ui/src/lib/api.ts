@@ -316,3 +316,29 @@ export const macGlance = () => call<Glance>("mac_glance");
 
 /** Ouvre un dossier ou un document ; un programme est seulement montré dans le Finder. */
 export const openPath = (path: string) => call<null>("open_path", { path });
+
+/** Un élément d'un dossier et la place qu'il occupe. */
+export interface SpaceRow {
+  name: string;
+  path: string;
+  bytes: number;
+  files: number;
+  is_dir: boolean;
+  hidden: boolean;
+  complete: boolean;
+  /** Zone protégée par macOS (Bibliothèque, photothèque) : pas mesurée. */
+  protected: boolean;
+}
+
+/** Ce qui prend de la place dans un dossier. */
+export interface Space {
+  path: string;
+  parent: string | null;
+  home: string;
+  total: number;
+  entries: SpaceRow[];
+  complete: boolean;
+}
+
+/** Mesure la place prise par chaque élément de `path` (dossier personnel par défaut). */
+export const space = (path: string | null) => call<Space>("space", { path });

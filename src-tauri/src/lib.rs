@@ -23,6 +23,7 @@ use tauri::Manager;
 
 mod assistant;
 mod fans;
+mod photo;
 mod privacy;
 mod sha256;
 mod watch;
@@ -1348,6 +1349,8 @@ pub fn run() {
             privacy::privacy_overview,
             privacy::erase_my_data,
             privacy::export_my_data,
+            photo::photo_rules_status,
+            photo::photo_rules_accept,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

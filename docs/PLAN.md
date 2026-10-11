@@ -599,6 +599,16 @@ sont pas versionnées.
 Chaque incrément a ses tests, suit les règles du dépôt (`npm run check` vert, revue) et
 passe par `/increment`.
 
+**Décisions du 2026-10-11** (« oui » au plan) : mot de passe seul, sans Touch ID (P-Q1 a) ;
+ImageIO sur macOS, LGPL écartée (P-Q2) ; cartes seulement (P-Q4) ; exception XMP journalisée
+(P-Q5) ; journal en clair (P-Q6) ; rejet = `xmp:Rating -1` + `Rejetées/` (P-Q7) ; GPS retiré
+des copies JPEG seulement (P-Q8) ; dépendances du §10.2 acceptées. Boîtier et version de
+Lightroom : encore à préciser.
+
+**État :** P1 fait le 2026-10-11 (`crates/core/src/photo/rules.rs`, `ui/src/tabs/PhotoRules.svelte`,
+`PhotoSpace.svelte` ; tests `crates/core/tests/photo.rs` et `ui/src/tabs/photo.spec.ts`, dont la
+comparaison mot pour mot avec SPEC-photo §2.0).
+
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|
 | P1 | **Règles d'utilisation** : texte v1 mot pour mot, défilement jusqu'en bas + case à cocher, Refuser, version et date enregistrées, FR et EN, clavier et VoiceOver | tests d'interface : bouton désactivé tant que le texte n'est pas lu, rien créé si refus, nouvelle version redemandée | 1 à 6 |

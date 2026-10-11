@@ -438,6 +438,22 @@ const EN: Record<string, string> = {
     "Erase the history, reports, rules, AI settings and key? Past organizing can no longer be undone. Your files do not move.",
   "Oui, tout effacer": "Yes, erase everything",
   "Effacer mes données": "Erase my data",
+  // Espace Photographe
+  "Photo et vidéo": "Photo and video",
+  "Espace Photographe": "Photographer Space",
+  "Trier, noter et organiser tes photos et tes vidéos, derrière un mot de passe. Tout reste sur ton ordinateur.":
+    "Sort, rate and organize your photos and videos, behind a password. Everything stays on your computer.",
+  "J'ai lu toutes les règles": "I have read all the rules",
+  "Fais défiler le texte jusqu'en bas pour pouvoir accepter.": "Scroll the text to the bottom to be able to accept.",
+  Refuser: "Refuse",
+  "J'ai lu et j'accepte": "I have read and I accept",
+  Fermer: "Close",
+  "Règles d'utilisation": "Terms of use",
+  "Créer le mot de passe de l'espace": "Create the space's password",
+  "Le mot de passe et le coffre chiffré arrivent à la prochaine étape (P2) : d'ici là, l'espace reste fermé.":
+    "The password and the encrypted vault come in the next step (P2): until then, the space stays closed.",
+  "Espace Photographe : version et date d'acceptation des règles d'utilisation":
+    "Photographer Space: version and date the terms of use were accepted",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",

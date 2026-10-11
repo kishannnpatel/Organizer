@@ -396,3 +396,14 @@ export const privacyOverview = () => call<Privacy>("privacy_overview");
 /** Efface tout ce que l'application garde (les fichiers rangés ne bougent pas). */
 export const eraseMyData = () => call<Privacy>("erase_my_data");
 export const exportMyData = (folder: string) => call<string>("export_my_data", { folder });
+
+/** Espace Photographe : état des règles d'utilisation (version en vigueur, acceptation). */
+export interface PhotoRulesStatus {
+  version: number;
+  accepted: { version: number; date: string } | null;
+  needs: boolean;
+}
+/** Lit l'état des règles ; ne crée rien sur le disque. */
+export const photoRulesStatus = () => call<PhotoRulesStatus>("photo_rules_status");
+/** Enregistre l'acceptation des règles affichées (version et date seulement). */
+export const photoRulesAccept = (version: number) => call<PhotoRulesStatus>("photo_rules_accept", { version });

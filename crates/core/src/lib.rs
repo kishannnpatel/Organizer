@@ -13,6 +13,7 @@ pub mod forbidden;
 pub mod identity;
 pub mod journal;
 pub mod learn;
+pub mod photo;
 pub mod plan;
 pub mod policy;
 pub mod scan;

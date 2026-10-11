@@ -56,6 +56,11 @@ fn overview(state: &AppState) -> PrivacyDto {
             "assistant.json",
             "le modèle Claude choisi et ton accord d'envoi",
         ),
+        file_item(
+            state,
+            "photo/regles.json",
+            "Espace Photographe : version et date d'acceptation des règles d'utilisation",
+        ),
     ];
     let store = state.key_store();
     items.push(StoredItem {
@@ -97,6 +102,7 @@ pub fn export_my_data(state: tauri::State<'_, AppState>, folder: String) -> Resu
         "rapports": json_lines(&read("rapports.jsonl")),
         "apprentissage": object("apprentissage.json"),
         "assistant": object("assistant.json"),
+        "espace_photographe": { "regles_acceptees": object("photo/regles.json") },
         "cle_claude": if state.key_store().load().ok().flatten().is_some() {
             "enregistrée sur cet ordinateur, volontairement non exportée"
         } else {
@@ -154,7 +160,7 @@ pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, St
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in ["rapports.jsonl", "apprentissage.json"] {
+    for file in ["rapports.jsonl", "apprentissage.json", "photo/regles.json"] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;

@@ -211,6 +211,17 @@ impl Marks {
         self.marks.get(path).copied().unwrap_or_default()
     }
 
+    /// Donne la même marque à tous les fichiers d'une photo (reprise d'un XMP).
+    pub fn set(&mut self, members: &[PathBuf], mark: Mark) {
+        for path in members {
+            if mark == Mark::default() {
+                self.marks.remove(path);
+            } else {
+                self.marks.insert(path.clone(), mark);
+            }
+        }
+    }
+
     /// Applique `action` à une photo : à **tous** ses fichiers (paire RAW + JPEG), qui
     /// prennent la même marque, celle du premier après l'action.
     pub fn apply(&mut self, members: &[PathBuf], action: Action) -> Mark {

@@ -527,5 +527,11 @@ export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_an
 /** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
 export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });
 export const photoSetBlurThreshold = (threshold: number) => call<number>("photo_set_blur_threshold", { threshold });
+/** Aperçu de l'écriture des notes en XMP (rien n'est écrit). */
+export const photoXmpPlan = (folder: string) => call<{ creates: number; updates: number; files: string[] }>("photo_xmp_plan", { folder });
+/** Écrit les XMP (à côté des photos, jamais dedans) ; l'ancien contenu est noté au journal. */
+export const photoXmpWrite = (folder: string) => call<{ created: number; updated: number; skipped: number }>("photo_xmp_write", { folder });
+/** Annule la dernière écriture XMP (anciens contenus rétablis, fichiers créés à la corbeille). */
+export const photoXmpUndo = () => call<number>("photo_xmp_undo");
 /** Touche de tri (P, X, U, 0-5, 6-9) appliquée à tous les fichiers d'une photo. */
 export const photoMark = (folder: string, members: string[], key: string) => call<Mark>("photo_mark", { folder, members, key });

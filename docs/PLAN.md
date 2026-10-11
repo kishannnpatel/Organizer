@@ -664,6 +664,17 @@ P8, P9 et P10 faits le 2026-10-11 (`photo/quality.rs`) :
   0,16 pour les **deux** yeux (un clin d'œil ne compte pas), seulement si l'œil fait au moins
   6 px de large. Testé sur des contours synthétiques ; **à valider sur de vrais portraits** ❓.
 
+P11 fait le 2026-10-11 (`photo/xmp.rs`, `exec::write_sidecars`, `exec::undo_sidecars`) :
+`DSC0001.ARW` → `DSC0001.xmp` ; étoiles en `xmp:Rating`, **rejet = -1**, étiquette en
+`xmp:Label` (« Red »… ; « Rouge »… compris à la lecture). Un XMP existant est **mis à jour**
+(seuls ces deux champs, les `crs:*` de Lightroom gardés) ; P-Q5 appliquée : seule exception à
+« jamais d'écrasement », limitée aux `.xmp`, ancien et nouveau contenu notés au journal
+`photo/xmp-journal.jsonl` **avant** d'écrire, fichier changé depuis l'aperçu laissé tel quel,
+annulation = anciens contenus rétablis et XMP créés **à la corbeille**. Écriture par un bouton
+avec aperçu (jamais à chaque touche). Un tri fait ailleurs est repris de l'XMP. Le « garder »
+n'a pas d'équivalent portable : il reste dans le coffre. Compatibilité Lightroom / Capture
+One / Bridge à vérifier sur ta machine ❓.
+
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|
 | P1 | **Règles d'utilisation** : texte v1 mot pour mot, défilement jusqu'en bas + case à cocher, Refuser, version et date enregistrées, FR et EN, clavier et VoiceOver | tests d'interface : bouton désactivé tant que le texte n'est pas lu, rien créé si refus, nouvelle version redemandée | 1 à 6 |

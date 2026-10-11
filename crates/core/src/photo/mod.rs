@@ -9,3 +9,4 @@ pub mod lock;
 pub mod quality;
 pub mod rules;
 pub mod vault;
+pub mod xmp;

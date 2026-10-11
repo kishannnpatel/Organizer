@@ -10,12 +10,15 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use organizer_core::photo::cull::{self, Action, Mark, Marks};
+use organizer_core::exec::{self, SidecarWrite};
+use organizer_core::photo::cull::{self, Action, Choice, Mark, Marks};
 use organizer_core::photo::import::{self, ImportIndex, Kind};
 use organizer_core::photo::lock::{DataKey, KdfParams, Lock, LockError, MIN_PASSWORD_CHARS};
 use organizer_core::photo::quality::{self, Analysis, FaceBox};
 use organizer_core::photo::rules::{self, Acceptance};
 use organizer_core::photo::vault::Vault;
+use organizer_core::photo::xmp;
+use organizer_os::NativeTrash;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use zeroize::Zeroizing;
@@ -651,7 +654,7 @@ pub fn photo_library(
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            mark: marks.get(&shot.main.path),
+            mark: known_mark(&marks, &shot.main.path),
             path: shot.main.path.to_string_lossy().into_owned(),
             kind: shot.main.kind,
             size: shot.main.size,
@@ -664,6 +667,18 @@ pub fn photo_library(
         })
         .collect();
     Ok(Library { folder, items })
+}
+
+/// La marque d'une photo : celle du coffre, sinon celle de son XMP (tri fait ailleurs, dans
+/// Lightroom ou Bridge : les notes sont reprises).
+fn known_mark(marks: &Marks, photo: &std::path::Path) -> Mark {
+    let mark = marks.get(photo);
+    if mark != Mark::default() {
+        return mark;
+    }
+    std::fs::read_to_string(xmp::sidecar(photo))
+        .map(|x| xmp::mark_of(&xmp::read(&x)))
+        .unwrap_or_default()
 }
 
 fn marks_name(vault: &Vault<'_>, folder: &str) -> String {
@@ -697,6 +712,12 @@ pub fn photo_mark(
     touch(&photo);
     with_key(&photo, |data_key| {
         let mut marks = read_marks(&state, data_key, &folder);
+        // Une photo triée ailleurs (XMP) garde ses notes quand on la retouche ici.
+        if let Some(first) = members.first()
+            && marks.get(first) == Mark::default()
+        {
+            marks.set(&members, known_mark(&marks, first));
+        }
         let mark = marks.apply(&members, action);
         let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), data_key);
         let bytes = serde_json::to_vec(&marks).map_err(|e| e.to_string())?;
@@ -1027,6 +1048,114 @@ pub fn photo_set_blur_threshold(
         write_settings(&state, key, &settings)?;
         Ok(threshold)
     })
+}
+
+// --- P11 : notes dans des fichiers XMP (aperçu, journal, annulation) --------------------
+
+fn xmp_journal(state: &AppState) -> std::path::PathBuf {
+    space_dir(state).join("xmp-journal.jsonl")
+}
+
+/// Écritures XMP à faire pour une séance : une par photo dont la marque diffère de ce que dit
+/// son XMP (créé s'il n'existe pas). Pour une paire RAW + JPEG, l'XMP du RAW.
+fn xmp_writes(state: &AppState, key: &DataKey, folder: &str) -> Result<Vec<SidecarWrite>, String> {
+    let root = allowed_folder(state, folder)?;
+    let marks = read_marks(state, key, folder);
+    let mut writes = Vec::new();
+    for shot in cull::shots(import::list_media(&root)) {
+        if shot.main.kind == Kind::Video {
+            continue;
+        }
+        let mark = marks.get(&shot.main.path);
+        let path = xmp::sidecar(&shot.main.path);
+        let previous = std::fs::read_to_string(&path).ok();
+        let current = previous
+            .as_deref()
+            .map(|x| xmp::mark_of(&xmp::read(x)))
+            .unwrap_or_default();
+        // Le « garder » n'a pas d'équivalent XMP portable : il reste dans le coffre.
+        let as_xmp = Mark {
+            choice: if mark.choice == Choice::Keep {
+                Choice::Undecided
+            } else {
+                mark.choice
+            },
+            ..mark
+        };
+        let same = as_xmp == current;
+        if same || (previous.is_none() && as_xmp == Mark::default()) {
+            continue;
+        }
+        writes.push(SidecarWrite {
+            content: xmp::render(previous.as_deref(), mark),
+            path,
+            previous,
+        });
+    }
+    Ok(writes)
+}
+
+/// Aperçu d'une écriture XMP.
+#[derive(Debug, Serialize)]
+pub struct XmpPlan {
+    creates: usize,
+    updates: usize,
+    files: Vec<String>,
+}
+
+/// Ce que l'écriture des XMP ferait (rien n'est écrit).
+#[tauri::command(async)]
+pub fn photo_xmp_plan(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<XmpPlan, String> {
+    let writes = with_key(&photo, |key| xmp_writes(&state, key, &folder))?;
+    Ok(XmpPlan {
+        creates: writes.iter().filter(|w| w.previous.is_none()).count(),
+        updates: writes.iter().filter(|w| w.previous.is_some()).count(),
+        files: writes
+            .iter()
+            .map(|w| w.path.to_string_lossy().into_owned())
+            .collect(),
+    })
+}
+
+/// Bilan d'une écriture XMP.
+#[derive(Debug, Serialize)]
+pub struct XmpReport {
+    created: usize,
+    updated: usize,
+    skipped: usize,
+}
+
+/// Écrit les XMP de la séance (après l'aperçu). Les photos ne sont jamais modifiées ; l'ancien
+/// contenu de chaque XMP est noté au journal avant d'écrire.
+#[tauri::command(async)]
+pub fn photo_xmp_write(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<XmpReport, String> {
+    let writes = with_key(&photo, |key| xmp_writes(&state, key, &folder))?;
+    let rules = state.rules()?;
+    let report = exec::write_sidecars(&writes, &xmp_journal(&state), &rules)?;
+    touch(&photo);
+    Ok(XmpReport {
+        created: report.created,
+        updated: report.updated,
+        skipped: report.skipped.len(),
+    })
+}
+
+/// Annule la dernière écriture XMP : anciens contenus rétablis, fichiers créés à la corbeille.
+#[tauri::command(async)]
+pub fn photo_xmp_undo(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+) -> Result<usize, String> {
+    with_key(&photo, |_| Ok(()))?;
+    exec::undo_sidecars(&xmp_journal(&state), &NativeTrash)
 }
 
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.

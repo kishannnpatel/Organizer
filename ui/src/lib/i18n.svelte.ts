@@ -573,6 +573,16 @@ const EN: Record<string, string> = {
   "Yeux fermés ? Sur au moins un visage, les deux yeux semblent fermés.": "Eyes closed? On at least one face, both eyes seem closed.",
   "Rafale de {n} photos ; la meilleure : {best}": "Burst of {n} photos; the best: {best}",
   Histogramme: "Histogram",
+  // Espace Photographe : XMP (P11)
+  "Écrire les notes en XMP…": "Write ratings to XMP…",
+  "Aperçu XMP": "XMP preview",
+  "Les XMP sont déjà à jour.": "The XMP files are already up to date.",
+  "{c} fichiers XMP à créer, {u} à mettre à jour. Seuls les étoiles, le rejet (-1) et l'étiquette changent ; les réglages de Lightroom sont gardés ; les photos ne sont pas modifiées.":
+    "{c} XMP files to create, {u} to update. Only stars, rejection (-1) and label change; Lightroom settings are kept; photos are not modified.",
+  Écrire: "Write",
+  "XMP écrits : {c} créés, {u} mis à jour.": "XMP written: {c} created, {u} updated.",
+  "{n} modifiés entre-temps par un autre logiciel : laissés tels quels.": "{n} changed meanwhile by another app: left as they are.",
+  "Annuler l'écriture": "Undo the writing",
   "Photo hors de la séance.": "Photo outside the session.",
   "{n} copiés et vérifiés ({size}).": "{n} copied and verified ({size}).",
   erreur: "error",

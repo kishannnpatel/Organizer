@@ -10,7 +10,9 @@
      sous le seuil, la photo est « possiblement floue », avec la raison. Simple suggestion :
      rien n'est rejeté ni déplacé. La loupe se centre sur la zone mesurée.
      P8 : rafales (photos proches dans le temps et à l'image), la meilleure suggérée.
-     P9 : exposition, avec l'histogramme ; P10 : « yeux fermés ? ». Toujours des suggestions. */
+     P9 : exposition, avec l'histogramme ; P10 : « yeux fermés ? ». Toujours des suggestions.
+     P11 : les notes vont dans des fichiers XMP à côté des photos (Lightroom, Bridge, Capture
+     One), après un aperçu, avec annulation ; un tri déjà fait ailleurs est repris. */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -23,6 +25,9 @@
     photoPreview,
     photoRecent,
     photoSetBlurThreshold,
+    photoXmpPlan,
+    photoXmpUndo,
+    photoXmpWrite,
     pickFolder,
     type Analysis,
     type Library,
@@ -58,6 +63,31 @@
   let threshold = $state(15);
   let limits = $state({ high: 0.02, low: 0.05 });
   const burstOf = new SvelteMap<string, { size: number; best: string }>();
+  let xmpPlan = $state<{ creates: number; updates: number } | null>(null);
+  let xmpDone = $state<{ created: number; updated: number; skipped: number } | null>(null);
+
+  async function prepareXmp() {
+    if (!library) return;
+    error = "";
+    xmpDone = null;
+    const r = await photoXmpPlan(library.folder);
+    if (r.ok) xmpPlan = r.value;
+    else error = r.error;
+  }
+
+  async function writeXmp() {
+    if (!library) return;
+    const r = await photoXmpWrite(library.folder);
+    xmpPlan = null;
+    if (r.ok) xmpDone = r.value;
+    else error = r.error;
+  }
+
+  async function undoXmp() {
+    const r = await photoXmpUndo();
+    xmpDone = null;
+    if (!r.ok) error = r.error;
+  }
   let analyzing = $state<{ done: number; total: number } | null>(null);
   const unlisten = listen<{ done: number; total: number }>("photo-analyse", (event) => (analyzing = event.payload));
   onDestroy(() => {
@@ -353,7 +383,27 @@
       {/if}
       <label class="check small">{t("Seuil de flou")} <input class="threshold" type="number" min="1" max="500" value={threshold} onchange={(e) => setThreshold(Number(e.currentTarget.value))} /></label>
       <span class="muted small">{t("Suggestions seulement : rien n'est rejeté ni déplacé automatiquement.")}</span>
+      <button class="ghost" onclick={prepareXmp}>{t("Écrire les notes en XMP…")}</button>
     </div>
+    {#if xmpPlan}
+      <div class="xmp" role="region" aria-label={t("Aperçu XMP")}>
+        {#if xmpPlan.creates + xmpPlan.updates === 0}
+          <span>{t("Les XMP sont déjà à jour.")}</span>
+          <button class="ghost" onclick={() => (xmpPlan = null)}>{t("Fermer")}</button>
+        {:else}
+          <span>{t("{c} fichiers XMP à créer, {u} à mettre à jour. Seuls les étoiles, le rejet (-1) et l'étiquette changent ; les réglages de Lightroom sont gardés ; les photos ne sont pas modifiées.", { c: xmpPlan.creates, u: xmpPlan.updates })}</span>
+          <button class="primary" onclick={writeXmp}>{t("Écrire")}</button>
+          <button class="ghost" onclick={() => (xmpPlan = null)}>{t("Non")}</button>
+        {/if}
+      </div>
+    {/if}
+    {#if xmpDone}
+      <div class="xmp" role="status">
+        <span>{t("XMP écrits : {c} créés, {u} mis à jour.", { c: xmpDone.created, u: xmpDone.updated })}</span>
+        {#if xmpDone.skipped}<span class="muted">{t("{n} modifiés entre-temps par un autre logiciel : laissés tels quels.", { n: xmpDone.skipped })}</span>{/if}
+        <button class="ghost" onclick={undoXmp}>{t("Annuler l'écriture")}</button>
+      </div>
+    {/if}
     <p class="muted keys">{t("Clavier : ← → ↑ ↓ avancer · P garder · X rejeter · U annuler · 1-5 étoiles · 6-9 couleur · Z loupe 100 % · C comparer (Maj + clic pour choisir) · Échap")}</p>
 
     {#if visible.length === 0}
@@ -582,6 +632,22 @@
   .blur {
     color: var(--color-danger);
     font-size: 0.7rem;
+  }
+  .xmp {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.7rem;
+    align-items: center;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper);
+    font-size: 0.85rem;
+  }
+  .primary {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    border: 1px solid var(--color-accent);
   }
   .best {
     color: var(--color-accent);

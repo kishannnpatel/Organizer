@@ -1080,3 +1080,146 @@ fn closed_eyes_are_flagged_only_when_both_are_closed() {
     };
     assert!(!quality::eyes_closed(&[tiny], w, h));
 }
+
+// ---------------------------------------------------------------------------------------
+// P11 : XMP à côté des photos
+// ---------------------------------------------------------------------------------------
+
+#[path = "common/mod.rs"]
+mod common;
+
+use organizer_core::exec::{self, SidecarWrite};
+use organizer_core::photo::xmp;
+
+const LIGHTROOM_XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    xmp:Rating="2"
+    crs:Exposure2012="+0.35"
+    crs:WhiteBalance="As Shot"/>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+
+#[test]
+fn a_new_xmp_carries_stars_label_and_reject() {
+    let four = Mark::default()
+        .apply(Action::Stars(4))
+        .apply(Action::Label(Label::Red));
+    let x = xmp::render(None, four);
+    assert!(x.contains("xmp:Rating=\"4\"") && x.contains("xmp:Label=\"Red\""));
+    assert_eq!(xmp::mark_of(&xmp::read(&x)), four);
+    let rejected = xmp::render(None, Mark::default().apply(Action::Reject));
+    assert!(
+        rejected.contains("xmp:Rating=\"-1\""),
+        "rejet = -1 (convention de Bridge)"
+    );
+    assert_eq!(xmp::mark_of(&xmp::read(&rejected)).choice, Choice::Reject);
+}
+
+#[test]
+fn an_existing_lightroom_xmp_keeps_its_develop_settings() {
+    let updated = xmp::render(
+        Some(LIGHTROOM_XMP),
+        Mark::default()
+            .apply(Action::Stars(5))
+            .apply(Action::Label(Label::Green)),
+    );
+    assert!(updated.contains("xmp:Rating=\"5\"") && updated.contains("xmp:Label=\"Green\""));
+    assert!(
+        updated.contains("crs:Exposure2012=\"+0.35\"")
+            && updated.contains("crs:WhiteBalance=\"As Shot\"")
+    );
+    // Retirer l'étiquette ne touche qu'à elle.
+    let no_label = xmp::render(Some(&updated), Mark::default().apply(Action::Stars(5)));
+    assert!(!no_label.contains("xmp:Label") && no_label.contains("crs:Exposure2012"));
+    // La forme « élément » est lue aussi, et une étiquette française est comprise.
+    let element =
+        "<rdf:Description><xmp:Rating>3</xmp:Rating><xmp:Label>Rouge</xmp:Label></rdf:Description>";
+    let mark = xmp::mark_of(&xmp::read(element));
+    assert_eq!((mark.stars, mark.label), (3, Some(Label::Red)));
+}
+
+// Scenario: Les RAW ne sont jamais modifiés
+#[test]
+fn four_stars_go_into_the_xmp_and_the_raw_is_untouched_and_it_can_be_undone() -> TestResult {
+    let home = visible_tempdir()?;
+    let raw = home.path().join("DSC0002.ARW");
+    std::fs::write(&raw, b"donnees du capteur")?;
+    let lr = home.path().join("DSC0003.ARW");
+    std::fs::write(&lr, b"autre")?;
+    std::fs::write(xmp::sidecar(&lr), LIGHTROOM_XMP)?;
+    let before = organizer_core::exec::file_hash(&raw)?;
+    let journal = home.path().join("xmp-journal.jsonl");
+    let rules = rules_for(home.path())?;
+    let four = Mark::default().apply(Action::Stars(4));
+    let writes = vec![
+        SidecarWrite {
+            path: xmp::sidecar(&raw),
+            previous: None,
+            content: xmp::render(None, four),
+        },
+        SidecarWrite {
+            path: xmp::sidecar(&lr),
+            previous: Some(LIGHTROOM_XMP.into()),
+            content: xmp::render(Some(LIGHTROOM_XMP), four),
+        },
+    ];
+    let report = exec::write_sidecars(&writes, &journal, &rules)?;
+    assert_eq!((report.created, report.updated), (1, 1));
+    assert_eq!(xmp::sidecar(&raw), home.path().join("DSC0002.xmp"));
+    assert_eq!(
+        xmp::read(&std::fs::read_to_string(home.path().join("DSC0002.xmp"))?).rating,
+        Some(4)
+    );
+    assert_eq!(
+        organizer_core::exec::file_hash(&raw)?,
+        before,
+        "le RAW n'est jamais modifié"
+    );
+
+    // Annuler : l'XMP de Lightroom reprend son contenu, le nouveau part à la corbeille.
+    let trash_dir = visible_tempdir()?;
+    let trash = common::DirTrash::new(trash_dir.path());
+    assert_eq!(exec::undo_sidecars(&journal, &trash)?, 2);
+    assert_eq!(std::fs::read_to_string(xmp::sidecar(&lr))?, LIGHTROOM_XMP);
+    assert!(!home.path().join("DSC0002.xmp").exists());
+    assert_eq!(trash.len()?, 1, "jamais supprimé : à la corbeille");
+    assert_eq!(
+        exec::undo_sidecars(&journal, &trash)?,
+        0,
+        "rien à annuler deux fois"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_xmp_changed_since_the_preview_is_left_alone_and_only_xmp_files_are_written() -> TestResult {
+    let home = visible_tempdir()?;
+    let lr = home.path().join("DSC0004.ARW");
+    std::fs::write(xmp::sidecar(&lr), "<rdf:Description xmp:Rating=\"1\"/>")?;
+    let rules = rules_for(home.path())?;
+    let journal = home.path().join("xmp-journal.jsonl");
+    let stale = SidecarWrite {
+        path: xmp::sidecar(&lr),
+        previous: Some(LIGHTROOM_XMP.into()),
+        content: "x".into(),
+    };
+    let report = exec::write_sidecars(&[stale], &journal, &rules)?;
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(xmp::sidecar(&lr))?,
+        "<rdf:Description xmp:Rating=\"1\"/>"
+    );
+    let raw_write = SidecarWrite {
+        path: lr.clone(),
+        previous: None,
+        content: "x".into(),
+    };
+    assert!(
+        exec::write_sidecars(&[raw_write], &journal, &rules).is_err(),
+        "jamais autre chose qu'un .xmp"
+    );
+    Ok(())
+}

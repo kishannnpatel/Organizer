@@ -541,6 +541,31 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     expect(target.querySelectorAll(".tile")).toHaveLength(1);
   });
 
+  // Scenario: Les RAW ne sont jamais modifiés
+  it("P11 : les notes vont dans des XMP après un aperçu, et l'écriture s'annule", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_xmp_plan") return { creates: 1, updates: 1, files: [] };
+      if (command === "photo_xmp_write") return { created: 1, updated: 1, skipped: 0 };
+      if (command === "photo_xmp_undo") return 2;
+      return null;
+    });
+    button(target, "Écrire les notes en XMP…").click();
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("photo_xmp_write", expect.anything());
+    expect(target.textContent).toContain("1 fichiers XMP à créer, 1 à mettre à jour");
+    expect(target.textContent).toContain("les photos ne sont pas modifiées");
+    button(target, "Écrire").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_xmp_write", { folder: FOLDER });
+    expect(target.textContent).toContain("XMP écrits : 1 créés, 1 mis à jour.");
+    button(target, "Annuler l'écriture").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_xmp_undo", undefined);
+  });
+
   it("choisir une photo affiche ce que l'appareil a noté", async () => {
     const target = await openLibrary();
     button(target, "2026-10-11 Mariage").click();

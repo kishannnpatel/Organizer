@@ -1328,6 +1328,152 @@ fn copy_direct(
     Err(CopyError::TooManyNameConflicts)
 }
 
+/// Une écriture de fichier XMP prévue (P11) : le contenu vu à l'aperçu et le nouveau.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SidecarWrite {
+    pub path: PathBuf,
+    /// Contenu au moment de l'aperçu ; `None` : le fichier n'existait pas.
+    pub previous: Option<String>,
+    pub content: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SidecarRecord {
+    batch: u64,
+    #[serde(flatten)]
+    write: SidecarWrite,
+}
+
+/// Bilan d'une écriture de fichiers XMP.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SidecarReport {
+    pub batch: u64,
+    pub created: usize,
+    pub updated: usize,
+    /// Fichiers changés depuis l'aperçu (par Lightroom…) : laissés tels quels.
+    pub skipped: Vec<PathBuf>,
+}
+
+fn is_sidecar(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("xmp"))
+}
+
+/// Écrit des fichiers XMP (PLAN P-Q5 : seule exception à « jamais d'écrasement », limitée
+/// aux `.xmp`). Pour chacun, **avant** d'écrire : une ligne dans `journal` (JSONL) avec
+/// l'ancien et le nouveau contenu, pour pouvoir tout annuler. Un fichier qui n'est plus tel
+/// qu'à l'aperçu n'est pas touché.
+pub fn write_sidecars(
+    writes: &[SidecarWrite],
+    journal: &Path,
+    rules: &ForbiddenRules,
+) -> Result<SidecarReport, String> {
+    use std::io::Write;
+    let batch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let mut report = SidecarReport {
+        batch,
+        ..SidecarReport::default()
+    };
+    let mut log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(journal)
+        .map_err(|e| format!("journal XMP : {e}"))?;
+    for write in writes {
+        if !is_sidecar(&write.path) {
+            return Err(format!("pas un fichier XMP : {}", write.path.display()));
+        }
+        if let Some(reason) = rules.check(&write.path.to_string_lossy()) {
+            return Err(format!("destination interdite : {reason}"));
+        }
+        let now = fs::read_to_string(&write.path).ok();
+        if now != write.previous {
+            report.skipped.push(write.path.clone());
+            continue;
+        }
+        let record = SidecarRecord {
+            batch,
+            write: write.clone(),
+        };
+        let line = serde_json::to_string(&record).map_err(|e| e.to_string())?;
+        writeln!(log, "{line}").map_err(|e| format!("journal XMP : {e}"))?;
+        log.sync_all().map_err(|e| format!("journal XMP : {e}"))?;
+        let mut file = match write.previous {
+            None => fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&write.path),
+            Some(_) => fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&write.path),
+        }
+        .map_err(|e| format!("{} : {e}", write.path.display()))?;
+        file.write_all(write.content.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| format!("{} : {e}", write.path.display()))?;
+        if write.previous.is_some() {
+            report.updated += 1;
+        } else {
+            report.created += 1;
+        }
+    }
+    Ok(report)
+}
+
+/// Annule la dernière écriture de fichiers XMP du journal : chaque fichier mis à jour reprend
+/// son ancien contenu, chaque fichier créé va **à la corbeille** (jamais supprimé). Un fichier
+/// modifié depuis (par Lightroom…) n'est pas touché. Renvoie le nombre de fichiers rétablis.
+pub fn undo_sidecars(journal: &Path, trash: &dyn Trash) -> Result<usize, String> {
+    let text = fs::read_to_string(journal).unwrap_or_default();
+    let records: Vec<SidecarRecord> = text
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    #[derive(serde::Deserialize)]
+    struct Undone {
+        annule: u64,
+    }
+    let undone: BTreeSet<u64> = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Undone>(l).ok())
+        .map(|u| u.annule)
+        .collect();
+    let Some(last) = records
+        .iter()
+        .rev()
+        .map(|r| r.batch)
+        .find(|b| !undone.contains(b))
+    else {
+        return Ok(0);
+    };
+    let mut restored = 0;
+    for record in records.iter().rev().filter(|r| r.batch == last) {
+        let write = &record.write;
+        if fs::read_to_string(&write.path).ok().as_deref() != Some(write.content.as_str()) {
+            continue;
+        }
+        match &write.previous {
+            Some(previous) => fs::write(&write.path, previous)
+                .map_err(|e| format!("{} : {e}", write.path.display()))?,
+            None => {
+                trash.trash(&write.path)?;
+            }
+        }
+        restored += 1;
+    }
+    // L'annulation est notée : une seconde annulation ne refait rien sur ce lot.
+    let mut log = fs::OpenOptions::new()
+        .append(true)
+        .open(journal)
+        .map_err(|e| format!("journal XMP : {e}"))?;
+    std::io::Write::write_all(&mut log, format!("{{\"annule\":{last}}}\n").as_bytes())
+        .map_err(|e| format!("journal XMP : {e}"))?;
+    Ok(restored)
+}
+
 fn numbered(path: &Path, n: u32) -> PathBuf {
     if n == 1 {
         return path.to_path_buf();

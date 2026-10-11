@@ -182,6 +182,7 @@ et FileVault.
 | P9 | Rejet automatique d'une bonne photo | aucune suggestion n'agit seule ; « accepter les suggestions » = aperçu + un lot annulable | scénarios « Jamais de rejet automatique » et « lot annulable » |
 | P10 | Touch ID donne une fausse impression de sécurité | sans signature Apple, pas de clé liée à la biométrie (plan P-Q1) : Touch ID désactivé ou présenté comme un confort | décision P-Q1 |
 | P12 | Lecture d'un RAW piégé (fichier malformé sur une carte) | la lecture passe par ImageIO, le décodeur du système (mis à jour avec macOS) ; nos appels `unsafe` sont confinés dans `crates/media/src/imageio.rs`, chaque bloc justifié (`undocumented_unsafe_blocks = deny`), le reste du dépôt garde `unsafe_code = forbid` | tests sur images générées ; fichier non-image refusé proprement |
+| P13 | Écrire un XMP écrase les réglages de Lightroom | mise à jour champ par champ (`xmp:Rating`, `xmp:Label`), le reste gardé ; exception à F1 limitée aux `.xmp` ; ancien contenu au journal avant l'écriture ; fichier changé depuis l'aperçu laissé tel quel ; annulation (XMP créés à la corbeille) | tests : réglages `crs:*` gardés, RAW à empreinte inchangée, annulation, `.ARW` refusé |
 | P11 | Bibliothèque RAW sous licence incompatible | outils du système sur macOS ; LGPL exclue tant que P-Q2 n'est pas tranchée | PLAN §10.2 |
 
 ## 5. Hors périmètre (assumé)

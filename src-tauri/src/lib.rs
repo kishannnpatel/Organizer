@@ -1380,6 +1380,8 @@ pub fn run() {
             photo::photo_accept_suggestions,
             photo::photo_undo_suggestions,
             photo::photo_reject_moves,
+            photo::photo_export_plan,
+            photo::photo_export_run,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

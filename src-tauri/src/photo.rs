@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use organizer_core::exec::{self, SidecarWrite};
 use organizer_core::photo::cull::{self, Action, Choice, Mark, Marks};
+use organizer_core::photo::export;
 use organizer_core::photo::import::{self, ImportIndex, Kind};
 use organizer_core::photo::lock::{DataKey, KdfParams, Lock, LockError, MIN_PASSWORD_CHARS};
 use organizer_core::photo::quality::{self, Analysis, FaceBox};
@@ -1450,6 +1451,110 @@ pub fn photo_reject_moves(
         }
     }
     Ok(moves)
+}
+
+// --- P14 : export de la sélection ---------------------------------------------------------
+
+fn export_files(
+    state: &AppState,
+    key: &DataKey,
+    folder: &str,
+    selection: &str,
+    min_stars: u8,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let root = allowed_folder(state, folder)?;
+    let marks = read_marks(state, key, folder);
+    let selection = match selection {
+        "kept" => export::Selection::Kept,
+        "stars" => export::Selection::MinStars(min_stars.clamp(1, 5)),
+        _ => return Err("Sélection inconnue.".into()),
+    };
+    let shots = cull::shots(import::list_media(&root));
+    Ok(export::select(&shots, |p| known_mark(&marks, p), selection))
+}
+
+/// Aperçu d'un export.
+#[derive(Debug, Serialize)]
+pub struct ExportPlan {
+    files: usize,
+    bytes: u64,
+    /// Fichiers où la position GPS ne peut pas être retirée (RAW, HEIC, vidéos).
+    not_jpeg: usize,
+}
+
+/// Ce que l'export copierait (rien n'est copié).
+#[tauri::command(async)]
+pub fn photo_export_plan(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+    selection: String,
+    min_stars: u8,
+) -> Result<ExportPlan, String> {
+    let files = with_key(&photo, |key| {
+        export_files(&state, key, &folder, &selection, min_stars)
+    })?;
+    let jpeg = |p: &std::path::Path| {
+        p.extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .is_some_and(|e| e == "jpg" || e == "jpeg")
+    };
+    Ok(ExportPlan {
+        bytes: files
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum(),
+        not_jpeg: files.iter().filter(|f| !jpeg(f)).count(),
+        files: files.len(),
+    })
+}
+
+/// Bilan d'un export.
+#[derive(Debug, Serialize)]
+pub struct ExportReportDto {
+    copied: usize,
+    gps_removed: usize,
+    gps_kept: usize,
+    errors: Vec<(String, String)>,
+    dest: String,
+}
+
+/// Copie la sélection dans `dest` (jamais par-dessus un fichier ; copies relues ; GPS retiré
+/// des copies JPEG si demandé). Les originaux ne bougent pas.
+#[tauri::command(async)]
+pub fn photo_export_run(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+    selection: String,
+    min_stars: u8,
+    dest: String,
+    strip_gps: bool,
+) -> Result<ExportReportDto, String> {
+    let files = with_key(&photo, |key| {
+        export_files(&state, key, &folder, &selection, min_stars)
+    })?;
+    let target = std::path::PathBuf::from(&dest);
+    if !target.is_absolute() || !target.is_dir() {
+        return Err("Dossier de livraison introuvable.".into());
+    }
+    if target.starts_with(allowed_folder(&state, &folder)?) {
+        return Err("Choisis un dossier de livraison en dehors de la séance.".into());
+    }
+    let report = export::run(&files, &target, strip_gps, &state.rules()?);
+    touch(&photo);
+    Ok(ExportReportDto {
+        copied: report.copied,
+        gps_removed: report.gps_removed,
+        gps_kept: report.gps_kept.len(),
+        errors: report
+            .errors
+            .iter()
+            .map(|(p, e)| (p.to_string_lossy().into_owned(), e.clone()))
+            .collect(),
+        dest,
+    })
 }
 
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.

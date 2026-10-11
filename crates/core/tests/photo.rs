@@ -1313,3 +1313,110 @@ fn twelve_suggested_rejects_are_accepted_in_one_batch_and_undone_back_to_their_s
     marks = before;
     assert_eq!(marks, original);
 }
+
+// ---------------------------------------------------------------------------------------
+// P14 : export de la sélection, GPS retiré des copies JPEG
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::photo::export::{self, Selection};
+use organizer_core::photo::gps;
+
+/// Petit JPEG avec un bloc EXIF (petit-boutiste) dont le dossier GPS contient une latitude.
+fn jpeg_with_gps() -> Vec<u8> {
+    let mut tiff: Vec<u8> = Vec::new();
+    tiff.extend_from_slice(b"II");
+    tiff.extend_from_slice(&42u16.to_le_bytes());
+    tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD0 à 8
+    // IFD0 : une entrée, 0x8825 (GPSInfo) → dossier GPS à 26.
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x8825u16.to_le_bytes());
+    tiff.extend_from_slice(&4u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&26u32.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes()); // pas d'IFD suivant
+    // Dossier GPS à 26 : LatitudeRef "N" (ASCII, 2, en place), Latitude (3 rationnels à 56).
+    tiff.extend_from_slice(&2u16.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&2u16.to_le_bytes());
+    tiff.extend_from_slice(&2u32.to_le_bytes());
+    tiff.extend_from_slice(b"N\0\0\0");
+    tiff.extend_from_slice(&2u16.to_le_bytes());
+    tiff.extend_from_slice(&5u16.to_le_bytes());
+    tiff.extend_from_slice(&3u32.to_le_bytes());
+    tiff.extend_from_slice(&56u32.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(tiff.len(), 56);
+    for value in [48u32, 1, 51, 1, 2470, 100] {
+        tiff.extend_from_slice(&value.to_le_bytes()); // 48° 51' 24,70"
+    }
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend_from_slice(&tiff);
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    jpeg.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    jpeg.extend_from_slice(&app1);
+    jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+    jpeg
+}
+
+#[test]
+fn the_gps_position_is_removed_from_a_jpeg_copy_and_nothing_else_moves() -> TestResult {
+    let original = jpeg_with_gps();
+    let latitude: Vec<u8> = 2470u32.to_le_bytes().to_vec();
+    assert!(contains(&original, &latitude));
+    let (stripped, had) = gps::strip_gps_jpeg(&original)?;
+    assert!(had);
+    assert_eq!(stripped.len(), original.len(), "la structure ne bouge pas");
+    assert!(
+        !contains(&stripped, &latitude),
+        "la latitude n'est plus dans la copie"
+    );
+    assert!(!contains(&stripped, b"N\0\0\0"));
+    assert!(
+        stripped.ends_with(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]),
+        "l'image est intacte"
+    );
+    // Une photo sans GPS reste identique.
+    let plain = vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9];
+    assert_eq!(gps::strip_gps_jpeg(&plain)?, (plain.clone(), false));
+    assert!(gps::strip_gps_jpeg(b"pas un jpeg").is_err());
+    Ok(())
+}
+
+#[test]
+fn exporting_kept_photos_copies_them_without_touching_the_originals() -> TestResult {
+    let home = visible_tempdir()?;
+    let session = home.path().join("Séance");
+    std::fs::create_dir_all(session.join("RAW"))?;
+    std::fs::create_dir_all(session.join("JPEG"))?;
+    std::fs::write(session.join("RAW").join("DSC0001.ARW"), b"raw 1")?;
+    std::fs::write(session.join("JPEG").join("DSC0001.JPG"), jpeg_with_gps())?;
+    std::fs::write(session.join("RAW").join("DSC0002.ARW"), b"raw 2")?;
+    let before = snapshot(&session);
+    let shots = cull::shots(import::list_media(&session));
+    let mut marks = Marks::default();
+    let keep = shots.iter().find(|s| s.members.len() == 2).ok_or("paire")?;
+    marks.apply(&keep.members, Action::Keep);
+    let files = export::select(&shots, |p| marks.get(p), Selection::Kept);
+    assert_eq!(files.len(), 2, "le RAW et son JPEG");
+    assert!(export::select(&shots, |p| marks.get(p), Selection::MinStars(3)).is_empty());
+
+    let delivery = home.path().join("Livraison");
+    let report = export::run(&files, &delivery, true, &rules_for(home.path())?);
+    assert_eq!(
+        (report.copied, report.gps_removed, report.errors.len()),
+        (2, 1, 0)
+    );
+    assert_eq!(
+        report.gps_kept.len(),
+        1,
+        "le RAW est copié tel quel : signalé"
+    );
+    let copy = std::fs::read(delivery.join("DSC0001.JPG"))?;
+    assert!(!contains(&copy, &2470u32.to_le_bytes()));
+    assert_eq!(snapshot(&session), before, "les originaux n'ont pas bougé");
+    // Exporter une seconde fois ne remplace rien : un nom libre est pris pour la copie modifiée.
+    let again = export::run(&files, &delivery, true, &rules_for(home.path())?);
+    assert_eq!(again.copied, 2);
+    assert!(delivery.join("DSC0001 (2).JPG").exists());
+    Ok(())
+}

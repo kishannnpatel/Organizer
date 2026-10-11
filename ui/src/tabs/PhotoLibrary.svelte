@@ -18,7 +18,9 @@
      résolution ou cadence. Mêmes touches que les photos.
      P13 : séances détectées (plus de 2 h sans photo), rangées en dossiers nommés ; rejets
      suggérés acceptés en un lot annulable ; rejetées rangées dans `Rejetées/` ou mises à la
-     corbeille, par l'exécuteur habituel (aperçu, politiques, journal, annulation). */
+     corbeille, par l'exécuteur habituel (aperçu, politiques, journal, annulation).
+     P14 : export de la sélection (gardées, ou à partir de N étoiles) vers un dossier de
+     livraison : copies relues, jamais par-dessus un fichier, GPS retiré des copies JPEG. */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -26,6 +28,8 @@
   import {
     act,
     photoAcceptSuggestions,
+    photoExportPlan,
+    photoExportRun,
     photoRejectMoves,
     photoSuggestedRejects,
     photoUndoSuggestions,
@@ -52,6 +56,7 @@
     type PhotoInfo,
   } from "../lib/api";
   import { i18n, pl, t, tb } from "../lib/i18n.svelte";
+  import { formatSize } from "../lib/format";
   import { tilde } from "../lib/places.svelte";
 
   type FilterId =
@@ -193,6 +198,33 @@
     if (r.ok) actResult = r.value;
     else error = r.error;
     await reload();
+  }
+
+  // P14
+  let exporting = $state(false);
+  let exportSelection = $state<"kept" | "stars">("kept");
+  let exportStars = $state(3);
+  let stripGps = $state(true);
+  let exportPlan = $state<{ files: number; bytes: number; not_jpeg: number } | null>(null);
+  let exportDone = $state<{ copied: number; gps_removed: number; gps_kept: number; errors: [string, string][]; dest: string } | null>(null);
+
+  async function prepareExport() {
+    if (!library) return;
+    exportDone = null;
+    const r = await photoExportPlan(library.folder, exportSelection, exportStars);
+    if (r.ok) exportPlan = r.value;
+    else error = r.error;
+  }
+
+  async function runExport() {
+    if (!library) return;
+    const dest = await pickFolder(t("Dossier de livraison"));
+    if (!dest.ok) return void (error = dest.error);
+    if (!dest.value) return;
+    const r = await photoExportRun(library.folder, exportSelection, exportStars, dest.value, stripGps);
+    exportPlan = null;
+    if (r.ok) exportDone = r.value;
+    else error = r.error;
   }
 
   let xmpPlan = $state<{ creates: number; updates: number } | null>(null);
@@ -543,7 +575,33 @@
       <button class="ghost" onclick={prepareXmp}>{t("Écrire les notes en XMP…")}</button>
       <button class="ghost" onclick={prepareSuggestions}>{t("Accepter les suggestions…")}</button>
       <button class="ghost" onclick={prepareRejects}>{t("Ranger les rejetées…")}</button>
+      <button class="ghost" onclick={() => ((exporting = !exporting), (exportPlan = null), (exportDone = null))}>{t("Exporter la sélection…")}</button>
     </div>
+    {#if exporting}
+      <div class="xmp" role="region" aria-label={t("Exporter la sélection")}>
+        <select value={exportSelection} onchange={(e) => ((exportSelection = e.currentTarget.value as "kept" | "stars"), (exportPlan = null))} aria-label={t("Photos à exporter")}>
+          <option value="kept">{t("Les photos gardées")}</option>
+          <option value="stars">{t("À partir de N étoiles")}</option>
+        </select>
+        {#if exportSelection === "stars"}
+          <select value={exportStars} onchange={(e) => ((exportStars = Number(e.currentTarget.value)), (exportPlan = null))} aria-label={t("Étoiles minimum")}>
+            {#each [1, 2, 3, 4, 5] as n (n)}<option value={n}>{"★".repeat(n)}</option>{/each}
+          </select>
+        {/if}
+        <label class="check small"><input type="checkbox" bind:checked={stripGps} /> {t("Retirer la position GPS des copies JPEG")}</label>
+        <button class="ghost" onclick={prepareExport}>{t("Voir ce qui sera copié")}</button>
+        {#if exportPlan}
+          <span>{t("{n} fichiers à copier ({size}). Les originaux ne bougent pas.", { n: exportPlan.files, size: formatSize(exportPlan.bytes) })}</span>
+          {#if stripGps && exportPlan.not_jpeg}<span class="muted small">{t("{n} fichiers ne sont pas des JPEG (RAW, HEIC, vidéos) : copiés tels quels, avec leur position GPS s'ils en ont une.", { n: exportPlan.not_jpeg })}</span>{/if}
+          {#if exportPlan.files}<button class="primary" onclick={runExport}>{t("Choisir la livraison et copier")}</button>{/if}
+        {/if}
+        {#if exportDone}
+          <span>{t("{n} copiés et vérifiés dans {dest}.", { n: exportDone.copied, dest: tilde(exportDone.dest) })}</span>
+          {#if exportDone.gps_removed}<span class="muted small">{t("Position GPS retirée de {n} copies JPEG.", { n: exportDone.gps_removed })}</span>{/if}
+          {#each exportDone.errors as [path, why] (path)}<span class="blur-text small">{bestName(path)} : {tb(why)}</span>{/each}
+        {/if}
+      </div>
+    {/if}
     {#if library.sessions.length > 1}
       <div class="xmp" role="region" aria-label={t("Séances détectées")}>
         <span class="strong">{t("{n} séances détectées dans ce dossier (plus de 2 h sans photo).", { n: library.sessions.length })}</span>

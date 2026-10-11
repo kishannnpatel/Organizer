@@ -545,6 +545,18 @@ export const photoAcceptSuggestions = (folder: string) => call<number>("photo_ac
 export const photoUndoSuggestions = (folder: string) => call<null>("photo_undo_suggestions", { folder });
 /** Déplacements vers `Rejetées/` (avec JPEG et XMP), à passer ensuite à `act`. */
 export const photoRejectMoves = (folder: string) => call<{ path: string; to: string }[]>("photo_reject_moves", { folder });
+/** Aperçu de l'export : combien de fichiers, et combien ne sont pas des JPEG (GPS gardé). */
+export const photoExportPlan = (folder: string, selection: "kept" | "stars", minStars: number) =>
+  call<{ files: number; bytes: number; not_jpeg: number }>("photo_export_plan", { folder, selection, minStars });
+/** Copie la sélection vers la livraison (copies relues, GPS retiré des JPEG si demandé). */
+export const photoExportRun = (folder: string, selection: "kept" | "stars", minStars: number, dest: string, stripGps: boolean) =>
+  call<{ copied: number; gps_removed: number; gps_kept: number; errors: [string, string][]; dest: string }>("photo_export_run", {
+    folder,
+    selection,
+    minStars,
+    dest,
+    stripGps,
+  });
 export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
 /** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
 export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });

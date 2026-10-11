@@ -9,6 +9,7 @@ import PhotoSpace from "./PhotoSpace.svelte";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (e: { payload: unknown }) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name: string, cb: (e: { payload: unknown }) => void) => {
@@ -705,6 +706,32 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
       ],
       twice: false,
     });
+  });
+
+  it("P14 : l'export montre d'abord ce qui sera copié, puis copie vers la livraison choisie, sans GPS", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    const { open: pick } = await import("@tauri-apps/plugin-dialog");
+    vi.mocked(pick).mockResolvedValue("/Users/k/Livraison");
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_export_plan") return { files: 2, bytes: 3e7, not_jpeg: 1 };
+      if (command === "photo_export_run") return { copied: 2, gps_removed: 1, gps_kept: 1, errors: [], dest: "/Users/k/Livraison" };
+      return null;
+    });
+    button(target, "Exporter la sélection…").click();
+    await settle();
+    button(target, "Voir ce qui sera copié").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_export_plan", { folder: FOLDER, selection: "kept", minStars: 3 });
+    expect(target.textContent).toContain("2 fichiers à copier");
+    expect(target.textContent).toContain("1 fichiers ne sont pas des JPEG");
+    expect(invoke).not.toHaveBeenCalledWith("photo_export_run", expect.anything());
+    button(target, "Choisir la livraison et copier").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_export_run", { folder: FOLDER, selection: "kept", minStars: 3, dest: "/Users/k/Livraison", stripGps: true });
+    expect(target.textContent).toContain("2 copiés et vérifiés");
+    expect(target.textContent).toContain("Position GPS retirée de 1 copies JPEG.");
   });
 
   it("choisir une photo affiche ce que l'appareil a noté", async () => {

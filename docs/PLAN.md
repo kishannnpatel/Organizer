@@ -696,6 +696,14 @@ et leur XMP) ou mises à la corbeille, **par la commande `act` habituelle** : po
 (une photo récente peut être refusée à la corbeille), journal avant chaque action,
 annulation. Aucune nouvelle façon de toucher au disque.
 
+P14 fait le 2026-10-11 (`photo/export.rs`, `photo/gps.rs`, `exec::write_new_verified`) :
+copies des photos gardées (ou d'au moins N étoiles, rejetées exclues) avec tous leurs
+fichiers, vers un dossier de livraison hors de la séance, jamais par-dessus un fichier, chaque
+copie relue. P-Q8 appliquée : position GPS retirée des **copies JPEG** seulement (dossier GPS
+EXIF vidé, valeurs mises à zéro, bloc XMP contenant `exif:GPS` retiré ; la structure ne bouge
+pas) ; RAW, HEIC et vidéos copiés tels quels, et l'aperçu le dit. Testé sur un JPEG construit
+avec une latitude connue : elle n'est plus dans la copie, l'image et l'original sont intacts.
+
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|
 | P1 | **Règles d'utilisation** : texte v1 mot pour mot, défilement jusqu'en bas + case à cocher, Refuser, version et date enregistrées, FR et EN, clavier et VoiceOver | tests d'interface : bouton désactivé tant que le texte n'est pas lu, rien créé si refus, nouvelle version redemandée | 1 à 6 |

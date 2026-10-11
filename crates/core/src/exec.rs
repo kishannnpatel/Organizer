@@ -1286,6 +1286,45 @@ pub fn copy_verified(
     Err(CopyError::TooManyNameConflicts)
 }
 
+/// Écrit `bytes` comme **nouveau** fichier `to_dir/name` (numéroté « (2) »… si le nom est
+/// pris), jamais par-dessus un fichier existant, puis le relit pour vérifier (export d'une
+/// copie modifiée, par exemple sans GPS).
+pub fn write_new_verified(
+    to_dir: &Path,
+    name: &str,
+    bytes: &[u8],
+    rules: &ForbiddenRules,
+) -> Result<PathBuf, CopyError> {
+    use std::io::Write;
+    fs::create_dir_all(to_dir).map_err(copy_io)?;
+    let target = to_dir.join(name);
+    if let Some(reason) = rules.check(&target.to_string_lossy()) {
+        return Err(CopyError::ForbiddenDestination(reason));
+    }
+    for n in 1..=MAX_NUMBERED_NAMES {
+        let candidate = numbered(&target, n);
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(copy_io(error)),
+        };
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(copy_io)?;
+        drop(file);
+        if fs::read(&candidate).map_err(copy_io)? != bytes {
+            fs::remove_file(&candidate).map_err(copy_io)?;
+            return Err(CopyError::VerificationFailed);
+        }
+        return Ok(candidate);
+    }
+    Err(CopyError::TooManyNameConflicts)
+}
+
 fn copy_direct(
     from: &Path,
     target: &Path,

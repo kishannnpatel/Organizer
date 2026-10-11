@@ -4,6 +4,8 @@
 //! au clavier et les paires RAW + JPEG, P7 et suivants les suggestions de qualité.
 
 pub mod cull;
+pub mod export;
+pub mod gps;
 pub mod import;
 pub mod lock;
 pub mod quality;

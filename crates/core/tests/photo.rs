@@ -687,3 +687,231 @@ fn a_raw_and_jpeg_side_by_side_in_one_folder_are_paired_too() {
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].members.len(), 2);
 }
+
+// ---------------------------------------------------------------------------------------
+// P7 : netteté — jeu de test généré, avec la bonne réponse attendue
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::photo::quality::{self, FaceBox, Gray, Zone};
+
+/// Générateur pseudo-aléatoire déterministe (xorshift) : le même jeu à chaque exécution.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// Scène nette : rectangles et traits à bords francs, sur un fond en dégradé.
+fn sharp_scene(width: usize, height: usize, seed: u64) -> Gray {
+    let mut rng = Rng(seed);
+    let mut pixels: Vec<u8> = (0..width * height)
+        .map(|i| (60 + (i % width) * 80 / width) as u8)
+        .collect();
+    for _ in 0..140 {
+        let (x, y) = (rng.below(width), rng.below(height));
+        let (w, h) = (4 + rng.below(width / 10), 4 + rng.below(height / 10));
+        let shade = rng.below(256) as u8;
+        for yy in y..(y + h).min(height) {
+            for xx in x..(x + w).min(width) {
+                pixels[yy * width + xx] = shade;
+            }
+        }
+    }
+    Gray {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// Flou gaussien séparable de rayon 3σ.
+fn gaussian(img: &Gray, sigma: f64) -> Gray {
+    let radius = (3.0 * sigma).ceil() as i64;
+    let kernel: Vec<f64> = (-radius..=radius)
+        .map(|i| (-(i * i) as f64 / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f64 = kernel.iter().sum();
+    let (w, h) = (img.width as i64, img.height as i64);
+    let pass = |src: &[f64], horizontal: bool| -> Vec<f64> {
+        let mut out = vec![0.0; src.len()];
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = 0.0;
+                for (k, weight) in kernel.iter().enumerate() {
+                    let d = k as i64 - radius;
+                    let (sx, sy) = if horizontal {
+                        ((x + d).clamp(0, w - 1), y)
+                    } else {
+                        (x, (y + d).clamp(0, h - 1))
+                    };
+                    sum += weight * src[(sy * w + sx) as usize];
+                }
+                out[(y * w + x) as usize] = sum / total;
+            }
+        }
+        out
+    };
+    let src: Vec<f64> = img.pixels.iter().map(|p| f64::from(*p)).collect();
+    let out = pass(&pass(&src, true), false);
+    Gray {
+        width: img.width,
+        height: img.height,
+        pixels: out
+            .iter()
+            .map(|v| v.round().clamp(0.0, 255.0) as u8)
+            .collect(),
+    }
+}
+
+/// Flou de bougé horizontal sur `length` pixels.
+fn motion(img: &Gray, length: usize) -> Gray {
+    let (w, h) = (img.width, img.height);
+    let mut pixels = vec![0u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let sum: usize = (0..length)
+                .map(|d| usize::from(img.pixels[y * w + (x + d).min(w - 1)]))
+                .sum();
+            pixels[y * w + x] = (sum / length) as u8;
+        }
+    }
+    Gray {
+        width: w,
+        height: h,
+        pixels,
+    }
+}
+
+/// « Faible profondeur de champ » : le centre (sujet) net, le reste très flou.
+fn shallow_depth(sharp: &Gray) -> Gray {
+    let blurred = gaussian(sharp, 4.0);
+    let (w, h) = (sharp.width, sharp.height);
+    let mut pixels = blurred.pixels.clone();
+    for y in h * 3 / 8..h * 5 / 8 {
+        for x in w * 3 / 8..w * 5 / 8 {
+            pixels[y * w + x] = sharp.pixels[y * w + x];
+        }
+    }
+    Gray {
+        width: w,
+        height: h,
+        pixels,
+    }
+}
+
+fn noisy(img: &Gray, amount: usize, seed: u64) -> Gray {
+    let mut rng = Rng(seed);
+    let pixels = img
+        .pixels
+        .iter()
+        .map(|p| {
+            (i64::from(*p) + rng.below(2 * amount + 1) as i64 - amount as i64).clamp(0, 255) as u8
+        })
+        .collect();
+    Gray {
+        width: img.width,
+        height: img.height,
+        pixels,
+    }
+}
+
+fn subject_face() -> FaceBox {
+    FaceBox {
+        x: 0.4,
+        y: 0.4,
+        w: 0.2,
+        h: 0.2,
+        left_eye: vec![],
+        right_eye: vec![],
+    }
+}
+
+// Scenarios: Arrière-plan flou volontaire ; Photo vraiment floue
+#[test]
+fn sharpness_flags_real_blur_but_not_an_intentionally_blurred_background() {
+    let threshold = quality::DEFAULT_BLUR_THRESHOLD;
+    let mut rows = Vec::new();
+    for seed in [1u64, 7, 42] {
+        let sharp = sharp_scene(512, 342, seed);
+        let cases: Vec<(&str, Gray, Vec<FaceBox>, bool)> = vec![
+            ("nette", sharp.clone(), vec![], false),
+            ("nette + bruit ISO", noisy(&sharp, 12, seed), vec![], false),
+            ("flou gaussien σ=2", gaussian(&sharp, 2.0), vec![], true),
+            ("flou gaussien σ=4", gaussian(&sharp, 4.0), vec![], true),
+            ("bougé 9 px", motion(&sharp, 9), vec![], true),
+            (
+                "fond flou, sans visage",
+                shallow_depth(&sharp),
+                vec![],
+                false,
+            ),
+            (
+                "fond flou, visage net",
+                shallow_depth(&sharp),
+                vec![subject_face()],
+                false,
+            ),
+            (
+                "visage flou de bougé",
+                motion(&sharp, 9),
+                vec![subject_face()],
+                true,
+            ),
+        ];
+        for (name, img, faces, blurred) in cases {
+            let result = quality::sharpness(&img, &faces);
+            rows.push((
+                format!(
+                    "graine {seed:>2} · {name:<24} score {:>8.1} zone {:?}",
+                    result.score, result.zone
+                ),
+                result,
+                blurred,
+                faces.is_empty(),
+            ));
+        }
+    }
+    println!(
+        "{}",
+        rows.iter()
+            .map(|r| r.0.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    for (line, result, blurred, no_face) in &rows {
+        assert_eq!(
+            result.score < threshold,
+            *blurred,
+            "{line} (seuil {threshold})"
+        );
+        if !no_face {
+            assert_eq!(result.zone, Zone::Face);
+        }
+    }
+}
+
+#[test]
+fn the_eyes_are_preferred_over_the_whole_face() {
+    let img = sharp_scene(512, 342, 3);
+    let face = FaceBox {
+        x: 0.3,
+        y: 0.2,
+        w: 0.4,
+        h: 0.5,
+        left_eye: vec![(0.38, 0.35), (0.42, 0.33), (0.46, 0.35), (0.42, 0.37)],
+        right_eye: vec![(0.54, 0.35), (0.58, 0.33), (0.62, 0.35), (0.58, 0.37)],
+    };
+    let result = quality::sharpness(&img, &[face]);
+    assert_eq!(result.zone, Zone::Eyes);
+    assert!(
+        result.rect.w < 512 / 2,
+        "la zone des yeux est plus petite que le visage"
+    );
+}

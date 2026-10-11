@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "macos")]
 mod imageio;
+#[cfg(target_os = "macos")]
+mod vision;
 
 use std::path::Path;
 
@@ -28,6 +30,31 @@ pub struct PhotoInfo {
     pub focal_mm: Option<f64>,
     /// Orientation EXIF (1 à 8).
     pub orientation: Option<u32>,
+}
+
+/// Un visage, en coordonnées normalisées 0..1 de l'image (origine en haut à gauche), avec
+/// le contour de chaque œil quand Vision l'a trouvé.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Face {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub left_eye: Vec<(f64, f64)>,
+    pub right_eye: Vec<(f64, f64)>,
+}
+
+/// Visages d'une image JPEG (l'aperçu), détectés localement par Vision. Rien n'est envoyé.
+pub fn faces(jpeg: &[u8]) -> Result<Vec<Face>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        vision::faces(jpeg)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = jpeg;
+        Ok(Vec::new())
+    }
 }
 
 /// Aperçu JPEG de `path`, côté long d'au plus `max_px`, orientation appliquée. Pour un RAW,

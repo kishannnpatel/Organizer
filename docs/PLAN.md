@@ -641,6 +641,16 @@ synchronisé. Marques chiffrées dans le coffre, par séance ; aucun fichier ne 
 RAW + JPEG (même dossier, ou `RAW/` et `JPEG/` de la même séance) est une seule photo, ses
 fichiers toujours marqués ensemble. La loupe se centre ; le centrage sur la zone nette ou les
 yeux viendra avec P7 et P10.
+P7 fait le 2026-10-11 (`photo/quality.rs`, `crates/media/src/vision.rs`) : aperçu 1024 px,
+visages et contour des yeux par **Vision, sur la machine**, netteté mesurée sur les yeux, le
+visage ou la case la plus nette d'une grille 8 × 8. Mesure **directionnelle** (variance de la
+dérivée seconde horizontale et verticale, on garde la plus faible) : un laplacien global
+laissait passer le flou de bougé (score 330 pour un bougé de 9 px). **Jeu de test généré
+(24 cas, 3 graines)** : 24 sur 24 corrects au seuil 15 ; nettes de 18,6 à 155,7, floues ou
+bougées de 0,8 à 8,5 (la marge la plus faible : fond flou sans visage, 18,6). **Mesuré sur une
+vraie photo** (DNG de la machine de dev, build release) : visage trouvé, zone « yeux »,
+score 74 ; 0,23 s pour la première photo (chargement de Vision), puis 0,04 s par photo,
+soit environ 26 photos par seconde. Reste à valider sur tes vraies séances ❓.
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

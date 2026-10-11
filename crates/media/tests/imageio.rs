@@ -95,3 +95,15 @@ fn a_real_raw_gives_its_embedded_preview_quickly() -> TestResult {
     println!("{} octets en {:?} ; {info:?}", jpeg.len(), start.elapsed());
     Ok(())
 }
+
+#[test]
+fn an_image_without_a_face_has_no_face() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-media-")
+        .tempdir()?;
+    let photo = dir.path().join("damier.bmp");
+    write_bmp(&photo, 256, 192)?;
+    let jpeg = organizer_media::preview_jpeg(&photo, 256, 0.9)?;
+    assert!(organizer_media::faces(&jpeg)?.is_empty());
+    Ok(())
+}

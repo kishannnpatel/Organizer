@@ -503,5 +503,20 @@ export const photoLibrary = (folder: string) => call<Library>("photo_library", {
 /** Aperçu `data:` (miniature « mini » ou grande image « grand »), mis en cache chiffré. */
 export const photoPreview = (path: string, size: "mini" | "grand") => call<string>("photo_preview", { path, size });
 export const photoInfo = (path: string) => call<PhotoInfo>("photo_info", { path });
+/** Analyse d'une photo : suggestions seulement, jamais de rejet automatique. */
+export interface Analysis {
+  width: number;
+  height: number;
+  sharpness: { score: number; zone: "Eyes" | "Face" | "Detailed"; rect: { x: number; y: number; w: number; h: number } };
+  faces: number;
+}
+export interface SessionAnalysis {
+  blur_threshold: number;
+  items: { path: string; analysis: Analysis }[];
+}
+export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
+/** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
+export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });
+export const photoSetBlurThreshold = (threshold: number) => call<number>("photo_set_blur_threshold", { threshold });
 /** Touche de tri (P, X, U, 0-5, 6-9) appliquée à tous les fichiers d'une photo. */
 export const photoMark = (folder: string, members: string[], key: string) => call<Mark>("photo_mark", { folder, members, key });

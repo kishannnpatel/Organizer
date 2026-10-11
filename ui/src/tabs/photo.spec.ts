@@ -427,6 +427,65 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     expect(target.querySelectorAll(".compare .view")).toHaveLength(2);
   });
 
+  const ANALYSIS = (score: number, zone = "Face") => ({ width: 1024, height: 683, sharpness: { score, zone, rect: { x: 400, y: 200, w: 200, h: 200 } }, faces: zone === "Detailed" ? 0 : 1 });
+
+  // Scenarios: Photo vraiment floue ; Jamais de rejet automatique
+  it("P7 : l'analyse signale une photo possiblement floue, avec sa raison, sans rien rejeter", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_analyze")
+        return {
+          blur_threshold: 15,
+          items: [
+            { path: ITEMS[0]?.path, analysis: ANALYSIS(12, "Face") },
+            { path: ITEMS[1]?.path, analysis: ANALYSIS(74, "Eyes") },
+          ],
+        };
+      if (command === "photo_info") return INFO;
+      return null;
+    });
+    button(target, "Analyser la séance").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_analyze", { folder: FOLDER });
+    const badges = [...target.querySelectorAll(".blur")];
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.getAttribute("title")).toBe("score de netteté 12, seuil 15, zone : visage");
+    // Une suggestion n'est jamais un rejet : aucune marque, aucun déplacement.
+    expect(target.querySelector(".tile.rejected")).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith("photo_mark", expect.anything());
+    // Le filtre « Possiblement floues » ne garde que la photo floue.
+    button(target, "Possiblement floues").click();
+    await settle();
+    expect(target.querySelectorAll(".tile")).toHaveLength(1);
+  });
+
+  // Scenario: Arrière-plan flou volontaire
+  it("P7 : un portrait net (score au-dessus du seuil) n'est pas signalé ; le seuil se règle", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_recent") return [FOLDER];
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_analysis") return { blur_threshold: 15, items: [{ path: ITEMS[0]?.path, analysis: ANALYSIS(22, "Face") }] };
+      if (command === "photo_set_blur_threshold") return 30;
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoLibrary, { target });
+    await settle();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    expect(target.querySelectorAll(".blur")).toHaveLength(0);
+    const input = target.querySelector<HTMLInputElement>(".threshold");
+    if (!input) throw new Error("seuil introuvable");
+    input.value = "30";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_set_blur_threshold", { threshold: 30 });
+    expect(target.querySelectorAll(".blur")).toHaveLength(1);
+  });
+
   it("choisir une photo affiche ce que l'appareil a noté", async () => {
     const target = await openLibrary();
     button(target, "2026-10-11 Mariage").click();

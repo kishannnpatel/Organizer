@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use organizer_core::photo::cull::{self, Action, Mark, Marks};
 use organizer_core::photo::import::{self, ImportIndex, Kind};
 use organizer_core::photo::lock::{DataKey, KdfParams, Lock, LockError, MIN_PASSWORD_CHARS};
+use organizer_core::photo::quality::{self, Analysis, FaceBox};
 use organizer_core::photo::rules::{self, Acceptance};
 use organizer_core::photo::vault::Vault;
 use serde::{Deserialize, Serialize};
@@ -61,6 +62,13 @@ struct Settings {
     /// Dernières séances ouvertes ou importées (chiffré : les noms de séances sont privés).
     #[serde(default)]
     recent: Vec<String>,
+    /// Seuil de netteté sous lequel une photo est « possiblement floue ».
+    #[serde(default = "default_blur_threshold")]
+    blur_threshold: f64,
+}
+
+fn default_blur_threshold() -> f64 {
+    quality::DEFAULT_BLUR_THRESHOLD
 }
 
 impl Default for Settings {
@@ -69,6 +77,7 @@ impl Default for Settings {
             auto_lock_minutes: DEFAULT_AUTO_LOCK,
             import_dest: None,
             recent: Vec::new(),
+            blur_threshold: quality::DEFAULT_BLUR_THRESHOLD,
         }
     }
 }
@@ -851,6 +860,150 @@ pub fn photo_info(
     })
 }
 
+// --- P7 et suivants : analyse d'une séance (suggestions, jamais de rejet automatique) ----
+
+/// Résultats d'analyse d'une séance, par chemin (chiffrés dans le coffre).
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Analyses {
+    /// chemin → (identité « chemin|taille|date », analyse) : une photo modifiée est réanalysée.
+    items: std::collections::BTreeMap<String, (String, Analysis)>,
+}
+
+fn analyses_name(vault: &Vault<'_>, folder: &str) -> String {
+    vault.name_for("analyse", folder)
+}
+
+fn read_analyses(state: &AppState, key: &DataKey, folder: &str) -> Analyses {
+    let vault = Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key);
+    vault
+        .read(&analyses_name(&vault, folder))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Analyse d'une photo, pour l'interface.
+#[derive(Debug, Clone, Serialize)]
+pub struct AnalysisDto {
+    path: String,
+    analysis: Analysis,
+}
+
+/// Résultat de l'analyse d'une séance, avec le seuil de flou choisi.
+#[derive(Debug, Serialize)]
+pub struct SessionAnalysis {
+    blur_threshold: f64,
+    items: Vec<AnalysisDto>,
+}
+
+fn session_analysis(state: &AppState, key: &DataKey, folder: &str) -> SessionAnalysis {
+    SessionAnalysis {
+        blur_threshold: read_settings(state, key).blur_threshold,
+        items: read_analyses(state, key, folder)
+            .items
+            .into_iter()
+            .map(|(path, (_, analysis))| AnalysisDto { path, analysis })
+            .collect(),
+    }
+}
+
+/// Analyses déjà faites pour une séance (sans rien recalculer).
+#[tauri::command(async)]
+pub fn photo_analysis(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<SessionAnalysis, String> {
+    allowed_folder(&state, &folder)?;
+    with_key(&photo, |key| Ok(session_analysis(&state, key, &folder)))
+}
+
+/// Analyse une photo : aperçu 1024 px (système), visages (Vision, sur cet ordinateur),
+/// puis netteté. Rien n'est envoyé nulle part, rien n'est déplacé ni marqué.
+fn analyze_one(path: &std::path::Path) -> Result<Analysis, String> {
+    let jpeg = organizer_media::preview_jpeg(path, 1024, 0.92)?;
+    let faces: Vec<FaceBox> = organizer_media::faces(&jpeg)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| FaceBox {
+            x: f.x,
+            y: f.y,
+            w: f.w,
+            h: f.h,
+            left_eye: f.left_eye,
+            right_eye: f.right_eye,
+        })
+        .collect();
+    quality::analyze(&jpeg, &faces)
+}
+
+/// Analyse toutes les photos d'une séance (celles déjà analysées et inchangées sont gardées).
+/// Ce ne sont que des suggestions : **aucune photo n'est rejetée ni déplacée** (règle 3).
+#[tauri::command(async)]
+pub fn photo_analyze(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<SessionAnalysis, String> {
+    let root = allowed_folder(&state, &folder)?;
+    let mut analyses = with_key(&photo, |key| Ok(read_analyses(&state, key, &folder)))?;
+    let shots: Vec<_> = cull::shots(import::list_media(&root))
+        .into_iter()
+        .filter(|s| s.main.kind != Kind::Video)
+        .collect();
+    let total = shots.len();
+    for (done, shot) in shots.iter().enumerate() {
+        let path = shot.main.path.to_string_lossy().into_owned();
+        let id = media_id(&shot.main.path)?;
+        let fresh = analyses
+            .items
+            .get(&path)
+            .is_some_and(|(known, _)| *known == id);
+        if !fresh && let Ok(analysis) = analyze_one(&shot.main.path) {
+            analyses.items.insert(path, (id, analysis));
+        }
+        touch(&photo);
+        let _ = app.emit(
+            "photo-analyse",
+            ImportProgress {
+                done: done + 1,
+                total,
+            },
+        );
+    }
+    let present: std::collections::BTreeSet<String> = shots
+        .iter()
+        .map(|s| s.main.path.to_string_lossy().into_owned())
+        .collect();
+    analyses.items.retain(|path, _| present.contains(path));
+    with_key(&photo, |key| {
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+        let bytes = serde_json::to_vec(&analyses).map_err(|e| e.to_string())?;
+        vault
+            .write(&analyses_name(&vault, &folder), &bytes)
+            .map_err(|e| e.to_string())?;
+        Ok(session_analysis(&state, key, &folder))
+    })
+}
+
+/// Règle le seuil sous lequel une photo est « possiblement floue » (enregistré chiffré).
+#[tauri::command(async)]
+pub fn photo_set_blur_threshold(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    threshold: f64,
+) -> Result<f64, String> {
+    if !(1.0..=500.0).contains(&threshold) {
+        return Err("Seuil de netteté hors des valeurs permises.".into());
+    }
+    with_key(&photo, |key| {
+        let mut settings = read_settings(&state, key);
+        settings.blur_threshold = threshold;
+        write_settings(&state, key, &settings)?;
+        Ok(threshold)
+    })
+}
+
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.
 /// Les règles acceptées restent acceptées.
 #[tauri::command(async)]
@@ -882,6 +1035,25 @@ mod tests {
     use super::*;
 
     const MIN: Duration = Duration::from_secs(60);
+
+    /// Vitesse mesurée de l'analyse (aperçu, visages, netteté) sur un vrai fichier :
+    /// `ORGANIZER_RAW_SAMPLE=/chemin/photo.ARW cargo test --release -- --ignored`.
+    #[test]
+    #[ignore = "demande un vrai fichier, désigné par ORGANIZER_RAW_SAMPLE"]
+    fn measure_the_analysis_of_a_real_photo() {
+        let Ok(sample) = std::env::var("ORGANIZER_RAW_SAMPLE") else {
+            return;
+        };
+        for round in 0..3 {
+            let start = Instant::now();
+            let analysis = analyze_one(std::path::Path::new(&sample));
+            println!(
+                "essai {round} : {:?} en {:?}",
+                analysis.map(|a| (a.sharpness.score.round(), a.sharpness.zone, a.faces)),
+                start.elapsed()
+            );
+        }
+    }
 
     #[test]
     fn base64_matches_the_standard() {

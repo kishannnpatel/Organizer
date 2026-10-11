@@ -5,15 +5,24 @@
      P5 : tri au clavier. Flèches pour avancer, P garder, X rejeter, U annuler le choix, 0 à 5
      étoiles, 6 à 9 étiquettes de couleur, Z loupe à 100 %, C comparer 2 à 4 photos (Maj + clic
      pour les choisir), Échap pour revenir. Rien ne bouge sur le disque : ce sont des marques.
-     P6 : une paire RAW + JPEG est une seule photo ; ses deux fichiers sont marqués ensemble. */
+     P6 : une paire RAW + JPEG est une seule photo ; ses deux fichiers sont marqués ensemble.
+     P7 : « Analyser » mesure la netteté (sur les yeux, le visage ou la zone la plus nette) ;
+     sous le seuil, la photo est « possiblement floue », avec la raison. Simple suggestion :
+     rien n'est rejeté ni déplacé. La loupe se centre sur la zone mesurée. */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import { onDestroy } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import {
+    photoAnalysis,
+    photoAnalyze,
     photoInfo,
     photoLibrary,
     photoMark,
     photoPreview,
     photoRecent,
+    photoSetBlurThreshold,
     pickFolder,
+    type Analysis,
     type Library,
     type Mark,
     type MediaItem,
@@ -22,7 +31,7 @@
   import { pl, t, tb } from "../lib/i18n.svelte";
   import { tilde } from "../lib/places.svelte";
 
-  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label";
+  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label" | "blurry";
 
   let recent = $state<string[]>([]);
   let library = $state<Library | null>(null);
@@ -42,6 +51,55 @@
   const chosen = new SvelteSet<string>();
   let grid = $state<HTMLElement>();
   let generation = 0;
+  const analyses = new SvelteMap<string, Analysis>();
+  let threshold = $state(15);
+  let analyzing = $state<{ done: number; total: number } | null>(null);
+  const unlisten = listen<{ done: number; total: number }>("photo-analyse", (event) => (analyzing = event.payload));
+  onDestroy(() => {
+    unlisten.then((stop) => stop()).catch(() => undefined);
+  });
+
+  const blurry = (path: string) => {
+    const a = analyses.get(path);
+    return !!a && a.sharpness.score < threshold;
+  };
+  const ZONES: Record<Analysis["sharpness"]["zone"], string> = { Eyes: "yeux", Face: "visage", Detailed: "zone la plus nette" };
+  const why = (a: Analysis) =>
+    t("score de netteté {s}, seuil {t}, zone : {z}", { s: Math.round(a.sharpness.score), t: threshold, z: t(ZONES[a.sharpness.zone]) });
+
+  function keepAnalyses(result: { blur_threshold: number; items: { path: string; analysis: Analysis }[] } | null) {
+    if (!result) return;
+    threshold = result.blur_threshold;
+    analyses.clear();
+    for (const { path, analysis } of result.items) analyses.set(path, analysis);
+  }
+
+  async function analyze() {
+    if (!library) return;
+    error = "";
+    analyzing = { done: 0, total: library.items.filter((i) => i.kind !== "Video").length };
+    const r = await photoAnalyze(library.folder);
+    analyzing = null;
+    if (r.ok) keepAnalyses(r.value);
+    else error = r.error;
+  }
+
+  async function setThreshold(value: number) {
+    const r = await photoSetBlurThreshold(value);
+    if (r.ok) threshold = r.value;
+    else error = r.error;
+  }
+
+  /** Loupe : centre la vue sur la zone où la netteté a été mesurée (yeux, visage…). */
+  function centerOnZone(image: HTMLImageElement, path: string) {
+    const a = analyses.get(path);
+    const view = image.parentElement;
+    if (!a || !view || !actual) return;
+    const fx = (a.sharpness.rect.x + a.sharpness.rect.w / 2) / a.width;
+    const fy = (a.sharpness.rect.y + a.sharpness.rect.h / 2) / a.height;
+    view.scrollLeft = fx * view.scrollWidth - view.clientWidth / 2;
+    view.scrollTop = fy * view.scrollHeight - view.clientHeight / 2;
+  }
 
   photoRecent().then((r) => {
     if (r.ok) recent = r.value ?? [];
@@ -60,6 +118,8 @@
         return m.stars >= minStars;
       case "label":
         return m.label === label;
+      case "blurry":
+        return blurry(item.path);
       default:
         return true;
     }
@@ -102,6 +162,10 @@
     loupe = false;
     compare = null;
     chosen.clear();
+    analyses.clear();
+    photoAnalysis(folder).then((a) => {
+      if (a.ok && mine === generation) keepAnalyses(a.value);
+    });
     if (!recent.includes(folder)) recent = [folder, ...recent];
     loadThumbs(
       r.value.items.filter((i) => i.kind !== "Video").map((i) => i.path),
@@ -247,7 +311,18 @@
       <select value={label} onchange={(e) => ((label = e.currentTarget.value as NonNullable<Mark["label"]>), (filter = "label"), (current = 0))} aria-label={t("Étiquette")}>
         {#each LABELS as [id, text] (id)}<option value={id}>{t(text)}</option>{/each}
       </select>
+      <button class="chip" class:active={filter === "blurry"} onclick={() => ((filter = "blurry"), (current = 0))}>{t("Possiblement floues")}</button>
       <label class="check small"><input type="checkbox" bind:checked={advance} /> {t("Avancer après P ou X")}</label>
+    </div>
+    <div class="filters">
+      {#if analyzing}
+        <span class="small" role="status">{t("Analyse : {done} / {total}", analyzing)}</span>
+        <progress max={analyzing.total} value={analyzing.done}></progress>
+      {:else}
+        <button class="ghost" onclick={analyze}>{analyses.size ? t("Réanalyser la séance") : t("Analyser la séance")}</button>
+      {/if}
+      <label class="check small">{t("Seuil de flou")} <input class="threshold" type="number" min="1" max="500" value={threshold} onchange={(e) => setThreshold(Number(e.currentTarget.value))} /></label>
+      <span class="muted small">{t("Suggestions seulement : rien n'est rejeté ni déplacé automatiquement.")}</span>
     </div>
     <p class="muted keys">{t("Clavier : ← → ↑ ↓ avancer · P garder · X rejeter · U annuler · 1-5 étoiles · 6-9 couleur · Z loupe 100 % · C comparer (Maj + clic pour choisir) · Échap")}</p>
 
@@ -283,6 +358,7 @@
                   {#if photo.mark.choice === "Reject"}<span class="reject" title={t("rejetée")}>✗</span>{/if}
                   {#if photo.mark.stars}<span class="stars">{"★".repeat(photo.mark.stars)}</span>{/if}
                   {#if photo.mark.label}<span class="dot label-{photo.mark.label.toLowerCase()}" title={labelName(photo.mark.label)}></span>{/if}
+                  {#if blurry(photo.path)}<span class="blur" title={why(analyses.get(photo.path) as Analysis)}>{t("floue ?")}</span>{/if}
                 </span>
               </span>
             </button>
@@ -298,6 +374,11 @@
         {#if settings(info)}<span>{settings(info)}</span>{/if}
         {#if info.taken}<span class="muted">{info.taken}</span>{/if}
         {#if info.width && info.height}<span class="muted">{info.width} × {info.height}</span>{/if}
+        {#if analyses.get(item.path)}
+          {@const a = analyses.get(item.path) as Analysis}
+          <span class:blur-text={blurry(item.path)}>{blurry(item.path) ? t("Possiblement floue : {why}", { why: why(a) }) : t("Nette : {why}", { why: why(a) })}</span>
+          {#if a.faces}<span class="muted">{pl(a.faces, "visage")}</span>{/if}
+        {/if}
       </div>
     {/if}
   {:else if recent.length === 0}
@@ -307,7 +388,7 @@
   {#if loupe && item}
     <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Loupe")} tabindex="0" {onkeydown}>
       <div class="view" class:actual>
-        {#if large.get(item.path)}<img src={large.get(item.path)} alt={item.name} />{:else}<p class="muted">…</p>{/if}
+        {#if large.get(item.path)}<img src={large.get(item.path)} alt={item.name} onload={(e) => centerOnZone(e.currentTarget as HTMLImageElement, item.path)} />{:else}<p class="muted">…</p>{/if}
       </div>
       <p class="caption">{item.name} · {actual ? "100 %" : t("ajusté")} · {t("Z zoom, ← → photo suivante, Échap pour fermer")}</p>
     </div>
@@ -451,6 +532,27 @@
   }
   .label-blue {
     background: var(--label-blue);
+  }
+  .blur {
+    color: var(--color-danger);
+    font-size: 0.7rem;
+  }
+  .blur-text {
+    color: var(--color-danger);
+  }
+  .threshold {
+    width: 4.5rem;
+    margin-left: 0.35rem;
+    font: inherit;
+    padding: 0.2rem 0.35rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  progress {
+    flex: 1 1 10rem;
+    accent-color: var(--color-accent);
   }
   .info {
     display: flex;

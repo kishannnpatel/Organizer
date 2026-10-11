@@ -1291,6 +1291,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(fans::FanState::default())
+        .manage(photo::PhotoState::default())
         .setup(|app| {
             let home = app
                 .path()
@@ -1351,6 +1352,13 @@ pub fn run() {
             privacy::export_my_data,
             photo::photo_rules_status,
             photo::photo_rules_accept,
+            photo::photo_status,
+            photo::photo_create,
+            photo::photo_unlock,
+            photo::photo_lock,
+            photo::photo_touch,
+            photo::photo_set_auto_lock,
+            photo::photo_reset,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,
@@ -1362,6 +1370,7 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if let tauri::RunEvent::Exit = event {
                 fans::shutdown(handle);
+                photo::lock_now(handle);
             }
         }),
         Err(error) => {

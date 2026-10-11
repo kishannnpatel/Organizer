@@ -1,4 +1,4 @@
-// Espace Photographe, incrément P1 : règles d'utilisation (features/photo.feature, scénarios 1 à 6).
+// Espace Photographe : P1 règles d'utilisation, P2 mot de passe et verrou (features/photo.feature).
 import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import spec from "../../../docs/SPEC-photo.md?raw";
@@ -9,6 +9,13 @@ import PhotoSpace from "./PhotoSpace.svelte";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const listeners = vi.hoisted(() => new Map<string, (e: { payload: unknown }) => void>());
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, cb: (e: { payload: unknown }) => void) => {
+    listeners.set(name, cb);
+    return () => listeners.delete(name);
+  }),
+}));
 
 let app: ReturnType<typeof mount> | undefined;
 
@@ -17,6 +24,7 @@ afterEach(() => {
   app = undefined;
   document.body.innerHTML = "";
   invoke.mockReset();
+  listeners.clear();
   setLang("fr");
 });
 
@@ -28,11 +36,28 @@ async function settle() {
   flushSync();
 }
 
-const NEVER = { version: 1, accepted: null, needs: true };
-const ACCEPTED = { version: 1, accepted: { version: 1, date: "2026-10-11T14:05:09Z" }, needs: false };
+const RULES_NEVER = { version: 1, accepted: null, needs: true };
+const RULES_OK = { version: 1, accepted: { version: 1, date: "2026-10-11T14:05:09Z" }, needs: false };
+const BASE = { has_password: false, unlocked: false, wait_secs: 0, failures: 0, min_chars: 12, auto_lock_minutes: null };
+const NEVER = { ...BASE, rules: RULES_NEVER };
+const NO_PASSWORD = { ...BASE, rules: RULES_OK };
+const LOCKED = { ...BASE, rules: RULES_OK, has_password: true };
+const OPEN = { ...LOCKED, unlocked: true, auto_lock_minutes: 10 };
 
-async function open(status: object, onleave = vi.fn()) {
-  invoke.mockImplementation(async (command: string) => (command === "photo_rules_accept" ? ACCEPTED : status));
+/** Monte la page ; `answers` donne la réponse de chaque commande (l'état suit les actions). */
+async function open(first: object, answers: Record<string, object | Error> = {}, onleave = vi.fn()) {
+  let current = first;
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "photo_status") return current;
+    if (command === "photo_rules_accept") {
+      current = NO_PASSWORD;
+      return RULES_OK;
+    }
+    const answer = answers[command];
+    if (answer instanceof Error) throw answer.message;
+    if (answer) current = answer;
+    return answer ?? null;
+  });
   const target = document.createElement("div");
   document.body.append(target);
   app = mount(PhotoSpace, { target, props: { onleave } });
@@ -46,6 +71,13 @@ function button(view: HTMLElement, text: string): HTMLButtonElement {
   return found;
 }
 
+function type(input: HTMLInputElement | undefined, value: string) {
+  if (!input) throw new Error("champ introuvable");
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+}
+
 /** Simule une vraie mise en page qui défile, puis un défilement jusqu'à `top`. */
 function scrollTo(view: HTMLElement, top: number) {
   const box = view.querySelector<HTMLElement>(".text");
@@ -57,7 +89,7 @@ function scrollTo(view: HTMLElement, top: number) {
   flushSync();
 }
 
-describe("Espace Photographe : règles d'utilisation", () => {
+describe("Espace Photographe : règles d'utilisation (P1)", () => {
   it("les règles s'affichent avant le mot de passe, au premier plan", async () => {
     const { target } = await open(NEVER);
     const dialog = target.querySelector('[role="dialog"]');
@@ -65,7 +97,6 @@ describe("Espace Photographe : règles d'utilisation", () => {
     expect(dialog?.textContent).toContain("Règles d'utilisation de l'Espace Photographe");
     expect(dialog?.querySelectorAll("h3")).toHaveLength(10);
     expect(target.querySelector('input[type="password"]')).toBeNull();
-    expect(target.textContent).not.toContain("Créer le mot de passe");
     // Lisible au clavier : le texte prend le focus et peut défiler avec les touches.
     expect(document.activeElement?.classList.contains("text")).toBe(true);
   });
@@ -85,18 +116,17 @@ describe("Espace Photographe : règles d'utilisation", () => {
     expect(button(target, "J'ai lu et j'accepte").disabled).toBe(true);
   });
 
-  it("accepter après lecture complète ouvre l'écran du mot de passe et enregistre la version", async () => {
+  it("accepter après lecture complète ouvre l'écran de création du mot de passe", async () => {
     const { target } = await open(NEVER);
     scrollTo(target, 800);
     target.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
     flushSync();
-    const accept = button(target, "J'ai lu et j'accepte");
-    expect(accept.disabled).toBe(false);
-    accept.click();
+    button(target, "J'ai lu et j'accepte").click();
     await settle();
     expect(invoke).toHaveBeenCalledWith("photo_rules_accept", { version: RULES_VERSION });
     expect(target.querySelector('[role="dialog"]')).toBeNull();
     expect(target.textContent).toContain("Créer le mot de passe de l'espace");
+    expect(target.querySelectorAll('input[type="password"]')).toHaveLength(2);
   });
 
   it("refuser ramène à Organizer sans rien enregistrer", async () => {
@@ -107,14 +137,14 @@ describe("Espace Photographe : règles d'utilisation", () => {
     expect(invoke).not.toHaveBeenCalledWith("photo_rules_accept", expect.anything());
   });
 
-  it("une nouvelle version des règles est redemandée", async () => {
-    const { target } = await open({ version: 2, accepted: { version: 1, date: "2026-10-11T14:05:09Z" }, needs: true });
+  it("une nouvelle version des règles est redemandée, même avec un mot de passe", async () => {
+    const { target } = await open({ ...LOCKED, rules: { version: 2, accepted: { version: 1, date: "x" }, needs: true } });
     expect(target.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(target.textContent).not.toContain("Créer le mot de passe");
+    expect(target.querySelector('input[type="password"]')).toBeNull();
   });
 
   it("les règles restent consultables depuis l'écran du mot de passe", async () => {
-    const { target } = await open(ACCEPTED);
+    const { target } = await open(LOCKED);
     expect(target.querySelector('[role="dialog"]')).toBeNull();
     button(target, "Règles d'utilisation").click();
     flushSync();
@@ -129,6 +159,84 @@ describe("Espace Photographe : règles d'utilisation", () => {
     const { target } = await open(NEVER);
     expect(target.textContent).toContain("Terms of use of the Photographer Space");
     expect(button(target, "I have read and I accept").disabled).toBe(true);
+  });
+});
+
+describe("Espace Photographe : mot de passe et verrou (P2)", () => {
+  it("création : 12 caractères minimum, confirmation identique, et ce que le mot de passe ne protège pas", async () => {
+    const { target } = await open(NO_PASSWORD, { photo_create: OPEN });
+    expect(target.textContent).toContain("Ce que le mot de passe ne protège pas");
+    expect(target.textContent).toContain("FileVault");
+    const [first, second] = [...target.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+    const create = () => button(target, "Créer le mot de passe");
+    type(first, "court");
+    type(second, "court");
+    expect(create().disabled).toBe(true);
+    type(first, "séance-mariage-2026");
+    type(second, "séance-mariage-2025");
+    expect(create().disabled).toBe(true);
+    expect(target.textContent).toContain("Les deux mots de passe ne sont pas identiques.");
+    type(second, "séance-mariage-2026");
+    expect(create().disabled).toBe(false);
+    create().click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_create", { password: "séance-mariage-2026", confirm: "séance-mariage-2026" });
+    expect(target.textContent).toContain("Espace déverrouillé");
+    // Le mot de passe ne reste pas dans les champs.
+    expect([...target.querySelectorAll<HTMLInputElement>("input")].every((i) => i.value !== "séance-mariage-2026")).toBe(true);
+  });
+
+  it("verrouillé : mot de passe demandé, aucune miniature, erreur affichée si faux", async () => {
+    const { target } = await open(LOCKED, { photo_unlock: new Error("Mot de passe incorrect.") });
+    expect(target.textContent).toContain("Espace verrouillé");
+    expect(target.querySelector("img")).toBeNull();
+    type(target.querySelector<HTMLInputElement>('input[type="password"]') ?? undefined, "pas le bon mot");
+    button(target, "Déverrouiller").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_unlock", { password: "pas le bon mot" });
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain("Mot de passe incorrect.");
+    expect(target.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe("");
+  });
+
+  it("après plusieurs échecs, le bouton attend la fin du délai", async () => {
+    const { target } = await open({ ...LOCKED, wait_secs: 8, failures: 5 });
+    type(target.querySelector<HTMLInputElement>('input[type="password"]') ?? undefined, "un essai de plus");
+    expect(button(target, "Déverrouiller").disabled).toBe(true);
+    expect(target.textContent).toContain("réessaie dans 8 s");
+  });
+
+  it("déverrouillé : verrouiller maintenant et régler le verrouillage automatique", async () => {
+    const { target } = await open(OPEN, { photo_lock: LOCKED, photo_set_auto_lock: { ...OPEN, auto_lock_minutes: 15 } });
+    const select = target.querySelector<HTMLSelectElement>("select");
+    if (!select) throw new Error("réglage introuvable");
+    select.value = "15";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_set_auto_lock", { minutes: 15 });
+    button(target, "Verrouiller maintenant").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_lock", undefined);
+    expect(target.textContent).toContain("Espace verrouillé");
+  });
+
+  it("un verrouillage décidé par Rust (veille, inactivité) referme la page", async () => {
+    const { target } = await open(OPEN);
+    invoke.mockImplementation(async (command: string) => (command === "photo_status" ? LOCKED : null));
+    listeners.get("photo-verrou")?.({ payload: "Espace verrouillé : le Mac s'est mis en veille." });
+    await settle();
+    expect(target.textContent).toContain("le Mac s'est mis en veille");
+    expect(target.querySelector('input[type="password"]')).not.toBeNull();
+  });
+
+  it("mot de passe oublié : réinitialiser après confirmation, sans toucher aux photos", async () => {
+    const { target } = await open(LOCKED, { photo_reset: NO_PASSWORD });
+    button(target, "Mot de passe oublié ?").click();
+    flushSync();
+    expect(target.textContent).toContain("Tes photos ne sont jamais touchées");
+    button(target, "Oui, réinitialiser l'espace").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_reset", undefined);
+    expect(target.textContent).toContain("Créer le mot de passe de l'espace");
   });
 });
 

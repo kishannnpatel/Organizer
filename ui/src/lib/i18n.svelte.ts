@@ -450,8 +450,49 @@ const EN: Record<string, string> = {
   Fermer: "Close",
   "Règles d'utilisation": "Terms of use",
   "Créer le mot de passe de l'espace": "Create the space's password",
-  "Le mot de passe et le coffre chiffré arrivent à la prochaine étape (P2) : d'ici là, l'espace reste fermé.":
-    "The password and the encrypted vault come in the next step (P2): until then, the space stays closed.",
+  "Au moins {n} caractères. Il chiffre les miniatures, les analyses et tes séances. Il n'existe aucun moyen de le récupérer si tu l'oublies : garde-le dans un endroit sûr.":
+    "At least {n} characters. It encrypts thumbnails, analyses and your sessions. There is no way to recover it if you forget it: keep it somewhere safe.",
+  "Ce que le mot de passe ne protège pas": "What the password does not protect",
+  "Tes photos restent des fichiers normaux dans leurs dossiers : quelqu'un qui utilise ta session macOS peut les ouvrir dans le Finder. La vraie protection, c'est une session macOS à ton nom avec un mot de passe, et FileVault activé.":
+    "Your photos remain normal files in their folders: someone who uses your macOS session can open them in the Finder. The real protection is a macOS session in your name with a password, and FileVault turned on.",
+  "Les chemins des photos importées ou rejetées restent lisibles dans le journal d'Organizer, qui sert à tout annuler.":
+    "The paths of imported or rejected photos stay readable in Organizer's log, which is used to undo everything.",
+  "Mot de passe": "Password",
+  "Confirme le mot de passe": "Confirm the password",
+  "{n} / {min} caractères": "{n} / {min} characters",
+  "Les deux mots de passe ne sont pas identiques.": "The two passwords are not the same.",
+  "Créer le mot de passe": "Create the password",
+  "Espace verrouillé": "Space locked",
+  "Entre ton mot de passe pour ouvrir l'Espace Photographe.": "Enter your password to open the Photographer Space.",
+  "Trop d'essais ratés : réessaie dans {s} s.": "Too many failed attempts: try again in {s} s.",
+  "Vérification…": "Checking…",
+  Déverrouiller: "Unlock",
+  "Mot de passe oublié ?": "Forgot your password?",
+  "Réinitialiser l'espace": "Reset the space",
+  "Réinitialiser efface le coffre chiffré de l'espace (réglages, miniatures, analyses). Tes photos ne sont jamais touchées. Tu pourras ensuite créer un nouveau mot de passe.":
+    "Resetting erases the space's encrypted vault (settings, thumbnails, analyses). Your photos are never touched. You can then create a new password.",
+  "Oui, réinitialiser l'espace": "Yes, reset the space",
+  "Espace déverrouillé": "Space unlocked",
+  "L'import depuis une carte, le tri au clavier et les suggestions arrivent aux prochaines étapes.":
+    "Importing from a card, keyboard sorting and suggestions come in the next steps.",
+  "Verrouillage automatique après": "Lock automatically after",
+  "{n} min": "{n} min",
+  "Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.": "It also locks when the Mac sleeps and when Organizer quits.",
+  "Verrouiller maintenant": "Lock now",
+  // Messages du cœur (Espace Photographe)
+  "Mot de passe incorrect.": "Wrong password.",
+  "Accepte d'abord les règles d'utilisation de l'espace.": "Accept the space's terms of use first.",
+  "Espace verrouillé : le Mac s'est mis en veille.": "Space locked: the Mac went to sleep.",
+  "Espace verrouillé après une période d'inactivité.": "Space locked after a period of inactivity.",
+  "Un mot de passe existe déjà pour cet espace.": "A password already exists for this space.",
+  "Le mot de passe doit faire au moins 12 caractères.": "The password must be at least 12 characters long.",
+  "Durée de verrouillage non proposée.": "Lock duration not offered.",
+  "Déverrouille d'abord l'espace.": "Unlock the space first.",
+  "Espace Photographe : ta clé, chiffrée par ton mot de passe (jamais le mot de passe lui-même)":
+    "Photographer Space: your key, encrypted by your password (never the password itself)",
+  "Espace Photographe : nombre d'essais de mot de passe ratés": "Photographer Space: number of failed password attempts",
+  "Espace Photographe : coffre chiffré (réglages, et plus tard miniatures et analyses)":
+    "Photographer Space: encrypted vault (settings, and later thumbnails and analyses)",
   "Espace Photographe : version et date d'acceptation des règles d'utilisation":
     "Photographer Space: version and date the terms of use were accepted",
   // Espace disque
@@ -561,6 +602,7 @@ const EN_BACKEND: Record<string, string> = {
 
 /** Phrases à trous du cœur (assistant, historique, rapports). */
 const EN_PATTERNS: [RegExp, string][] = [
+  [/^Trop d'essais ratés : réessaie dans (\d+) s\.$/, "Too many failed attempts: try again in $1 s."],
   [/^(\d+) fichiers? contien(?:t|nent) « (.+) » :$/, "$1 file(s) contain “$2”:"],
   [
     /^Je n'ai trouvé « (.+) » dans aucun fichier lisible\. Je lis les textes, CSV, JSON, Word, Excel, PowerPoint et OpenDocument ; les PDF et les images passent par Spotlight sur macOS\./,

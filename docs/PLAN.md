@@ -314,6 +314,11 @@ Toujours le 2026-10-09 (accord de l'utilisateur, « B : oui ») : `keyring` 3.6.
 Apache-2.0), seulement sous macOS (`apple-native`) et Windows (`windows-native`), pour ranger
 la clé Claude dans le trousseau du système.
 
+Espace Photographe, P2 (accord du 2026-10-11, « oui » au plan §10.2) : `argon2` 0.6.0,
+`chacha20poly1305` 0.11.0 (MIT OR Apache-2.0), `zeroize` 1.9.1, `getrandom` 0.3.4 (déjà
+présent dans l'arbre de dépendances, aléa du système) dans le cœur ; `zeroize` aussi dans la
+coquille Tauri.
+
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
 ---
@@ -608,6 +613,12 @@ Lightroom : encore à préciser.
 **État :** P1 fait le 2026-10-11 (`crates/core/src/photo/rules.rs`, `ui/src/tabs/PhotoRules.svelte`,
 `PhotoSpace.svelte` ; tests `crates/core/tests/photo.rs` et `ui/src/tabs/photo.spec.ts`, dont la
 comparaison mot pour mot avec SPEC-photo §2.0).
+P2 fait le 2026-10-11 (`photo/lock.rs`, `photo/vault.rs`, `src-tauri/src/photo.rs`) :
+argon2id **256 Mio, 5 passes, 1 fil, mesuré à 0,47 s** par essai sur le MacBook Pro M4 en
+build release (le réglage 64 Mio / 3 passes ne prenait que 0,06 s) ; XChaCha20-Poly1305 ;
+délai 1, 2, 4… s après 3 échecs (plafond 300 s) ; verrouillage après 5 à 60 min d'inactivité
+(10 par défaut), à la mise en veille (saut de l'horloge murale) et à la fermeture ;
+réinitialisation par destruction de la clé chiffrée puis vidage du coffre.
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

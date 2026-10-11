@@ -407,3 +407,26 @@ export interface PhotoRulesStatus {
 export const photoRulesStatus = () => call<PhotoRulesStatus>("photo_rules_status");
 /** Enregistre l'acceptation des règles affichées (version et date seulement). */
 export const photoRulesAccept = (version: number) => call<PhotoRulesStatus>("photo_rules_accept", { version });
+
+/** Espace Photographe : règles, mot de passe et verrou. La clé ne quitte jamais Rust. */
+export interface PhotoStatus {
+  rules: PhotoRulesStatus;
+  has_password: boolean;
+  unlocked: boolean;
+  /** Secondes à attendre avant un nouvel essai, après plusieurs échecs. */
+  wait_secs: number;
+  failures: number;
+  min_chars: number;
+  /** Verrouillage automatique, en minutes (connu une fois déverrouillé). */
+  auto_lock_minutes: number | null;
+}
+export const photoStatus = () => call<PhotoStatus>("photo_status");
+/** Crée le mot de passe (12 caractères minimum) ; l'espace est alors déverrouillé. */
+export const photoCreate = (password: string, confirm: string) => call<PhotoStatus>("photo_create", { password, confirm });
+export const photoUnlock = (password: string) => call<PhotoStatus>("photo_unlock", { password });
+export const photoLock = () => call<PhotoStatus>("photo_lock");
+/** Signe d'activité : repousse le verrouillage automatique. */
+export const photoTouch = () => call<null>("photo_touch");
+export const photoSetAutoLock = (minutes: number) => call<PhotoStatus>("photo_set_auto_lock", { minutes });
+/** Mot de passe oublié : détruit le coffre chiffré, ne touche à aucune photo. */
+export const photoReset = () => call<PhotoStatus>("photo_reset");

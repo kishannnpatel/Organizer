@@ -559,3 +559,31 @@ fn session_names_become_safe_folder_names() {
     assert_eq!(import::session_folder_name(""), "Séance");
     assert_eq!(import::session_folder_name(".cachée"), "cachée");
 }
+
+// ---------------------------------------------------------------------------------------
+// P4 : lecture rapide (noms du cache)
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn cache_names_are_stable_but_reveal_nothing() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let lock = Lock::new(&dir.path().join("photo"));
+    let key = lock.create(PASSWORD, FAST)?;
+    let vault = Vault::new(&lock.vault_dir(), &key);
+    let id =
+        "/Users/k/Pictures/Photos/2026/2026-10-11 Mariage/RAW/DSC00001.ARW|24000000|1791727509";
+    let name = vault.name_for("mini", id);
+    assert_eq!(name, vault.name_for("mini", id));
+    assert_ne!(name, vault.name_for("mini", &id.replace("00001", "00002")));
+    assert!(!name.contains("DSC") && !name.contains("Mariage"));
+    vault.write(&name, b"miniature")?;
+    assert_eq!(vault.read(&name).as_deref(), Some(&b"miniature"[..]));
+    // Une autre clé (après réinitialisation) donne d'autres noms.
+    lock.reset()?;
+    let other = lock.create("un autre mot de passe", FAST)?;
+    assert_ne!(
+        Vault::new(&lock.vault_dir(), &other).name_for("mini", id),
+        name
+    );
+    Ok(())
+}

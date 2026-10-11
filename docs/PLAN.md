@@ -317,7 +317,9 @@ la clé Claude dans le trousseau du système.
 Espace Photographe, P2 (accord du 2026-10-11, « oui » au plan §10.2) : `argon2` 0.6.0,
 `chacha20poly1305` 0.11.0 (MIT OR Apache-2.0), `zeroize` 1.9.1, `getrandom` 0.3.4 (déjà
 présent dans l'arbre de dépendances, aléa du système) dans le cœur ; `zeroize` aussi dans la
-coquille Tauri. P3 : `blake3` 1.8.7 (CC0-1.0 OR Apache-2.0) dans le cœur.
+coquille Tauri. P3 : `blake3` 1.8.7 (CC0-1.0 OR Apache-2.0) dans le cœur. P4 :
+`objc2-image-io`, `objc2-core-graphics`, `objc2-core-foundation` 0.3.2 (Zlib OR Apache-2.0
+OR MIT, liaisons des frameworks Apple), dans `crates/media` seulement, sous macOS.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
@@ -626,6 +628,12 @@ directe relue sur exFAT, sans liens durs) ; déjà importés reconnus par l'inde
 par le fichier identique déjà à sa place ; un dossier par jour local `AAAA/AAAA-MM-JJ Séance/RAW|JPEG|Vidéos`.
 Testé sur une fausse carte de 200 ARW + 10 vidéos : 210 copiés et vérifiés, carte identique
 (empreintes et dates). Reste à mesurer la vitesse sur une vraie carte ❓.
+P4 fait le 2026-10-11 : nouveau crate `crates/media` (`organizer-media`), seul autre endroit
+avec du code `unsafe` (appels ImageIO, confinés dans `imageio.rs`, chaque bloc justifié,
+mêmes règles que le helper des ventilateurs). Aperçu intégré lu par ImageIO, mis en cache
+**chiffré** dans le coffre sous un nom BLAKE3 avec clé (le nom ne révèle ni le chemin ni la
+photo), affiché en `data:` sans fichier en clair. **Mesuré** sur un vrai RAW (DNG) de la
+machine de dev : aperçu 1024 px + EXIF en 0,26 s (premier appel, build release).
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

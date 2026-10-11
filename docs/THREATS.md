@@ -181,6 +181,7 @@ et FileVault.
 | P8 | Un RAW modifié par l'écriture des notes | notes dans un `.xmp` à côté ; le RAW n'est jamais ouvert en écriture | scénario « Les RAW ne sont jamais modifiés » (empreinte inchangée) |
 | P9 | Rejet automatique d'une bonne photo | aucune suggestion n'agit seule ; « accepter les suggestions » = aperçu + un lot annulable | scénarios « Jamais de rejet automatique » et « lot annulable » |
 | P10 | Touch ID donne une fausse impression de sécurité | sans signature Apple, pas de clé liée à la biométrie (plan P-Q1) : Touch ID désactivé ou présenté comme un confort | décision P-Q1 |
+| P12 | Lecture d'un RAW piégé (fichier malformé sur une carte) | la lecture passe par ImageIO, le décodeur du système (mis à jour avec macOS) ; nos appels `unsafe` sont confinés dans `crates/media/src/imageio.rs`, chaque bloc justifié (`undocumented_unsafe_blocks = deny`), le reste du dépôt garde `unsafe_code = forbid` | tests sur images générées ; fichier non-image refusé proprement |
 | P11 | Bibliothèque RAW sous licence incompatible | outils du système sur macOS ; LGPL exclue tant que P-Q2 n'est pas tranchée | PLAN §10.2 |
 
 ## 5. Hors périmètre (assumé)

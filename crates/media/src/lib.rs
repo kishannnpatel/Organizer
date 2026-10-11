@@ -1,0 +1,58 @@
+//! Espace Photographe : lecture des photos par les outils du système (PLAN §10.2).
+//!
+//! Sur macOS, ImageIO lit l'**aperçu JPEG intégré** des RAW (Sony ARW, Canon CR3, Nikon NEF,
+//! Fujifilm RAF, DNG…) sans développer le fichier, et ses métadonnées EXIF. Aucune photo
+//! n'est modifiée : les fichiers sont ouverts en lecture seule par le système.
+//! Ailleurs, ces fonctions répondent « indisponible ».
+
+#[cfg(target_os = "macos")]
+mod imageio;
+
+use std::path::Path;
+
+/// Ce que l'appareil a noté à la prise de vue.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PhotoInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// « AAAA:MM:JJ HH:MM:SS » (EXIF DateTimeOriginal, heure de l'appareil).
+    pub taken: Option<String>,
+    /// Fraction de seconde (EXIF SubsecTimeOriginal), pour ordonner une rafale.
+    pub subsec: Option<String>,
+    pub make: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+    pub iso: Option<f64>,
+    pub exposure_secs: Option<f64>,
+    pub f_number: Option<f64>,
+    pub focal_mm: Option<f64>,
+    /// Orientation EXIF (1 à 8).
+    pub orientation: Option<u32>,
+}
+
+/// Aperçu JPEG de `path`, côté long d'au plus `max_px`, orientation appliquée. Pour un RAW,
+/// c'est l'aperçu intégré par l'appareil (rapide) ; s'il n'y en a pas, l'image est décodée.
+pub fn preview_jpeg(path: &Path, max_px: u32, quality: f64) -> Result<Vec<u8>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        imageio::preview_jpeg(path, max_px, quality)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, max_px, quality);
+        Err("aperçu disponible sur macOS uniquement pour l'instant".into())
+    }
+}
+
+/// Métadonnées de prise de vue de `path`.
+pub fn photo_info(path: &Path) -> Result<PhotoInfo, String> {
+    #[cfg(target_os = "macos")]
+    {
+        imageio::photo_info(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("métadonnées disponibles sur macOS uniquement pour l'instant".into())
+    }
+}

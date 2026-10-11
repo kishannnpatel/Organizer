@@ -20,6 +20,7 @@
   import { t, tb } from "../lib/i18n.svelte";
   import { RULES_VERSION } from "../lib/photoRules";
   import PhotoImport from "./PhotoImport.svelte";
+  import PhotoLibrary from "./PhotoLibrary.svelte";
   import PhotoRules from "./PhotoRules.svelte";
 
   let { onleave }: { onleave?: () => void } = $props();
@@ -35,6 +36,8 @@
   let confirm = $state("");
   let resetting = $state(false);
   let wait = $state(0);
+  /** Partie de l'espace ouvert : trier les séances, ou importer une carte. */
+  let view = $state<"trier" | "importer">("trier");
 
   const chars = $derived([...password].length);
   const canCreate = $derived(!!status && chars >= status.min_chars && password === confirm && !busy);
@@ -176,7 +179,13 @@
       <button class="link" onclick={() => (reading = true)}>{t("Règles d'utilisation")}</button>
       <p class="muted small wide">{t("Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.")}</p>
     </section>
-    <div class="panel"><PhotoImport /></div>
+    <div class="views" role="tablist" aria-label={t("Espace Photographe")}>
+      <button role="tab" aria-selected={view === "trier"} class:active={view === "trier"} onclick={() => (view = "trier")}>{t("Trier")}</button>
+      <button role="tab" aria-selected={view === "importer"} class:active={view === "importer"} onclick={() => (view = "importer")}>{t("Importer")}</button>
+    </div>
+    <div class="panel wide-panel" role="tabpanel">
+      {#if view === "importer"}<PhotoImport />{:else}<PhotoLibrary />{/if}
+    </div>
   {/if}
 
   {#if reading}<PhotoRules mode="read" onclose={() => (reading = false)} />{/if}
@@ -195,6 +204,26 @@
   .panel h3,
   .panel p {
     margin: 0;
+  }
+  .views {
+    display: flex;
+    gap: 0.3rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .views button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--color-muted);
+    padding: 0.45rem 0.8rem;
+  }
+  .views button.active {
+    color: var(--color-ink);
+    border-bottom-color: var(--color-accent);
+  }
+  .wide-panel {
+    max-width: none;
   }
   .bar {
     display: flex;

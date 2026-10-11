@@ -323,3 +323,54 @@ describe("Espace Photographe : import depuis une carte (P3)", () => {
     expect(target.textContent).toContain("Copie et vérification : 42 / 210");
   });
 });
+
+import PhotoLibrary from "./PhotoLibrary.svelte";
+
+describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
+  const FOLDER = "/Users/k/Pictures/Photos/2026/2026-10-11 Mariage";
+  const ITEMS = [
+    { path: `${FOLDER}/RAW/DSC00001.ARW`, name: "DSC00001.ARW", kind: "Raw", size: 24e6, modified: 1 },
+    { path: `${FOLDER}/RAW/DSC00002.ARW`, name: "DSC00002.ARW", kind: "Raw", size: 24e6, modified: 2 },
+    { path: `${FOLDER}/Vidéos/C0001.MP4`, name: "C0001.MP4", kind: "Video", size: 9e8, modified: 3 },
+  ];
+  const INFO = { width: 6000, height: 4000, taken: "2026:10:11 15:02:11", camera: "SONY ILCE-7M4", lens: "FE 85mm F1.8", iso: 400, exposure: "1/250 s", f_number: 1.8, focal_mm: 85 };
+
+  async function openLibrary() {
+    invoke.mockImplementation(async (command: string, args?: { path?: string }) => {
+      if (command === "photo_recent") return [FOLDER];
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_preview") return `data:image/jpeg;base64,${btoa(args?.path ?? "")}`;
+      if (command === "photo_info") return INFO;
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoLibrary, { target });
+    await settle();
+    return target;
+  }
+
+  it("une séance récente s'ouvre avec les aperçus intégrés, chargés depuis le cache chiffré", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_library", { folder: FOLDER });
+    const images = [...target.querySelectorAll("img")];
+    expect(images).toHaveLength(2);
+    expect(images[0]?.getAttribute("src")).toMatch(/^data:image\/jpeg;base64,/);
+    // Les vidéos n'ont pas d'aperçu photo (P12).
+    expect(invoke).not.toHaveBeenCalledWith("photo_preview", expect.objectContaining({ path: ITEMS[2]?.path }));
+    expect(target.textContent).toContain("3 fichiers");
+  });
+
+  it("choisir une photo affiche ce que l'appareil a noté", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    target.querySelector<HTMLButtonElement>(".tile")?.click();
+    await settle();
+    expect(target.textContent).toContain("SONY ILCE-7M4");
+    expect(target.textContent).toContain("1/250 s · f/1.8 · ISO 400 · 85 mm");
+  });
+});

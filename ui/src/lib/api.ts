@@ -465,3 +465,33 @@ export const photoImportPlan = (source: string, session: string) =>
 /** Copie vérifiée par empreinte ; la carte n'est jamais modifiée. */
 export const photoImportRun = (source: string, session: string) =>
   call<ImportReport>("photo_import_run", { source, session, utcOffsetMinutes: utcOffsetMinutes() });
+
+/** Une photo ou une vidéo d'une séance. */
+export interface MediaItem {
+  path: string;
+  name: string;
+  kind: "Raw" | "Image" | "Video";
+  size: number;
+  modified: number;
+}
+export interface Library {
+  folder: string;
+  items: MediaItem[];
+}
+/** Ce que l'appareil a noté à la prise de vue. */
+export interface PhotoInfo {
+  width: number | null;
+  height: number | null;
+  taken: string | null;
+  camera: string | null;
+  lens: string | null;
+  iso: number | null;
+  exposure: string | null;
+  f_number: number | null;
+  focal_mm: number | null;
+}
+export const photoRecent = () => call<string[]>("photo_recent");
+export const photoLibrary = (folder: string) => call<Library>("photo_library", { folder });
+/** Aperçu `data:` (miniature « mini » ou grande image « grand »), mis en cache chiffré. */
+export const photoPreview = (path: string, size: "mini" | "grand") => call<string>("photo_preview", { path, size });
+export const photoInfo = (path: string) => call<PhotoInfo>("photo_info", { path });

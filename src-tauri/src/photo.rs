@@ -57,6 +57,9 @@ struct Settings {
     /// Dossier où l'import range les séances (`~/Pictures/Photos` par défaut).
     #[serde(default)]
     import_dest: Option<String>,
+    /// Dernières séances ouvertes ou importées (chiffré : les noms de séances sont privés).
+    #[serde(default)]
+    recent: Vec<String>,
 }
 
 impl Default for Settings {
@@ -64,6 +67,7 @@ impl Default for Settings {
         Self {
             auto_lock_minutes: DEFAULT_AUTO_LOCK,
             import_dest: None,
+            recent: Vec::new(),
         }
     }
 }
@@ -514,6 +518,7 @@ pub fn photo_import_run(
             writeln!(f, "{line}")
         });
     with_key(&photo, |key| {
+        remember_recent(&state, key, &folders)?;
         let bytes = serde_json::to_vec(&index).map_err(|e| e.to_string())?;
         Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key)
             .write("import-index", &bytes)
@@ -568,6 +573,230 @@ pub fn photo_set_import_dest(
     Ok(dest)
 }
 
+// --- P4 : lecture rapide ---------------------------------------------------------------
+
+const MAX_RECENT: usize = 12;
+
+fn remember_recent(state: &AppState, key: &DataKey, folders: &[String]) -> Result<(), String> {
+    let mut settings = read_settings(state, key);
+    for folder in folders.iter().rev() {
+        settings.recent.retain(|f| f != folder);
+        settings.recent.insert(0, folder.clone());
+    }
+    settings.recent.truncate(MAX_RECENT);
+    write_settings(state, key, &settings)
+}
+
+/// Une photo ou une vidéo d'une séance.
+#[derive(Debug, Serialize)]
+pub struct MediaItem {
+    path: String,
+    name: String,
+    kind: Kind,
+    size: u64,
+    modified: u64,
+}
+
+/// Le contenu d'une séance.
+#[derive(Debug, Serialize)]
+pub struct Library {
+    folder: String,
+    items: Vec<MediaItem>,
+}
+
+fn allowed_folder(state: &AppState, folder: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::PathBuf::from(folder);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Dossier introuvable.".into());
+    }
+    if let Some(reason) = state.rules()?.check(folder) {
+        return Err(format!("Dossier interdit : {reason}"));
+    }
+    Ok(path)
+}
+
+/// Photos et vidéos d'un dossier de séance (sous-dossiers compris, fichiers cachés exclus).
+#[tauri::command(async)]
+pub fn photo_library(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<Library, String> {
+    let path = allowed_folder(&state, &folder)?;
+    with_key(&photo, |key| {
+        remember_recent(&state, key, std::slice::from_ref(&folder))
+    })?;
+    let items = import::list_media(&path)
+        .into_iter()
+        .map(|f| MediaItem {
+            name: f
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            path: f.path.to_string_lossy().into_owned(),
+            kind: f.kind,
+            size: f.size,
+            modified: f.modified,
+        })
+        .collect();
+    Ok(Library { folder, items })
+}
+
+/// Séances ouvertes ou importées récemment.
+#[tauri::command(async)]
+pub fn photo_recent(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+) -> Result<Vec<String>, String> {
+    with_key(&photo, |key| {
+        Ok(read_settings(&state, key)
+            .recent
+            .into_iter()
+            .filter(|f| std::path::Path::new(f).is_dir())
+            .collect())
+    })
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Base64 standard (RFC 4648), pour afficher une miniature en `data:` sans fichier en clair.
+pub fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(BASE64[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn media_id(path: &std::path::Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|_| "Fichier introuvable.".to_owned())?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    Ok(format!(
+        "{}|{}|{modified}",
+        path.to_string_lossy(),
+        meta.len()
+    ))
+}
+
+fn media_path(state: &AppState, path: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::PathBuf::from(path);
+    if !path.is_absolute() || !path.is_file() || import::kind_of(&path).is_none() {
+        return Err("Photo introuvable.".into());
+    }
+    if let Some(reason) = state.rules()?.check(&path.to_string_lossy()) {
+        return Err(format!("Fichier interdit : {reason}"));
+    }
+    Ok(path)
+}
+
+/// Taille des aperçus : miniature de la grille, ou grande image de la loupe.
+fn preview_size(size: &str) -> Result<(u32, &'static str), String> {
+    match size {
+        "mini" => Ok((480, "mini")),
+        "grand" => Ok((2048, "grand")),
+        _ => Err("Taille d'aperçu inconnue.".into()),
+    }
+}
+
+/// Aperçu d'une photo (`data:image/jpeg;base64,…`) : l'aperçu intégré au RAW, lu par le
+/// système, mis en cache **chiffré** dans le coffre. Jamais écrit en clair sur le disque.
+#[tauri::command(async)]
+pub fn photo_preview(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    path: String,
+    size: String,
+) -> Result<String, String> {
+    let path = media_path(&state, &path)?;
+    let (max_px, prefix) = preview_size(&size)?;
+    let id = media_id(&path)?;
+    let cached = with_key(&photo, |key| {
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+        Ok(vault.read(&vault.name_for(prefix, &id)))
+    })?;
+    let jpeg = match cached {
+        Some(jpeg) => jpeg,
+        None => {
+            let jpeg = organizer_media::preview_jpeg(&path, max_px, 0.82)?;
+            with_key(&photo, |key| {
+                let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+                vault
+                    .write(&vault.name_for(prefix, &id), &jpeg)
+                    .map_err(|e| e.to_string())
+            })?;
+            jpeg
+        }
+    };
+    touch(&photo);
+    Ok(format!("data:image/jpeg;base64,{}", base64(&jpeg)))
+}
+
+/// Ce que l'appareil a noté à la prise de vue.
+#[derive(Debug, Serialize)]
+pub struct InfoDto {
+    width: Option<u32>,
+    height: Option<u32>,
+    taken: Option<String>,
+    camera: Option<String>,
+    lens: Option<String>,
+    iso: Option<f64>,
+    exposure: Option<String>,
+    f_number: Option<f64>,
+    focal_mm: Option<f64>,
+}
+
+/// Vitesse d'obturation lisible : « 1/250 s », « 2 s ».
+pub fn shutter(seconds: f64) -> String {
+    if seconds >= 1.0 || seconds <= 0.0 {
+        format!("{} s", (seconds * 10.0).round() / 10.0)
+    } else {
+        format!("1/{} s", (1.0 / seconds).round())
+    }
+}
+
+/// Métadonnées de prise de vue d'une photo.
+#[tauri::command(async)]
+pub fn photo_info(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    path: String,
+) -> Result<InfoDto, String> {
+    let path = media_path(&state, &path)?;
+    with_key(&photo, |_| Ok(()))?;
+    let info = organizer_media::photo_info(&path)?;
+    let camera = match (info.make, info.model) {
+        (Some(make), Some(model)) if model.starts_with(&make) => Some(model),
+        (Some(make), Some(model)) => Some(format!("{make} {model}")),
+        (make, model) => make.or(model),
+    };
+    Ok(InfoDto {
+        width: info.width,
+        height: info.height,
+        taken: info.taken,
+        camera,
+        lens: info.lens,
+        iso: info.iso,
+        exposure: info.exposure_secs.map(shutter),
+        f_number: info.f_number.map(|f| (f * 10.0).round() / 10.0),
+        focal_mm: info.focal_mm.map(f64::round),
+    })
+}
+
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.
 /// Les règles acceptées restent acceptées.
 #[tauri::command(async)]
@@ -599,6 +828,23 @@ mod tests {
     use super::*;
 
     const MIN: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xFF, 0xD8, 0xFF]), "/9j/");
+    }
+
+    #[test]
+    fn shutter_speeds_read_like_on_a_camera() {
+        assert_eq!(shutter(1.0 / 250.0), "1/250 s");
+        assert_eq!(shutter(0.013_157_894), "1/76 s");
+        assert_eq!(shutter(2.0), "2 s");
+    }
 
     #[test]
     fn the_space_locks_after_the_chosen_idle_time() {

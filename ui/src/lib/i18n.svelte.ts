@@ -597,6 +597,28 @@ const EN: Record<string, string> = {
   "Clip très court ? Dure {d} s (seuil {s} s) : peut-être un déclenchement accidentel.": "Very short clip? Lasts {d} s (threshold {s} s): maybe an accidental trigger.",
   "Identique, octet pour octet, à : {names}": "Identical, byte for byte, to: {names}",
   "Pas une vidéo.": "Not a video.",
+  // Espace Photographe : séances et rejetées (P13)
+  "Accepter les suggestions…": "Accept the suggestions…",
+  "Ranger les rejetées…": "Put away the rejected…",
+  "Séances détectées": "Detected sessions",
+  "{n} séances détectées dans ce dossier (plus de 2 h sans photo).": "{n} sessions detected in this folder (more than 2 h without a photo).",
+  "Ranger en dossiers de séance": "Put into session folders",
+  "Rejets suggérés": "Suggested rejects",
+  "Aucun rejet suggéré : lance d'abord l'analyse, ou tout semble net.": "No suggested reject: run the analysis first, or everything looks sharp.",
+  "{n} photos suggérées au rejet (floues, yeux fermés, clips très courts). Les photos gardées ne sont pas touchées. Rien ne bouge sur le disque.":
+    "{n} photos suggested for rejection (blurry, closed eyes, very short clips). Kept photos are not touched. Nothing moves on disk.",
+  "Rejeter ces {n} photos": "Reject these {n} photos",
+  "{n} photos rejetées en un lot.": "{n} photos rejected in one batch.",
+  "Annuler ce lot": "Undo this batch",
+  "Ranger les rejetées": "Put away the rejected",
+  "Aucune photo rejetée à ranger.": "No rejected photo to put away.",
+  "{n} fichiers (photos, JPEG et XMP associés) iront dans le dossier Rejetées/ de la séance. Annulable.":
+    "{n} files (photos, their JPEG and XMP) will go to the session's Rejetées/ folder. Can be undone.",
+  "Déplacer dans Rejetées/": "Move to Rejetées/",
+  "Corbeille : les règles de sécurité s'appliquent (une photo récente peut être refusée) ; la corbeille n'est jamais vidée.":
+    "Trash: safety rules apply (a recent photo can be refused); the Trash is never emptied.",
+  "clip très court": "very short clip",
+  "Aucun lot de suggestions à annuler.": "No batch of suggestions to undo.",
   "Photo hors de la séance.": "Photo outside the session.",
   "{n} copiés et vérifiés ({size}).": "{n} copied and verified ({size}).",
   erreur: "error",
@@ -728,6 +750,7 @@ const EN_BACKEND: Record<string, string> = {
 
 /** Phrases à trous du cœur (assistant, historique, rapports). */
 const EN_PATTERNS: [RegExp, string][] = [
+  [/^possiblement floue \(score (\d+), seuil (\d+)\)$/, "possibly blurry (score $1, threshold $2)"],
   [/^Trop d'essais ratés : réessaie dans (\d+) s\.$/, "Too many failed attempts: try again in $1 s."],
   [/^(\d+) fichiers? contien(?:t|nent) « (.+) » :$/, "$1 file(s) contain “$2”:"],
   [

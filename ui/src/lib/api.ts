@@ -485,6 +485,8 @@ export interface MediaItem {
 export interface Library {
   folder: string;
   items: MediaItem[];
+  /** Séances détectées (plus de 2 h sans photo = nouvelle séance) : chemins des photos. */
+  sessions: string[][];
 }
 /** Ce que l'appareil a noté à la prise de vue. */
 export interface PhotoInfo {
@@ -536,6 +538,13 @@ export interface VideoMeta {
 }
 /** Quatre images d'une vidéo pour l'aperçu au survol (cache chiffré). */
 export const photoVideoFrames = (path: string) => call<string[]>("photo_video_frames", { path });
+/** Rejets suggérés (aperçu, rien ne change) : flou, yeux fermés, clip très court. */
+export const photoSuggestedRejects = (folder: string) => call<{ members: string[]; reasons: string[] }[]>("photo_suggested_rejects", { folder });
+/** Accepte les rejets suggérés en un lot (un « garder » n'est jamais écrasé). */
+export const photoAcceptSuggestions = (folder: string) => call<number>("photo_accept_suggestions", { folder });
+export const photoUndoSuggestions = (folder: string) => call<null>("photo_undo_suggestions", { folder });
+/** Déplacements vers `Rejetées/` (avec JPEG et XMP), à passer ensuite à `act`. */
+export const photoRejectMoves = (folder: string) => call<{ path: string; to: string }[]>("photo_reject_moves", { folder });
 export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
 /** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
 export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });

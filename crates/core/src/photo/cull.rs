@@ -240,3 +240,46 @@ impl Marks {
         mark
     }
 }
+
+// --- P13 : séances et lots de suggestions ----------------------------------------------------
+
+/// Écart par défaut qui sépare deux séances : plus de 2 h sans photo.
+pub const DEFAULT_SESSION_GAP_SECS: u64 = 2 * 3600;
+
+/// Découpe des photos (déjà dans l'ordre de prise de vue) en séances : une nouvelle séance
+/// commence après plus de `gap_secs` sans photo. Renvoie les indices de chaque séance.
+pub fn sessions(times: &[u64], gap_secs: u64) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..times.len()).collect();
+    order.sort_by_key(|&i| times[i]);
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut last: Option<u64> = None;
+    for i in order {
+        let starts_new = last.is_none_or(|l| times[i].saturating_sub(l) > gap_secs);
+        if starts_new {
+            out.push(Vec::new());
+        }
+        if let Some(group) = out.last_mut() {
+            group.push(i);
+        }
+        last = Some(times[i]);
+    }
+    out
+}
+
+/// Accepte des rejets suggérés en **un seul lot** : seules les photos encore « à trier »
+/// deviennent rejetées (un « garder » n'est jamais écrasé). Renvoie l'état d'avant, pour
+/// annuler le lot, et le nombre de photos changées.
+pub fn accept_rejects(marks: &mut Marks, suggested: &[Vec<PathBuf>]) -> (Marks, usize) {
+    let before = marks.clone();
+    let mut changed = 0;
+    for members in suggested {
+        let Some(first) = members.first() else {
+            continue;
+        };
+        if marks.get(first).choice == Choice::Undecided {
+            marks.apply(members, Action::Reject);
+            changed += 1;
+        }
+    }
+    (before, changed)
+}

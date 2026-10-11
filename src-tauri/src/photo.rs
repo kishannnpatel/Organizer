@@ -619,6 +619,8 @@ pub struct MediaItem {
 pub struct Library {
     folder: String,
     items: Vec<MediaItem>,
+    /// Séances détectées (plus de 2 h sans photo = nouvelle séance) : chemins des photos.
+    sessions: Vec<Vec<String>>,
 }
 
 fn allowed_folder(state: &AppState, folder: &str) -> Result<std::path::PathBuf, String> {
@@ -644,7 +646,7 @@ pub fn photo_library(
         remember_recent(&state, key, std::slice::from_ref(&folder))?;
         Ok(read_marks(&state, key, &folder))
     })?;
-    let items = cull::shots(import::list_media(&path))
+    let items: Vec<MediaItem> = cull::shots(import::list_media(&path))
         .into_iter()
         .map(|shot| MediaItem {
             name: shot
@@ -666,7 +668,16 @@ pub fn photo_library(
                 .collect(),
         })
         .collect();
-    Ok(Library { folder, items })
+    let times: Vec<u64> = items.iter().map(|i: &MediaItem| i.modified).collect();
+    let sessions = cull::sessions(&times, cull::DEFAULT_SESSION_GAP_SECS)
+        .into_iter()
+        .map(|group| group.iter().map(|&i| items[i].path.clone()).collect())
+        .collect();
+    Ok(Library {
+        folder,
+        items,
+        sessions,
+    })
 }
 
 /// La marque d'une photo : celle du coffre, sinon celle de son XMP (tri fait ailleurs, dans
@@ -1269,6 +1280,176 @@ pub fn photo_xmp_undo(
 ) -> Result<usize, String> {
     with_key(&photo, |_| Ok(()))?;
     exec::undo_sidecars(&xmp_journal(&state), &NativeTrash)
+}
+
+// --- P13 : séances, lot de suggestions, rangement des rejetées --------------------------
+
+/// Une photo suggérée au rejet, et pourquoi.
+#[derive(Debug, Serialize)]
+pub struct SuggestedReject {
+    members: Vec<String>,
+    reasons: Vec<String>,
+}
+
+fn suggested_rejects(
+    state: &AppState,
+    key: &DataKey,
+    folder: &str,
+) -> Result<Vec<SuggestedReject>, String> {
+    let root = allowed_folder(state, folder)?;
+    let analyses = read_analyses(state, key, folder);
+    let threshold = read_settings(state, key).blur_threshold;
+    let mut out = Vec::new();
+    for shot in cull::shots(import::list_media(&root)) {
+        let path = shot.main.path.to_string_lossy().into_owned();
+        let mut reasons = Vec::new();
+        if let Some((_, a)) = analyses.items.get(&path) {
+            if a.sharpness.score < threshold {
+                reasons.push(format!(
+                    "possiblement floue (score {:.0}, seuil {threshold:.0})",
+                    a.sharpness.score
+                ));
+            }
+            if a.eyes_closed {
+                reasons.push("yeux fermés ?".to_owned());
+            }
+        }
+        if let Some((_, v)) = analyses.videos.get(&path)
+            && quality::short_clip(v.duration_secs, quality::DEFAULT_SHORT_CLIP_SECS)
+        {
+            reasons.push("clip très court".to_owned());
+        }
+        if !reasons.is_empty() {
+            out.push(SuggestedReject {
+                members: shot
+                    .members
+                    .iter()
+                    .map(|m| m.to_string_lossy().into_owned())
+                    .collect(),
+                reasons,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Rejets suggérés pour une séance (aperçu : rien ne change).
+#[tauri::command(async)]
+pub fn photo_suggested_rejects(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<Vec<SuggestedReject>, String> {
+    with_key(&photo, |key| suggested_rejects(&state, key, &folder))
+}
+
+fn save_marks(
+    state: &AppState,
+    key: &DataKey,
+    folder: &str,
+    name: &str,
+    marks: &Marks,
+) -> Result<(), String> {
+    let vault = Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key);
+    let bytes = serde_json::to_vec(marks).map_err(|e| e.to_string())?;
+    vault
+        .write(&vault.name_for(name, folder), &bytes)
+        .map_err(|e| e.to_string())
+}
+
+/// Accepte les rejets suggérés en un seul lot (après l'aperçu) : seules les photos encore « à
+/// trier » deviennent rejetées. L'état d'avant est gardé pour annuler le lot.
+#[tauri::command(async)]
+pub fn photo_accept_suggestions(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<usize, String> {
+    with_key(&photo, |key| {
+        let suggested: Vec<Vec<std::path::PathBuf>> = suggested_rejects(&state, key, &folder)?
+            .into_iter()
+            .map(|s| s.members.iter().map(std::path::PathBuf::from).collect())
+            .collect();
+        let mut marks = read_marks(&state, key, &folder);
+        let (before, changed) = cull::accept_rejects(&mut marks, &suggested);
+        save_marks(&state, key, &folder, "tri-avant-lot", &before)?;
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+        let bytes = serde_json::to_vec(&marks).map_err(|e| e.to_string())?;
+        vault
+            .write(&marks_name(&vault, &folder), &bytes)
+            .map_err(|e| e.to_string())?;
+        Ok(changed)
+    })
+}
+
+/// Annule le dernier lot de suggestions acceptées : les marques reviennent comme avant.
+#[tauri::command(async)]
+pub fn photo_undo_suggestions(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<(), String> {
+    with_key(&photo, |key| {
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+        let before = vault
+            .read(&vault.name_for("tri-avant-lot", &folder))
+            .ok_or("Aucun lot de suggestions à annuler.")?;
+        vault
+            .write(&marks_name(&vault, &folder), &before)
+            .map_err(|e| e.to_string())?;
+        // Un lot ne s'annule qu'une fois.
+        vault
+            .write(&vault.name_for("tri-avant-lot", &folder), b"")
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Un déplacement proposé pour ranger une photo rejetée (chemins relatifs à la séance).
+#[derive(Debug, Serialize)]
+pub struct RejectMove {
+    path: String,
+    to: String,
+}
+
+/// Déplacements pour ranger les photos rejetées dans `Rejetées/` (avec leur JPEG et leur
+/// XMP) : l'aperçu ; l'action passe ensuite par l'exécuteur (journal, annulation).
+#[tauri::command(async)]
+pub fn photo_reject_moves(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<Vec<RejectMove>, String> {
+    let root = allowed_folder(&state, &folder)?;
+    let marks = with_key(&photo, |key| Ok(read_marks(&state, key, &folder)))?;
+    let mut moves = Vec::new();
+    for shot in cull::shots(import::list_media(&root)) {
+        if known_mark(&marks, &shot.main.path).choice != Choice::Reject {
+            continue;
+        }
+        let mut files = shot.members.clone();
+        files.extend(
+            shot.members
+                .iter()
+                .map(|m| xmp::sidecar(m))
+                .filter(|s| s.is_file()),
+        );
+        for file in files {
+            let Ok(relative) = file.strip_prefix(&root) else {
+                continue;
+            };
+            if relative.starts_with("Rejetées") {
+                continue;
+            }
+            moves.push(RejectMove {
+                path: relative.to_string_lossy().into_owned(),
+                to: std::path::Path::new("Rejetées")
+                    .join(relative)
+                    .to_string_lossy()
+                    .into_owned(),
+            });
+        }
+    }
+    Ok(moves)
 }
 
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.

@@ -339,7 +339,7 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
   async function openLibrary() {
     invoke.mockImplementation(async (command: string, args?: { path?: string }) => {
       if (command === "photo_recent") return [FOLDER];
-      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS, sessions: [ITEMS.map((i) => i.path)] };
       if (command === "photo_preview") return `data:image/jpeg;base64,${btoa(args?.path ?? "")}`;
       if (command === "photo_info") return INFO;
       return null;
@@ -478,7 +478,7 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
   it("P7 : un portrait net (score au-dessus du seuil) n'est pas signalé ; le seuil se règle", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "photo_recent") return [FOLDER];
-      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS, sessions: [ITEMS.map((i) => i.path)] };
       if (command === "photo_analysis") return { blur_threshold: 15, highlight_limit: 0.02, shadow_limit: 0.05, bursts: [], items: [{ path: ITEMS[0]?.path, analysis: ANALYSIS(22, "Face") }] };
       if (command === "photo_set_blur_threshold") return 30;
       return null;
@@ -502,7 +502,7 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
   it("P8 à P10 : rafale avec la meilleure suggérée, yeux fermés, exposition et histogramme", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "photo_recent") return [FOLDER];
-      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS, sessions: [ITEMS.map((i) => i.path)] };
       if (command === "photo_analysis")
         return {
           blur_threshold: 15,
@@ -571,7 +571,7 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     const items = [...ITEMS, { path: clip, name: "C0002.MP4", kind: "Video", size: 9e8, modified: 4, members: [clip], mark: NONE }];
     invoke.mockImplementation(async (command: string) => {
       if (command === "photo_recent") return [FOLDER];
-      if (command === "photo_library") return { folder: FOLDER, items };
+      if (command === "photo_library") return { folder: FOLDER, items, sessions: [items.map((i) => i.path)] };
       if (command === "photo_analysis")
         return {
           blur_threshold: 15,
@@ -620,6 +620,91 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     await settle();
     expect(target.textContent).toContain("Clip très court ? Dure 0,8 s (seuil 2 s)");
     expect(target.textContent).toContain("Identique, octet pour octet, à : C0001.MP4");
+  });
+
+  // Scenario: Accepter les suggestions en un lot annulable
+  it("P13 : rejets suggérés acceptés en un lot (aperçu d'abord), puis annulés", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_suggested_rejects") return [{ members: [ITEMS[1]?.path], reasons: ["possiblement floue (score 9, seuil 15)", "yeux fermés ?"] }];
+      if (command === "photo_accept_suggestions") return 1;
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS, sessions: [ITEMS.map((i) => i.path)] };
+      return null;
+    });
+    button(target, "Accepter les suggestions…").click();
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("photo_accept_suggestions", expect.anything());
+    expect(target.textContent).toContain("1 photos suggérées au rejet");
+    expect(target.textContent).toContain("possiblement floue (score 9, seuil 15), yeux fermés ?");
+    button(target, "Rejeter ces 1 photos").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_accept_suggestions", { folder: FOLDER });
+    button(target, "Annuler ce lot").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_undo_suggestions", { folder: FOLDER });
+  });
+
+  it("P13 : les rejetées vont dans Rejetées/ par l'exécuteur habituel (avec leur XMP), annulable", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_reject_moves")
+        return [
+          { path: "RAW/DSC00001.ARW", to: "Rejetées/RAW/DSC00001.ARW" },
+          { path: "RAW/DSC00001.xmp", to: "Rejetées/RAW/DSC00001.xmp" },
+        ];
+      if (command === "act") return { done: [{ path: "RAW/DSC00001.ARW", detail: "déplacé" }], failed: [], refused: [], needs_second_confirmation: false };
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS, sessions: [ITEMS.map((i) => i.path)] };
+      return null;
+    });
+    button(target, "Ranger les rejetées…").click();
+    await settle();
+    expect(target.textContent).toContain("2 fichiers (photos, JPEG et XMP associés) iront dans le dossier Rejetées/");
+    button(target, "Déplacer dans Rejetées/").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: FOLDER,
+      actions: [
+        { kind: "move", path: "RAW/DSC00001.ARW", to: "Rejetées/RAW/DSC00001.ARW" },
+        { kind: "move", path: "RAW/DSC00001.xmp", to: "Rejetées/RAW/DSC00001.xmp" },
+      ],
+      twice: false,
+    });
+  });
+
+  it("P13 : plusieurs séances dans un dossier sont détectées et rangées en dossiers nommés", async () => {
+    const day = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+    const morning = { ...ITEMS[1], path: `${FOLDER}/A.ARW`, name: "A.ARW", members: [`${FOLDER}/A.ARW`], modified: day("2026-10-11T09:00:00") };
+    const evening = { ...ITEMS[1], path: `${FOLDER}/B.ARW`, name: "B.ARW", members: [`${FOLDER}/B.ARW`], modified: day("2026-10-11T19:00:00") };
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_recent") return [FOLDER];
+      if (command === "photo_library") return { folder: FOLDER, items: [morning, evening], sessions: [[morning.path], [evening.path]] };
+      if (command === "act") return { done: [], failed: [], refused: [], needs_second_confirmation: false };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoLibrary, { target });
+    await settle();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    expect(target.textContent).toContain("2 séances détectées dans ce dossier");
+    const names = [...target.querySelectorAll<HTMLInputElement>(".session-name")];
+    type(names[0], "Cérémonie");
+    type(names[1], "Soirée");
+    button(target, "Ranger en dossiers de séance").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: FOLDER,
+      actions: [
+        { kind: "move", path: "A.ARW", to: "2026-10-11 Cérémonie/A.ARW" },
+        { kind: "move", path: "B.ARW", to: "2026-10-11 Soirée/B.ARW" },
+      ],
+      twice: false,
+    });
   });
 
   it("choisir une photo affiche ce que l'appareil a noté", async () => {

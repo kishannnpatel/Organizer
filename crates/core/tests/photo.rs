@@ -1264,3 +1264,52 @@ fn identical_videos_are_found_without_reading_the_others() -> TestResult {
     assert_eq!(groups[0].len(), 2);
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------
+// P13 : séances, lot de suggestions annulable
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn more_than_two_hours_without_a_photo_starts_a_new_session() {
+    let h = 3600;
+    // Matin (3 photos), après-midi 5 h plus tard (2 photos), soir 3 h plus tard (1 photo).
+    let times = [9 * h, 9 * h + 60, 10 * h, 15 * h, 15 * h + 30, 18 * h + 5];
+    let groups = cull::sessions(&times, cull::DEFAULT_SESSION_GAP_SECS);
+    assert_eq!(groups, vec![vec![0, 1, 2], vec![3, 4], vec![5]]);
+    // Un écart réglé à 6 h réunit le matin et l'après-midi.
+    assert_eq!(cull::sessions(&times, 6 * h).len(), 1);
+}
+
+// Scenario: Accepter les suggestions en un lot annulable
+#[test]
+fn twelve_suggested_rejects_are_accepted_in_one_batch_and_undone_back_to_their_state() {
+    let photos: Vec<Vec<PathBuf>> = (1..=12)
+        .map(|i| vec![PathBuf::from(format!("/s/DSC{i:04}.ARW"))])
+        .collect();
+    let mut marks = Marks::default();
+    // Une photo déjà gardée et une déjà notée 3 étoiles : le lot ne doit pas les écraser.
+    marks.apply(&photos[0], Action::Keep);
+    marks.apply(&photos[1], Action::Stars(3));
+    let original = marks.clone();
+
+    let (before, changed) = cull::accept_rejects(&mut marks, &photos);
+    assert_eq!(changed, 11, "la photo gardée n'est pas rejetée");
+    assert_eq!(marks.get(&photos[0][0]).choice, Choice::Keep);
+    assert_eq!(
+        marks.get(&photos[1][0]),
+        Mark {
+            choice: Choice::Reject,
+            stars: 3,
+            label: None
+        }
+    );
+    assert!(
+        photos[2..]
+            .iter()
+            .all(|p| marks.get(&p[0]).choice == Choice::Reject)
+    );
+
+    // Annuler le lot : tout revient comme avant.
+    marks = before;
+    assert_eq!(marks, original);
+}

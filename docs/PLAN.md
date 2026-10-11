@@ -687,6 +687,15 @@ photos. **Mesuré sur une vraie vidéo** de la machine de dev (MOV 1920 × 1080,
 26,7 s) : métadonnées et quatre images en 0,15 s. AVFoundation : API synchrones marquées
 dépréciées par Apple mais disponibles (`allow(deprecated)` dans ce seul module).
 
+P13 fait le 2026-10-11 (`photo/cull.rs`) : séances détectées (plus de 2 h sans photo,
+`DEFAULT_SESSION_GAP_SECS`), rangées en dossiers `AAAA-MM-JJ Nom/` ; rejets suggérés (floue
+sous le seuil, yeux fermés, clip de moins de 2 s ; l'exposition n'en fait pas partie, elle est
+souvent voulue) acceptés **en un lot** après aperçu, sans jamais écraser un « garder », et
+annulables (état d'avant gardé chiffré) ; rejetées rangées dans `Rejetées/` (avec leur JPEG
+et leur XMP) ou mises à la corbeille, **par la commande `act` habituelle** : politiques
+(une photo récente peut être refusée à la corbeille), journal avant chaque action,
+annulation. Aucune nouvelle façon de toucher au disque.
+
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|
 | P1 | **Règles d'utilisation** : texte v1 mot pour mot, défilement jusqu'en bas + case à cocher, Refuser, version et date enregistrées, FR et EN, clavier et VoiceOver | tests d'interface : bouton désactivé tant que le texte n'est pas lu, rien créé si refus, nouvelle version redemandée | 1 à 6 |

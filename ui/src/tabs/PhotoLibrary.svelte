@@ -15,11 +15,21 @@
      One), après un aperçu, avec annulation ; un tri déjà fait ailleurs est repris.
      P12 : vidéos. Aperçu au survol (quatre images), durée, résolution, cadence, format ;
      « clip court ? » (déclenchement accidentel) et vidéos identiques ; tri par date,
-     résolution ou cadence. Mêmes touches que les photos. */
+     résolution ou cadence. Mêmes touches que les photos.
+     P13 : séances détectées (plus de 2 h sans photo), rangées en dossiers nommés ; rejets
+     suggérés acceptés en un lot annulable ; rejetées rangées dans `Rejetées/` ou mises à la
+     corbeille, par l'exécuteur habituel (aperçu, politiques, journal, annulation). */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
+  import ActOutcome from "./ActOutcome.svelte";
   import {
+    act,
+    photoAcceptSuggestions,
+    photoRejectMoves,
+    photoSuggestedRejects,
+    photoUndoSuggestions,
+    type ActResult,
     photoAnalysis,
     photoAnalyze,
     photoInfo,
@@ -108,6 +118,82 @@
     const index = hoverIndex.get(path);
     return frames && index !== undefined ? frames[index] : undefined;
   };
+
+  // P13
+  let sessionNames = $state<string[]>([]);
+  let suggested = $state<{ members: string[]; reasons: string[] }[] | null>(null);
+  let batchDone = $state<number | null>(null);
+  let rejectMoves = $state<{ path: string; to: string }[] | null>(null);
+  let actResult = $state<ActResult | null>(null);
+
+  const day = (secs: number) => {
+    const d = new Date(secs * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const itemOf = (path: string) => library?.items.find((i) => i.path === path);
+  const sessionDay = (paths: string[]) => day(itemOf(paths[0] ?? "")?.modified ?? 0);
+  const relative = (path: string) => (library ? path.slice(library.folder.length).replace(/^[\\/]/, "") : path);
+
+  async function reload() {
+    if (library) await open(library.folder);
+  }
+
+  async function arrangeSessions() {
+    if (!library) return;
+    const moves = library.sessions.flatMap((paths, i) => {
+      const folderName = `${sessionDay(paths)} ${sessionNames[i]?.trim() || t("Séance")}`;
+      return paths
+        .flatMap((p) => itemOf(p)?.members ?? [p])
+        .map((p) => ({ kind: "move" as const, path: relative(p), to: `${folderName}/${relative(p)}` }));
+    });
+    const r = await act(library.folder, moves, false);
+    if (r.ok) actResult = r.value;
+    else error = r.error;
+    await reload();
+  }
+
+  async function prepareSuggestions() {
+    if (!library) return;
+    batchDone = null;
+    const r = await photoSuggestedRejects(library.folder);
+    if (r.ok) suggested = r.value ?? [];
+    else error = r.error;
+  }
+
+  async function acceptSuggestions() {
+    if (!library) return;
+    const r = await photoAcceptSuggestions(library.folder);
+    suggested = null;
+    if (!r.ok) return void (error = r.error);
+    batchDone = r.value;
+    await reload();
+  }
+
+  async function undoSuggestions() {
+    if (!library) return;
+    const r = await photoUndoSuggestions(library.folder);
+    batchDone = null;
+    if (!r.ok) error = r.error;
+    await reload();
+  }
+
+  async function prepareRejects() {
+    if (!library) return;
+    actResult = null;
+    const r = await photoRejectMoves(library.folder);
+    if (r.ok) rejectMoves = r.value ?? [];
+    else error = r.error;
+  }
+
+  async function arrangeRejects(kind: "move" | "trash") {
+    if (!library || !rejectMoves) return;
+    const requests = rejectMoves.map((m) => (kind === "move" ? { kind, path: m.path, to: m.to } : { kind, path: m.path }));
+    const r = await act(library.folder, requests, false);
+    rejectMoves = null;
+    if (r.ok) actResult = r.value;
+    else error = r.error;
+    await reload();
+  }
 
   let xmpPlan = $state<{ creates: number; updates: number } | null>(null);
   let xmpDone = $state<{ created: number; updated: number; skipped: number } | null>(null);
@@ -455,7 +541,57 @@
       <label class="check small">{t("Seuil de flou")} <input class="threshold" type="number" min="1" max="500" value={threshold} onchange={(e) => setThreshold(Number(e.currentTarget.value))} /></label>
       <span class="muted small">{t("Suggestions seulement : rien n'est rejeté ni déplacé automatiquement.")}</span>
       <button class="ghost" onclick={prepareXmp}>{t("Écrire les notes en XMP…")}</button>
+      <button class="ghost" onclick={prepareSuggestions}>{t("Accepter les suggestions…")}</button>
+      <button class="ghost" onclick={prepareRejects}>{t("Ranger les rejetées…")}</button>
     </div>
+    {#if library.sessions.length > 1}
+      <div class="xmp" role="region" aria-label={t("Séances détectées")}>
+        <span class="strong">{t("{n} séances détectées dans ce dossier (plus de 2 h sans photo).", { n: library.sessions.length })}</span>
+        {#each library.sessions as paths, i (i)}
+          <label class="check small">
+            {sessionDay(paths)} · {pl(paths.length, "photo")}
+            <input class="session-name" type="text" placeholder={t("Nom de la séance")} bind:value={sessionNames[i]} />
+          </label>
+        {/each}
+        <button class="ghost" onclick={arrangeSessions}>{t("Ranger en dossiers de séance")}</button>
+      </div>
+    {/if}
+    {#if suggested}
+      <div class="xmp" role="region" aria-label={t("Rejets suggérés")}>
+        {#if suggested.length === 0}
+          <span>{t("Aucun rejet suggéré : lance d'abord l'analyse, ou tout semble net.")}</span>
+          <button class="ghost" onclick={() => (suggested = null)}>{t("Fermer")}</button>
+        {:else}
+          <span>{t("{n} photos suggérées au rejet (floues, yeux fermés, clips très courts). Les photos gardées ne sont pas touchées. Rien ne bouge sur le disque.", { n: suggested.length })}</span>
+          <ul class="reasons">
+            {#each suggested.slice(0, 8) as s (s.members[0])}<li class="small"><span class="mono">{bestName(s.members[0] ?? "")}</span> : {s.reasons.map(tb).join(", ")}</li>{/each}
+          </ul>
+          <button class="primary" onclick={acceptSuggestions}>{t("Rejeter ces {n} photos", { n: suggested.length })}</button>
+          <button class="ghost" onclick={() => (suggested = null)}>{t("Non")}</button>
+        {/if}
+      </div>
+    {/if}
+    {#if batchDone !== null}
+      <div class="xmp" role="status">
+        <span>{t("{n} photos rejetées en un lot.", { n: batchDone })}</span>
+        <button class="ghost" onclick={undoSuggestions}>{t("Annuler ce lot")}</button>
+      </div>
+    {/if}
+    {#if rejectMoves}
+      <div class="xmp" role="region" aria-label={t("Ranger les rejetées")}>
+        {#if rejectMoves.length === 0}
+          <span>{t("Aucune photo rejetée à ranger.")}</span>
+          <button class="ghost" onclick={() => (rejectMoves = null)}>{t("Fermer")}</button>
+        {:else}
+          <span>{t("{n} fichiers (photos, JPEG et XMP associés) iront dans le dossier Rejetées/ de la séance. Annulable.", { n: rejectMoves.length })}</span>
+          <button class="primary" onclick={() => arrangeRejects("move")}>{t("Déplacer dans Rejetées/")}</button>
+          <button class="ghost" onclick={() => arrangeRejects("trash")}>{t("Mettre à la corbeille")}</button>
+          <button class="ghost" onclick={() => (rejectMoves = null)}>{t("Non")}</button>
+          <span class="muted small">{t("Corbeille : les règles de sécurité s'appliquent (une photo récente peut être refusée) ; la corbeille n'est jamais vidée.")}</span>
+        {/if}
+      </div>
+    {/if}
+    {#if actResult}<ActOutcome result={actResult} onundone={reload} />{/if}
     {#if xmpPlan}
       <div class="xmp" role="region" aria-label={t("Aperçu XMP")}>
         {#if xmpPlan.creates + xmpPlan.updates === 0}
@@ -749,6 +885,20 @@
     background: color-mix(in oklch, var(--color-ink) 70%, transparent);
     color: var(--color-paper);
     font-size: 0.7rem;
+  }
+  .session-name {
+    margin-left: 0.4rem;
+    font: inherit;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid var(--color-rule-2);
+    border-radius: var(--radius);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  .reasons {
+    flex-basis: 100%;
+    margin: 0;
+    padding-left: 1rem;
   }
   .best {
     color: var(--color-accent);

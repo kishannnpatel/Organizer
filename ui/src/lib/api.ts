@@ -466,13 +466,21 @@ export const photoImportPlan = (source: string, session: string) =>
 export const photoImportRun = (source: string, session: string) =>
   call<ImportReport>("photo_import_run", { source, session, utcOffsetMinutes: utcOffsetMinutes() });
 
-/** Une photo ou une vidéo d'une séance. */
+/** Marques de tri d'une photo (gardées chiffrées, puis écrites en XMP). */
+export interface Mark {
+  choice: "Undecided" | "Keep" | "Reject";
+  stars: number;
+  label: "Red" | "Yellow" | "Green" | "Blue" | null;
+}
+/** Une photo de la séance : un fichier, ou une paire RAW + JPEG (`members`) traitée comme un tout. */
 export interface MediaItem {
   path: string;
   name: string;
   kind: "Raw" | "Image" | "Video";
   size: number;
   modified: number;
+  members: string[];
+  mark: Mark;
 }
 export interface Library {
   folder: string;
@@ -495,3 +503,5 @@ export const photoLibrary = (folder: string) => call<Library>("photo_library", {
 /** Aperçu `data:` (miniature « mini » ou grande image « grand »), mis en cache chiffré. */
 export const photoPreview = (path: string, size: "mini" | "grand") => call<string>("photo_preview", { path, size });
 export const photoInfo = (path: string) => call<PhotoInfo>("photo_info", { path });
+/** Touche de tri (P, X, U, 0-5, 6-9) appliquée à tous les fichiers d'une photo. */
+export const photoMark = (folder: string, members: string[], key: string) => call<Mark>("photo_mark", { folder, members, key });

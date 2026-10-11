@@ -10,6 +10,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
+use organizer_core::photo::cull::{self, Action, Mark, Marks};
 use organizer_core::photo::import::{self, ImportIndex, Kind};
 use organizer_core::photo::lock::{DataKey, KdfParams, Lock, LockError, MIN_PASSWORD_CHARS};
 use organizer_core::photo::rules::{self, Acceptance};
@@ -587,14 +588,18 @@ fn remember_recent(state: &AppState, key: &DataKey, folders: &[String]) -> Resul
     write_settings(state, key, &settings)
 }
 
-/// Une photo ou une vidéo d'une séance.
+/// Une photo de la séance (un fichier, ou une paire RAW + JPEG traitée comme un tout).
 #[derive(Debug, Serialize)]
 pub struct MediaItem {
+    /// Fichier qui fournit l'aperçu (le RAW s'il y en a un).
     path: String,
     name: String,
     kind: Kind,
     size: u64,
     modified: u64,
+    /// Tous les fichiers de la photo, marqués ensemble.
+    members: Vec<String>,
+    mark: Mark,
 }
 
 /// Le contenu d'une séance.
@@ -623,25 +628,74 @@ pub fn photo_library(
     folder: String,
 ) -> Result<Library, String> {
     let path = allowed_folder(&state, &folder)?;
-    with_key(&photo, |key| {
-        remember_recent(&state, key, std::slice::from_ref(&folder))
+    let marks = with_key(&photo, |key| {
+        remember_recent(&state, key, std::slice::from_ref(&folder))?;
+        Ok(read_marks(&state, key, &folder))
     })?;
-    let items = import::list_media(&path)
+    let items = cull::shots(import::list_media(&path))
         .into_iter()
-        .map(|f| MediaItem {
-            name: f
+        .map(|shot| MediaItem {
+            name: shot
+                .main
                 .path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            path: f.path.to_string_lossy().into_owned(),
-            kind: f.kind,
-            size: f.size,
-            modified: f.modified,
+            mark: marks.get(&shot.main.path),
+            path: shot.main.path.to_string_lossy().into_owned(),
+            kind: shot.main.kind,
+            size: shot.main.size,
+            modified: shot.main.modified,
+            members: shot
+                .members
+                .iter()
+                .map(|m| m.to_string_lossy().into_owned())
+                .collect(),
         })
         .collect();
     Ok(Library { folder, items })
+}
+
+fn marks_name(vault: &Vault<'_>, folder: &str) -> String {
+    vault.name_for("tri", folder)
+}
+
+fn read_marks(state: &AppState, key: &DataKey, folder: &str) -> Marks {
+    let vault = Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key);
+    vault
+        .read(&marks_name(&vault, folder))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Applique une touche de tri (`P`, `X`, `U`, `0`-`5`, `6`-`9`) à une photo, c'est-à-dire à
+/// tous ses fichiers (paire RAW + JPEG). Rien ne bouge sur le disque : seule la marque change.
+#[tauri::command(async)]
+pub fn photo_mark(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+    members: Vec<String>,
+    key: String,
+) -> Result<Mark, String> {
+    let action = Action::from_key(&key).ok_or("Touche de tri inconnue.")?;
+    let root = allowed_folder(&state, &folder)?;
+    let members: Vec<std::path::PathBuf> = members.iter().map(std::path::PathBuf::from).collect();
+    if members.is_empty() || members.iter().any(|m| !m.starts_with(&root)) {
+        return Err("Photo hors de la séance.".into());
+    }
+    touch(&photo);
+    with_key(&photo, |data_key| {
+        let mut marks = read_marks(&state, data_key, &folder);
+        let mark = marks.apply(&members, action);
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), data_key);
+        let bytes = serde_json::to_vec(&marks).map_err(|e| e.to_string())?;
+        vault
+            .write(&marks_name(&vault, &folder), &bytes)
+            .map_err(|e| e.to_string())?;
+        Ok(mark)
+    })
 }
 
 /// Séances ouvertes ou importées récemment.

@@ -48,6 +48,12 @@
   --font-choice-lisible: Verdana, Tahoma, "DejaVu Sans", sans-serif;
   --font-choice-machine: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
+  /* Étiquettes de couleur de l'Espace Photographe (touches 6 à 9, comme Lightroom). */
+  --label-red: oklch(62% 0.2 27);
+  --label-yellow: oklch(84% 0.16 95);
+  --label-green: oklch(68% 0.16 150);
+  --label-blue: oklch(62% 0.16 250);
+
   /* Logo (même dessin que l'icône de l'application, design/logo.svg). */
   --logo-tile: oklch(25% 0.08 268);
   --logo-blade-1: oklch(76% 0.12 255);

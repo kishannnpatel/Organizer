@@ -587,3 +587,103 @@ fn cache_names_are_stable_but_reveal_nothing() -> TestResult {
     );
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------
+// P5 et P6 : tri au clavier, paires RAW + JPEG
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::photo::cull::{self, Action, Choice, Filter, Label, Mark, Marks};
+
+#[test]
+fn keys_keep_reject_unset_stars_and_labels() {
+    let mark = Mark::default();
+    let kept = mark.apply(Action::from_key("p").unwrap_or(Action::Unset));
+    assert_eq!(kept.choice, Choice::Keep);
+    let rejected = kept.apply(Action::from_key("X").unwrap_or(Action::Unset));
+    assert_eq!(rejected.choice, Choice::Reject);
+    assert_eq!(rejected.apply(Action::Unset).choice, Choice::Undecided);
+    let starred = mark.apply(Action::Stars(4));
+    assert_eq!((starred.stars, starred.choice), (4, Choice::Undecided));
+    // 6 pose le rouge, 6 encore l'enlève ; 7 remplace par le jaune.
+    let red = mark.apply(Action::from_key("6").unwrap_or(Action::Unset));
+    assert_eq!(red.label, Some(Label::Red));
+    assert_eq!(red.apply(Action::Label(Label::Red)).label, None);
+    assert_eq!(
+        red.apply(Action::Label(Label::Yellow)).label,
+        Some(Label::Yellow)
+    );
+    assert_eq!(Action::from_key("z"), None);
+}
+
+#[test]
+fn filters_show_what_was_asked() {
+    let kept = Mark::default().apply(Action::Keep).apply(Action::Stars(3));
+    let rejected = Mark::default().apply(Action::Reject);
+    assert!(Filter::Kept.matches(kept) && !Filter::Kept.matches(rejected));
+    assert!(Filter::Rejected.matches(rejected));
+    assert!(Filter::Undecided.matches(Mark::default()));
+    assert!(Filter::MinStars(3).matches(kept) && !Filter::MinStars(4).matches(kept));
+    assert!(Filter::All.matches(rejected));
+}
+
+fn source(path: &str, kind: import::Kind, modified: u64) -> import::SourceFile {
+    import::SourceFile {
+        path: PathBuf::from(path),
+        kind,
+        size: 1,
+        modified,
+    }
+}
+
+// Scenario: Les paires RAW et JPEG restent liées
+#[test]
+fn a_raw_and_its_jpeg_are_one_photo_and_a_reject_marks_both() {
+    let files = vec![
+        source("/s/RAW/DSC0001.ARW", import::Kind::Raw, 1),
+        source("/s/JPEG/DSC0001.JPG", import::Kind::Image, 1),
+        source("/s/RAW/DSC0002.ARW", import::Kind::Raw, 2),
+        source("/s/Vidéos/C0001.MP4", import::Kind::Video, 3),
+        source("/autre/DSC0001.JPG", import::Kind::Image, 4),
+    ];
+    let shots = cull::shots(files);
+    assert_eq!(
+        shots.len(),
+        4,
+        "la paire compte pour une photo, l'homonyme d'une autre séance non"
+    );
+    let pair = &shots[0];
+    assert_eq!(
+        pair.main.path,
+        PathBuf::from("/s/RAW/DSC0001.ARW"),
+        "le RAW fournit l'aperçu"
+    );
+    assert_eq!(pair.members.len(), 2);
+
+    let mut marks = Marks::default();
+    marks.apply(&pair.members, Action::Reject);
+    assert_eq!(
+        marks.get(Path::new("/s/RAW/DSC0001.ARW")).choice,
+        Choice::Reject
+    );
+    assert_eq!(
+        marks.get(Path::new("/s/JPEG/DSC0001.JPG")).choice,
+        Choice::Reject
+    );
+    assert_eq!(
+        marks.get(Path::new("/autre/DSC0001.JPG")).choice,
+        Choice::Undecided
+    );
+    // Annuler le choix les remet tous deux comme avant.
+    marks.apply(&pair.members, Action::Unset);
+    assert_eq!(marks, Marks::default());
+}
+
+#[test]
+fn a_raw_and_jpeg_side_by_side_in_one_folder_are_paired_too() {
+    let shots = cull::shots(vec![
+        source("/carte/DCIM/IMG_0001.CR3", import::Kind::Raw, 1),
+        source("/carte/DCIM/IMG_0001.JPG", import::Kind::Image, 1),
+    ]);
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].members.len(), 2);
+}

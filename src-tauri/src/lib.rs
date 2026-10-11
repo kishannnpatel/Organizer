@@ -1368,6 +1368,7 @@ pub fn run() {
             photo::photo_recent,
             photo::photo_preview,
             photo::photo_info,
+            photo::photo_mark,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,

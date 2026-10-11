@@ -634,6 +634,13 @@ mêmes règles que le helper des ventilateurs). Aperçu intégré lu par ImageIO
 **chiffré** dans le coffre sous un nom BLAKE3 avec clé (le nom ne révèle ni le chemin ni la
 photo), affiché en `data:` sans fichier en clair. **Mesuré** sur un vrai RAW (DNG) de la
 machine de dev : aperçu 1024 px + EXIF en 0,26 s (premier appel, build release).
+P5 et P6 faits le 2026-10-11 (`photo/cull.rs`) : touches P, X, U, 0 à 5, 6 à 9 (comme
+Lightroom), avance automatique réglable, filtres (gardées, rejetées, non triées, étoiles,
+couleur), loupe Z à 100 %, comparaison C de 2 à 4 photos (Maj + clic) avec défilement
+synchronisé. Marques chiffrées dans le coffre, par séance ; aucun fichier ne bouge. Une paire
+RAW + JPEG (même dossier, ou `RAW/` et `JPEG/` de la même séance) est une seule photo, ses
+fichiers toujours marqués ensemble. La loupe se centre ; le centrage sur la zone nette ou les
+yeux viendra avec P7 et P10.
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

@@ -328,10 +328,11 @@ import PhotoLibrary from "./PhotoLibrary.svelte";
 
 describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
   const FOLDER = "/Users/k/Pictures/Photos/2026/2026-10-11 Mariage";
+  const NONE = { choice: "Undecided", stars: 0, label: null };
   const ITEMS = [
-    { path: `${FOLDER}/RAW/DSC00001.ARW`, name: "DSC00001.ARW", kind: "Raw", size: 24e6, modified: 1 },
-    { path: `${FOLDER}/RAW/DSC00002.ARW`, name: "DSC00002.ARW", kind: "Raw", size: 24e6, modified: 2 },
-    { path: `${FOLDER}/Vidéos/C0001.MP4`, name: "C0001.MP4", kind: "Video", size: 9e8, modified: 3 },
+    { path: `${FOLDER}/RAW/DSC00001.ARW`, name: "DSC00001.ARW", kind: "Raw", size: 24e6, modified: 1, members: [`${FOLDER}/RAW/DSC00001.ARW`, `${FOLDER}/JPEG/DSC00001.JPG`], mark: NONE },
+    { path: `${FOLDER}/RAW/DSC00002.ARW`, name: "DSC00002.ARW", kind: "Raw", size: 24e6, modified: 2, members: [`${FOLDER}/RAW/DSC00002.ARW`], mark: NONE },
+    { path: `${FOLDER}/Vidéos/C0001.MP4`, name: "C0001.MP4", kind: "Video", size: 9e8, modified: 3, members: [`${FOLDER}/Vidéos/C0001.MP4`], mark: NONE },
   ];
   const INFO = { width: 6000, height: 4000, taken: "2026:10:11 15:02:11", camera: "SONY ILCE-7M4", lens: "FE 85mm F1.8", iso: 400, exposure: "1/250 s", f_number: 1.8, focal_mm: 85 };
 
@@ -361,7 +362,69 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     expect(images[0]?.getAttribute("src")).toMatch(/^data:image\/jpeg;base64,/);
     // Les vidéos n'ont pas d'aperçu photo (P12).
     expect(invoke).not.toHaveBeenCalledWith("photo_preview", expect.objectContaining({ path: ITEMS[2]?.path }));
-    expect(target.textContent).toContain("3 fichiers");
+    expect(target.textContent).toContain("3 photos");
+  });
+
+  function press(target: HTMLElement, key: string, options: KeyboardEventInit = {}) {
+    const grid = target.querySelector<HTMLElement>(".grid");
+    if (!grid) throw new Error("grille introuvable");
+    grid.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...options }));
+  }
+
+  it("P5 : au clavier, X rejette toute la paire RAW + JPEG puis avance ; rien ne bouge sur le disque", async () => {
+    const target = await openLibrary();
+    // La paire est une seule photo, signalée « +JPEG ».
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    expect(target.textContent).toContain("+JPEG");
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_mark") return { choice: "Reject", stars: 0, label: null };
+      if (command === "photo_info") return INFO;
+      return null;
+    });
+    press(target, "x");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_mark", { folder: FOLDER, members: ITEMS[0]?.members, key: "x" });
+    expect(target.querySelector(".tile.rejected")).not.toBeNull();
+    // Avance automatique : la photo suivante est maintenant la courante.
+    expect(target.querySelectorAll(".tile")[1]?.classList.contains("selected")).toBe(true);
+    expect(invoke).not.toHaveBeenCalledWith(expect.stringMatching(/act|trash|move/), expect.anything());
+  });
+
+  it("P5 : 4 étoiles et une étiquette de couleur ; le filtre « Rejetées » ne montre que les rejetées", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    invoke.mockImplementation(async (command: string, args?: { key?: string }) => {
+      if (command === "photo_mark") return args?.key === "4" ? { choice: "Undecided", stars: 4, label: null } : { choice: "Undecided", stars: 4, label: "Green" };
+      return INFO;
+    });
+    press(target, "4");
+    await settle();
+    expect(target.textContent).toContain("★★★★");
+    press(target, "8");
+    await settle();
+    expect(target.querySelector(".dot.label-green")).not.toBeNull();
+    button(target, "Rejetées").click();
+    await settle();
+    expect(target.textContent).toContain("Aucune photo pour ce filtre.");
+  });
+
+  it("P5 : Z ouvre la loupe à 100 %, C compare deux photos, Échap referme", async () => {
+    const target = await openLibrary();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    press(target, "z");
+    await settle();
+    expect(target.querySelector('[role="dialog"][aria-label="Loupe"]')).not.toBeNull();
+    expect(target.querySelector(".view.actual")).not.toBeNull();
+    expect(invoke).toHaveBeenCalledWith("photo_preview", { path: ITEMS[0]?.path, size: "grand" });
+    target.querySelector<HTMLElement>('[aria-label="Loupe"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle();
+    expect(target.querySelector('[aria-label="Loupe"]')).toBeNull();
+    press(target, "c");
+    await settle();
+    expect(target.querySelectorAll(".compare .view")).toHaveLength(2);
   });
 
   it("choisir une photo affiche ce que l'appareil a noté", async () => {

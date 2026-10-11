@@ -1,24 +1,72 @@
 <script lang="ts">
-  /* Espace Photographe, P4 : une séance s'affiche vite grâce à l'aperçu JPEG intégré aux RAW
-     (lu par macOS, mis en cache chiffré dans le coffre, jamais en clair sur le disque), avec
-     ce que l'appareil a noté à la prise de vue. Le tri au clavier arrive en P5. */
-  import { SvelteMap } from "svelte/reactivity";
-  import { photoInfo, photoLibrary, photoPreview, photoRecent, pickFolder, type Library, type PhotoInfo } from "../lib/api";
+  /* Espace Photographe.
+     P4 : une séance s'affiche vite grâce à l'aperçu JPEG intégré aux RAW (lu par macOS, mis en
+     cache chiffré dans le coffre, jamais en clair sur le disque), avec les réglages de prise de vue.
+     P5 : tri au clavier. Flèches pour avancer, P garder, X rejeter, U annuler le choix, 0 à 5
+     étoiles, 6 à 9 étiquettes de couleur, Z loupe à 100 %, C comparer 2 à 4 photos (Maj + clic
+     pour les choisir), Échap pour revenir. Rien ne bouge sur le disque : ce sont des marques.
+     P6 : une paire RAW + JPEG est une seule photo ; ses deux fichiers sont marqués ensemble. */
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import {
+    photoInfo,
+    photoLibrary,
+    photoMark,
+    photoPreview,
+    photoRecent,
+    pickFolder,
+    type Library,
+    type Mark,
+    type MediaItem,
+    type PhotoInfo,
+  } from "../lib/api";
   import { pl, t, tb } from "../lib/i18n.svelte";
   import { tilde } from "../lib/places.svelte";
 
+  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label";
+
   let recent = $state<string[]>([]);
   let library = $state<Library | null>(null);
-  let selected = $state<string | null>(null);
+  let current = $state(0);
   let info = $state<PhotoInfo | null>(null);
   let error = $state("");
   let loading = $state(false);
+  let filter = $state<FilterId>("all");
+  let minStars = $state(1);
+  let label = $state<NonNullable<Mark["label"]>>("Red");
+  let advance = $state(true);
+  let loupe = $state(false);
+  let compare = $state<string[] | null>(null);
+  let actual = $state(false); // zoom 100 % (loupe et comparaison)
   const thumbs = new SvelteMap<string, string>();
+  const large = new SvelteMap<string, string>();
+  const chosen = new SvelteSet<string>();
+  let grid = $state<HTMLElement>();
   let generation = 0;
 
   photoRecent().then((r) => {
     if (r.ok) recent = r.value ?? [];
   });
+
+  function matches(item: MediaItem): boolean {
+    const m = item.mark;
+    switch (filter) {
+      case "keep":
+        return m.choice === "Keep";
+      case "reject":
+        return m.choice === "Reject";
+      case "undecided":
+        return m.choice === "Undecided";
+      case "stars":
+        return m.stars >= minStars;
+      case "label":
+        return m.label === label;
+      default:
+        return true;
+    }
+  }
+
+  const visible = $derived(library ? library.items.filter(matches) : []);
+  const item = $derived(visible[Math.min(current, visible.length - 1)]);
 
   /** Charge les miniatures dans l'ordre, trois à la fois ; s'arrête si une autre séance s'ouvre. */
   async function loadThumbs(paths: string[], mine: number) {
@@ -34,6 +82,12 @@
     await Promise.all([worker(), worker(), worker()]);
   }
 
+  async function loadLarge(path: string) {
+    if (large.has(path)) return;
+    const r = await photoPreview(path, "grand");
+    if (r.ok) large.set(path, r.value);
+  }
+
   async function open(folder: string) {
     error = "";
     loading = true;
@@ -43,8 +97,11 @@
     loading = false;
     if (!r.ok) return void (error = r.error);
     library = r.value;
-    selected = null;
+    current = 0;
     info = null;
+    loupe = false;
+    compare = null;
+    chosen.clear();
     if (!recent.includes(folder)) recent = [folder, ...recent];
     loadThumbs(
       r.value.items.filter((i) => i.kind !== "Video").map((i) => i.path),
@@ -58,23 +115,109 @@
     else if (r.value) await open(r.value);
   }
 
-  async function select(path: string) {
-    selected = path;
+  async function select(index: number) {
+    current = Math.max(0, Math.min(index, visible.length - 1));
+    const path = visible[current]?.path;
     info = null;
+    if (!path) return;
+    if (loupe) loadLarge(path);
     const r = await photoInfo(path);
-    if (r.ok && selected === path) info = r.value;
+    if (r.ok && visible[current]?.path === path) info = r.value;
+  }
+
+  function click(index: number, event: MouseEvent) {
+    const path = visible[index]?.path;
+    if (event.shiftKey && path) {
+      if (chosen.has(path)) chosen.delete(path);
+      else if (chosen.size < 4) chosen.add(path);
+    }
+    select(index);
+    grid?.focus();
+  }
+
+  async function mark(key: string) {
+    const target = item;
+    if (!library || !target) return;
+    const r = await photoMark(library.folder, target.members, key);
+    if (!r.ok) return void (error = r.error);
+    error = "";
+    target.mark = r.value;
+    if (advance && (key === "p" || key === "x")) select(current + 1);
+  }
+
+  /** Nombre de colonnes réellement affichées, pour monter et descendre au clavier. */
+  function columns(): number {
+    const template = grid ? getComputedStyle(grid).gridTemplateColumns : "";
+    return Math.max(1, template.split(" ").filter(Boolean).length);
+  }
+
+  function openCompare() {
+    const paths = chosen.size >= 2 ? [...chosen] : visible.slice(current, current + 2).map((i) => i.path);
+    if (paths.length < 2) return;
+    compare = paths;
+    paths.forEach(loadLarge);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (!library || event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const moves: Record<string, number> = { arrowright: 1, arrowleft: -1, arrowdown: columns(), arrowup: -columns() };
+    if (key in moves) {
+      event.preventDefault();
+      select(current + (loupe || compare ? Math.sign(moves[key] ?? 0) : (moves[key] ?? 0)));
+    } else if (/^[pxu0-9]$/.test(key)) {
+      event.preventDefault();
+      mark(key);
+    } else if (key === "z") {
+      event.preventDefault();
+      if (loupe || compare) actual = !actual;
+      else if (item) {
+        loupe = true;
+        actual = true;
+        loadLarge(item.path);
+      }
+    } else if (key === "c") {
+      event.preventDefault();
+      if (compare) compare = null;
+      else openCompare();
+    } else if (key === "escape") {
+      loupe = false;
+      compare = null;
+      actual = false;
+    }
+  }
+
+  /** Comparaison : les vues défilent ensemble (zoom synchronisé). */
+  function syncScroll(event: Event) {
+    const source = event.currentTarget as HTMLElement;
+    const x = source.scrollLeft / Math.max(1, source.scrollWidth - source.clientWidth);
+    const y = source.scrollTop / Math.max(1, source.scrollHeight - source.clientHeight);
+    for (const view of source.closest(".compare")?.querySelectorAll<HTMLElement>(".view") ?? []) {
+      if (view === source) continue;
+      view.scrollLeft = x * (view.scrollWidth - view.clientWidth);
+      view.scrollTop = y * (view.scrollHeight - view.clientHeight);
+    }
   }
 
   const name = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
   const settings = (i: PhotoInfo) =>
-    [
-      i.exposure,
-      i.f_number ? `f/${i.f_number}` : null,
-      i.iso ? `ISO ${i.iso}` : null,
-      i.focal_mm ? `${i.focal_mm} mm` : null,
-    ]
+    [i.exposure, i.f_number ? `f/${i.f_number}` : null, i.iso ? `ISO ${i.iso}` : null, i.focal_mm ? `${i.focal_mm} mm` : null]
       .filter(Boolean)
       .join(" · ");
+  const LABELS: [NonNullable<Mark["label"]>, string][] = [
+    ["Red", "rouge"],
+    ["Yellow", "jaune"],
+    ["Green", "vert"],
+    ["Blue", "bleu"],
+  ];
+  const FILTERS: [FilterId, string][] = [
+    ["all", "Toutes"],
+    ["keep", "Gardées"],
+    ["reject", "Rejetées"],
+    ["undecided", "Non triées"],
+  ];
+  const count = (choice: Mark["choice"]) => library?.items.filter((i) => i.mark.choice === choice).length ?? 0;
+  const labelName = (id: Mark["label"]) => t(LABELS.find(([known]) => known === id)?.[1] ?? "");
 </script>
 
 <section class="library" aria-label={t("Séances")}>
@@ -89,28 +232,66 @@
   {#if loading}<p class="muted small" role="status">{t("Lecture de la séance…")}</p>{/if}
 
   {#if library}
-    <p class="muted small">{tilde(library.folder)} · {pl(library.items.length, "fichier")}</p>
-    {#if library.items.length === 0}
-      <p class="empty">{t("Aucune photo ni vidéo dans ce dossier.")}</p>
+    <p class="muted small">
+      {tilde(library.folder)} · {pl(library.items.length, "photo")} ·
+      {t("{k} gardées, {r} rejetées, {u} à trier", { k: count("Keep"), r: count("Reject"), u: count("Undecided") })}
+    </p>
+    <div class="filters" role="group" aria-label={t("Filtre")}>
+      {#each FILTERS as [id, text] (id)}
+        <button class="chip" class:active={filter === id} onclick={() => ((filter = id), (current = 0))}>{t(text)}</button>
+      {/each}
+      <button class="chip" class:active={filter === "stars"} onclick={() => ((filter = "stars"), (current = 0))}>{t("Au moins")}</button>
+      <select value={minStars} onchange={(e) => ((minStars = Number(e.currentTarget.value)), (filter = "stars"), (current = 0))} aria-label={t("Étoiles minimum")}>
+        {#each [1, 2, 3, 4, 5] as n (n)}<option value={n}>{"★".repeat(n)}</option>{/each}
+      </select>
+      <select value={label} onchange={(e) => ((label = e.currentTarget.value as NonNullable<Mark["label"]>), (filter = "label"), (current = 0))} aria-label={t("Étiquette")}>
+        {#each LABELS as [id, text] (id)}<option value={id}>{t(text)}</option>{/each}
+      </select>
+      <label class="check small"><input type="checkbox" bind:checked={advance} /> {t("Avancer après P ou X")}</label>
+    </div>
+    <p class="muted keys">{t("Clavier : ← → ↑ ↓ avancer · P garder · X rejeter · U annuler · 1-5 étoiles · 6-9 couleur · Z loupe 100 % · C comparer (Maj + clic pour choisir) · Échap")}</p>
+
+    {#if visible.length === 0}
+      <p class="empty">{t("Aucune photo pour ce filtre.")}</p>
     {:else}
-      <ul class="grid" aria-label={t("Photos de la séance")}>
-        {#each library.items as item (item.path)}
+      <!-- La grille reçoit le focus et les touches de tri (comme Lightroom) : chaque photo reste
+           un bouton cliquable, le clavier agit sur la photo courante. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <ul class="grid" bind:this={grid} tabindex="0" {onkeydown} aria-label={t("Photos de la séance")}>
+        {#each visible as photo, index (photo.path)}
           <li>
-            <button class="tile" class:selected={selected === item.path} onclick={() => select(item.path)} aria-pressed={selected === item.path}>
-              {#if item.kind === "Video"}
+            <button
+              class="tile"
+              class:selected={index === current}
+              class:rejected={photo.mark.choice === "Reject"}
+              class:chosen={chosen.has(photo.path)}
+              onclick={(e) => click(index, e)}
+              aria-current={index === current}
+              tabindex="-1"
+            >
+              {#if photo.kind === "Video"}
                 <span class="placeholder">{t("vidéo")}</span>
-              {:else if thumbs.get(item.path)}
-                <img src={thumbs.get(item.path)} alt={item.name} loading="lazy" />
+              {:else if thumbs.get(photo.path)}
+                <img src={thumbs.get(photo.path)} alt={photo.name} />
               {:else}
                 <span class="placeholder">…</span>
               {/if}
-              <span class="name mono">{item.name}</span>
+              <span class="meta">
+                <span class="name mono">{photo.name}{#if photo.members.length > 1}&nbsp;<span class="pair">+JPEG</span>{/if}</span>
+                <span class="badges">
+                  {#if photo.mark.choice === "Keep"}<span class="keep" title={t("gardée")}>✓</span>{/if}
+                  {#if photo.mark.choice === "Reject"}<span class="reject" title={t("rejetée")}>✗</span>{/if}
+                  {#if photo.mark.stars}<span class="stars">{"★".repeat(photo.mark.stars)}</span>{/if}
+                  {#if photo.mark.label}<span class="dot label-{photo.mark.label.toLowerCase()}" title={labelName(photo.mark.label)}></span>{/if}
+                </span>
+              </span>
             </button>
           </li>
         {/each}
       </ul>
     {/if}
-    {#if selected && info}
+
+    {#if item && info}
       <div class="info" role="status">
         <span class="strong">{info.camera ?? t("Appareil inconnu")}</span>
         {#if info.lens}<span class="muted">{info.lens}</span>{/if}
@@ -122,26 +303,50 @@
   {:else if recent.length === 0}
     <p class="muted small">{t("Importe une carte, ou ouvre un dossier de photos pour commencer.")}</p>
   {/if}
+
+  {#if loupe && item}
+    <div class="overlay" role="dialog" aria-modal="true" aria-label={t("Loupe")} tabindex="0" {onkeydown}>
+      <div class="view" class:actual>
+        {#if large.get(item.path)}<img src={large.get(item.path)} alt={item.name} />{:else}<p class="muted">…</p>{/if}
+      </div>
+      <p class="caption">{item.name} · {actual ? "100 %" : t("ajusté")} · {t("Z zoom, ← → photo suivante, Échap pour fermer")}</p>
+    </div>
+  {/if}
+
+  {#if compare}
+    <div class="overlay compare" role="dialog" aria-modal="true" aria-label={t("Comparaison")} tabindex="0" {onkeydown}>
+      <div class="side-by-side" style:--count={compare.length}>
+        {#each compare as path (path)}
+          <div class="view" class:actual onscroll={syncScroll}>
+            {#if large.get(path)}<img src={large.get(path)} alt={path.split(/[\\/]/).pop()} />{:else}<p class="muted">…</p>{/if}
+          </div>
+        {/each}
+      </div>
+      <p class="caption">{t("{n} photos côte à côte · Z zoom synchronisé · Échap pour fermer", { n: compare.length })}</p>
+    </div>
+  {/if}
 </section>
 
 <style>
   .library {
     display: grid;
-    gap: 0.6rem;
+    gap: 0.55rem;
   }
   .library p {
     margin: 0;
   }
-  .sessions {
+  .sessions,
+  .filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    align-items: center;
   }
   .chip {
     background: var(--color-paper);
     color: var(--color-ink);
     border: 1px solid var(--color-rule-2);
-    padding: 0.35rem 0.7rem;
+    padding: 0.3rem 0.65rem;
   }
   .chip.active {
     border-color: var(--color-accent);
@@ -152,13 +357,17 @@
     color: var(--color-ink);
     border: 1px solid var(--color-rule-2);
   }
+  .keys {
+    font-size: 0.75rem;
+  }
   .grid {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0.2rem;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
     gap: 0.5rem;
+    border-radius: var(--radius);
   }
   .tile {
     width: 100%;
@@ -172,6 +381,13 @@
   }
   .tile.selected {
     border-color: var(--color-accent);
+  }
+  .tile.chosen {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 1px;
+  }
+  .tile.rejected img {
+    opacity: 0.35;
   }
   .tile img,
   .placeholder {
@@ -187,11 +403,54 @@
     color: var(--color-muted);
     font-size: 0.8rem;
   }
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.3rem;
+    min-width: 0;
+  }
   .name {
     font-size: 0.72rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .pair {
+    color: var(--color-muted);
+  }
+  .badges {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    font-size: 0.75rem;
+  }
+  .keep {
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .reject {
+    color: var(--color-danger);
+    font-weight: 600;
+  }
+  .stars {
+    color: var(--color-ink);
+  }
+  .dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+  }
+  .label-red {
+    background: var(--label-red);
+  }
+  .label-yellow {
+    background: var(--label-yellow);
+  }
+  .label-green {
+    background: var(--label-green);
+  }
+  .label-blue {
+    background: var(--label-blue);
   }
   .info {
     display: flex;
@@ -202,5 +461,45 @@
     border-radius: var(--radius);
     background: var(--color-paper);
     font-size: 0.85rem;
+  }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    padding: 1rem;
+    background: color-mix(in oklch, var(--color-ink) 88%, transparent);
+  }
+  .side-by-side {
+    display: grid;
+    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+    gap: 0.5rem;
+    min-height: 0;
+  }
+  .view {
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+  }
+  .view img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .view.actual {
+    overflow: auto;
+    place-items: start;
+  }
+  .view.actual img {
+    max-width: none;
+    max-height: none;
+  }
+  .caption {
+    color: var(--color-paper);
+    font-size: 0.8rem;
+    text-align: center;
   }
 </style>

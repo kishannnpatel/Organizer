@@ -10,6 +10,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
+use organizer_core::photo::import::{self, ImportIndex, Kind};
 use organizer_core::photo::lock::{DataKey, KdfParams, Lock, LockError, MIN_PASSWORD_CHARS};
 use organizer_core::photo::rules::{self, Acceptance};
 use organizer_core::photo::vault::Vault;
@@ -53,6 +54,18 @@ pub struct PhotoStatus {
 #[derive(Serialize, Deserialize)]
 struct Settings {
     auto_lock_minutes: u32,
+    /// Dossier où l'import range les séances (`~/Pictures/Photos` par défaut).
+    #[serde(default)]
+    import_dest: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            auto_lock_minutes: DEFAULT_AUTO_LOCK,
+            import_dest: None,
+        }
+    }
 }
 
 struct Session {
@@ -163,12 +176,22 @@ fn watch(app: AppHandle, generation: u64) {
     });
 }
 
-fn open_session(app: &AppHandle, state: &AppState, photo: &PhotoState, key: DataKey) {
-    let vault = Vault::new(&Lock::new(&space_dir(state)).vault_dir(), &key);
-    let minutes = vault
+fn read_settings(state: &AppState, key: &DataKey) -> Settings {
+    Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key)
         .read("reglages")
         .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
-        .map(|s| s.auto_lock_minutes)
+        .unwrap_or_default()
+}
+
+fn write_settings(state: &AppState, key: &DataKey, settings: &Settings) -> Result<(), String> {
+    let bytes = serde_json::to_vec(settings).map_err(|e| e.to_string())?;
+    Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key)
+        .write("reglages", &bytes)
+        .map_err(|e| e.to_string())
+}
+
+fn open_session(app: &AppHandle, state: &AppState, photo: &PhotoState, key: DataKey) {
+    let minutes = Some(read_settings(state, &key).auto_lock_minutes)
         .filter(|m| AUTO_LOCK_CHOICES.contains(m))
         .unwrap_or(DEFAULT_AUTO_LOCK);
     let generation = {
@@ -269,9 +292,7 @@ pub fn photo_lock(
 /// Signe d'activité de l'utilisateur dans l'espace (repousse le verrouillage automatique).
 #[tauri::command(async)]
 pub fn photo_touch(photo: tauri::State<'_, PhotoState>) {
-    if let Some(session) = guard(&photo).as_mut() {
-        session.last_activity = Instant::now();
-    }
+    touch(&photo);
 }
 
 /// Règle le verrouillage automatique (minutes), enregistré chiffré dans le coffre.
@@ -287,17 +308,264 @@ pub fn photo_set_auto_lock(
     {
         let mut session = guard(&photo);
         let session = session.as_mut().ok_or("Déverrouille d'abord l'espace.")?;
-        let settings = serde_json::to_vec(&Settings {
-            auto_lock_minutes: minutes,
-        })
-        .map_err(|e| e.to_string())?;
-        Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), &session.key)
-            .write("reglages", &settings)
-            .map_err(|e| e.to_string())?;
+        let mut settings = read_settings(&state, &session.key);
+        settings.auto_lock_minutes = minutes;
+        write_settings(&state, &session.key, &settings)?;
         session.auto_lock = Duration::from_secs(u64::from(minutes) * 60);
         session.last_activity = Instant::now();
     }
     Ok(status(&state, &photo))
+}
+
+const LOCKED: &str = "Déverrouille d'abord l'espace.";
+
+/// Lit ou écrit dans le coffre de la session ouverte (erreur si l'espace est verrouillé).
+fn with_key<T>(
+    photo: &PhotoState,
+    f: impl FnOnce(&DataKey) -> Result<T, String>,
+) -> Result<T, String> {
+    let session = guard(photo);
+    let session = session.as_ref().ok_or(LOCKED)?;
+    f(&session.key)
+}
+
+fn touch(photo: &PhotoState) {
+    if let Some(session) = guard(photo).as_mut() {
+        session.last_activity = Instant::now();
+    }
+}
+
+// --- P3 : import depuis une carte -----------------------------------------------------
+
+/// Une carte détectée.
+#[derive(Debug, Serialize)]
+pub struct CardDto {
+    root: String,
+    name: String,
+}
+
+/// Cartes d'appareil photo branchées (dossier `DCIM`), sous `/Volumes` sur macOS.
+#[tauri::command(async)]
+pub fn photo_cards() -> Vec<CardDto> {
+    let volumes = if cfg!(target_os = "macos") {
+        std::path::PathBuf::from("/Volumes")
+    } else if cfg!(target_os = "linux") {
+        std::path::PathBuf::from("/media")
+    } else {
+        return Vec::new();
+    };
+    import::find_cards(&volumes)
+        .into_iter()
+        .map(|c| CardDto {
+            root: c.root.to_string_lossy().into_owned(),
+            name: c.name,
+        })
+        .collect()
+}
+
+fn import_dest(state: &AppState, settings: &Settings) -> std::path::PathBuf {
+    settings.import_dest.as_ref().map_or_else(
+        || {
+            std::path::PathBuf::from(&state.home)
+                .join("Pictures")
+                .join("Photos")
+        },
+        std::path::PathBuf::from,
+    )
+}
+
+fn read_index(state: &AppState, key: &DataKey) -> ImportIndex {
+    Vault::new(&Lock::new(&space_dir(state)).vault_dir(), key)
+        .read("import-index")
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Aperçu d'un import (rien n'est copié).
+#[derive(Debug, Serialize)]
+pub struct ImportPlanDto {
+    source: String,
+    dest: String,
+    to_copy: usize,
+    already: usize,
+    bytes: u64,
+    raws: usize,
+    images: usize,
+    videos: usize,
+    folders: Vec<String>,
+}
+
+fn source_dir(source: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::PathBuf::from(source);
+    if path.is_absolute() && path.is_dir() {
+        Ok(path)
+    } else {
+        Err("Carte ou dossier source introuvable.".into())
+    }
+}
+
+fn make_plan(
+    state: &AppState,
+    key: &DataKey,
+    source: &str,
+    session: &str,
+    utc_offset_minutes: i64,
+) -> Result<(import::ImportPlan, std::path::PathBuf), String> {
+    let source = source_dir(source)?;
+    let dest = import_dest(state, &read_settings(state, key));
+    let plan = import::plan(
+        &source,
+        &dest,
+        session,
+        utc_offset_minutes.clamp(-14 * 60, 14 * 60) * 60,
+        &read_index(state, key),
+    );
+    Ok((plan, dest))
+}
+
+/// Prépare l'import d'une carte (ou d'un dossier) : ce qui sera copié, où, ce qui est ignoré.
+#[tauri::command(async)]
+pub fn photo_import_plan(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    source: String,
+    session: String,
+    utc_offset_minutes: i64,
+) -> Result<ImportPlanDto, String> {
+    let (plan, dest) = with_key(&photo, |key| {
+        make_plan(&state, key, &source, &session, utc_offset_minutes)
+    })?;
+    let to_copy: Vec<&import::Planned> = plan.to_copy().collect();
+    let count = |kind: Kind| to_copy.iter().filter(|f| f.source.kind == kind).count();
+    Ok(ImportPlanDto {
+        dest: dest.to_string_lossy().into_owned(),
+        to_copy: to_copy.len(),
+        already: plan.files.len() - to_copy.len(),
+        bytes: to_copy.iter().map(|f| f.source.size).sum(),
+        raws: count(Kind::Raw),
+        images: count(Kind::Image),
+        videos: count(Kind::Video),
+        folders: plan
+            .folders()
+            .iter()
+            .map(|f| f.to_string_lossy().into_owned())
+            .collect(),
+        source,
+    })
+}
+
+/// Bilan d'un import.
+#[derive(Debug, Serialize)]
+pub struct ImportReportDto {
+    copied: usize,
+    bytes: u64,
+    already: usize,
+    errors: Vec<(String, String)>,
+    folders: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct ImportProgress {
+    done: usize,
+    total: usize,
+}
+
+/// Copie et vérifie les fichiers de la carte. La carte n'est jamais modifiée.
+#[tauri::command(async)]
+pub fn photo_import_run(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    source: String,
+    session: String,
+    utc_offset_minutes: i64,
+) -> Result<ImportReportDto, String> {
+    let (plan, _) = with_key(&photo, |key| {
+        make_plan(&state, key, &source, &session, utc_offset_minutes)
+    })?;
+    let mut index = with_key(&photo, |key| Ok(read_index(&state, key)))?;
+    let rules = state.rules()?;
+    // La copie dure : la session n'est pas tenue pendant ce temps, et chaque fichier copié
+    // compte comme une activité (pas de verrouillage automatique au milieu d'un import).
+    let report = import::run(&plan, &mut index, &rules, |done, total| {
+        touch(&photo);
+        let _ = app.emit("photo-import", ImportProgress { done, total });
+    });
+    let folders: Vec<String> = plan
+        .folders()
+        .iter()
+        .map(|f| f.to_string_lossy().into_owned())
+        .collect();
+    // Journal en clair (chemins seulement, THREATS P5) : ce qui a été importé, d'où, où.
+    let line = serde_json::json!({
+        "date": rules::iso_utc(now_unix()),
+        "source": source,
+        "copies": report.copied,
+        "deja_importes": report.already,
+        "erreurs": report.errors.len(),
+        "dossiers": folders,
+    });
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(space_dir(&state).join("imports.jsonl"))
+        .and_then(|mut f| {
+            use std::io::Write;
+            writeln!(f, "{line}")
+        });
+    with_key(&photo, |key| {
+        let bytes = serde_json::to_vec(&index).map_err(|e| e.to_string())?;
+        Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key)
+            .write("import-index", &bytes)
+            .map_err(|e| e.to_string())
+    })
+    .map_err(|e| format!("Import fait, mais l'index n'a pas pu être enregistré : {e}"))?;
+    Ok(ImportReportDto {
+        copied: report.copied,
+        bytes: report.bytes,
+        already: report.already,
+        errors: report
+            .errors
+            .iter()
+            .map(|(p, e)| (p.to_string_lossy().into_owned(), e.clone()))
+            .collect(),
+        folders,
+    })
+}
+
+/// Dossier de destination des imports (enregistré chiffré dans le coffre).
+#[tauri::command(async)]
+pub fn photo_import_dest(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+) -> Result<String, String> {
+    with_key(&photo, |key| {
+        Ok(import_dest(&state, &read_settings(&state, key))
+            .to_string_lossy()
+            .into_owned())
+    })
+}
+
+/// Change le dossier de destination des imports (absolu, hors zones interdites).
+#[tauri::command(async)]
+pub fn photo_set_import_dest(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    dest: String,
+) -> Result<String, String> {
+    let path = std::path::PathBuf::from(&dest);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Dossier introuvable.".into());
+    }
+    if let Some(reason) = state.rules()?.check(&dest) {
+        return Err(format!("Dossier interdit : {reason}"));
+    }
+    with_key(&photo, |key| {
+        let mut settings = read_settings(&state, key);
+        settings.import_dest = Some(dest.clone());
+        write_settings(&state, key, &settings)
+    })?;
+    Ok(dest)
 }
 
 /// Réinitialise l'espace (mot de passe oublié) : coffre détruit, **aucune photo touchée**.

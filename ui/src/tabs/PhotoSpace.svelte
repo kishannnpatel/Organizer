@@ -19,6 +19,7 @@
   } from "../lib/api";
   import { t, tb } from "../lib/i18n.svelte";
   import { RULES_VERSION } from "../lib/photoRules";
+  import PhotoImport from "./PhotoImport.svelte";
   import PhotoRules from "./PhotoRules.svelte";
 
   let { onleave }: { onleave?: () => void } = $props();
@@ -163,21 +164,19 @@
       {/if}
     </form>
   {:else if status}
-    <section class="panel" aria-labelledby="photo-open-title">
+    <section class="bar" aria-labelledby="photo-open-title">
       <h3 id="photo-open-title">{t("Espace déverrouillé")}</h3>
-      <p>{t("L'import depuis une carte, le tri au clavier et les suggestions arrivent aux prochaines étapes.")}</p>
       <label class="check">
         {t("Verrouillage automatique après")}
         <select value={status.auto_lock_minutes ?? 10} onchange={(e) => run(() => photoSetAutoLock(Number(e.currentTarget.value)))} disabled={busy}>
           {#each AUTO_LOCK as minutes (minutes)}<option value={minutes}>{t("{n} min", { n: minutes })}</option>{/each}
         </select>
       </label>
-      <p class="muted small">{t("Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.")}</p>
-      <div class="row">
-        <button class="ghost" onclick={lock} disabled={busy}>{t("Verrouiller maintenant")}</button>
-        <button class="link" onclick={() => (reading = true)}>{t("Règles d'utilisation")}</button>
-      </div>
+      <button class="ghost" onclick={lock} disabled={busy}>{t("Verrouiller maintenant")}</button>
+      <button class="link" onclick={() => (reading = true)}>{t("Règles d'utilisation")}</button>
+      <p class="muted small wide">{t("Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.")}</p>
     </section>
+    <div class="panel"><PhotoImport /></div>
   {/if}
 
   {#if reading}<PhotoRules mode="read" onclose={() => (reading = false)} />{/if}
@@ -195,6 +194,19 @@
   }
   .panel h3,
   .panel p {
+    margin: 0;
+  }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.9rem;
+    align-items: center;
+  }
+  .bar h3 {
+    margin: 0;
+  }
+  .bar .wide {
+    flex-basis: 100%;
     margin: 0;
   }
   .honest {

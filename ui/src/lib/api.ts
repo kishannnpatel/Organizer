@@ -430,3 +430,38 @@ export const photoTouch = () => call<null>("photo_touch");
 export const photoSetAutoLock = (minutes: number) => call<PhotoStatus>("photo_set_auto_lock", { minutes });
 /** Mot de passe oublié : détruit le coffre chiffré, ne touche à aucune photo. */
 export const photoReset = () => call<PhotoStatus>("photo_reset");
+
+/** Carte d'appareil photo branchée (dossier DCIM). */
+export interface PhotoCard {
+  root: string;
+  name: string;
+}
+export interface ImportPlan {
+  source: string;
+  dest: string;
+  to_copy: number;
+  already: number;
+  bytes: number;
+  raws: number;
+  images: number;
+  videos: number;
+  folders: string[];
+}
+export interface ImportReport {
+  copied: number;
+  bytes: number;
+  already: number;
+  errors: [string, string][];
+  folders: string[];
+}
+/** Décalage du fuseau local (minutes) : les dossiers de séance portent la date locale. */
+const utcOffsetMinutes = () => -new Date().getTimezoneOffset();
+export const photoCards = () => call<PhotoCard[]>("photo_cards");
+export const photoImportDest = () => call<string>("photo_import_dest");
+export const photoSetImportDest = (dest: string) => call<string>("photo_set_import_dest", { dest });
+/** Aperçu de l'import : rien n'est copié. */
+export const photoImportPlan = (source: string, session: string) =>
+  call<ImportPlan>("photo_import_plan", { source, session, utcOffsetMinutes: utcOffsetMinutes() });
+/** Copie vérifiée par empreinte ; la carte n'est jamais modifiée. */
+export const photoImportRun = (source: string, session: string) =>
+  call<ImportReport>("photo_import_run", { source, session, utcOffsetMinutes: utcOffsetMinutes() });

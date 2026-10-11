@@ -256,3 +256,70 @@ describe("Espace Photographe : texte des règles", () => {
     expect(RULES.en.rules).toHaveLength(RULES.fr.rules.length);
   });
 });
+
+import PhotoImport from "./PhotoImport.svelte";
+
+describe("Espace Photographe : import depuis une carte (P3)", () => {
+  const PLAN = {
+    source: "/Volumes/SONY",
+    dest: "/Users/k/Pictures/Photos",
+    to_copy: 210,
+    already: 4,
+    bytes: 5e9,
+    raws: 200,
+    images: 0,
+    videos: 10,
+    folders: ["/Users/k/Pictures/Photos/2026/2026-10-11 Mariage"],
+  };
+  const REPORT = { copied: 210, bytes: 5e9, already: 4, errors: [], folders: PLAN.folders };
+
+  async function openImport() {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_cards") return [{ root: "/Volumes/SONY", name: "SONY" }];
+      if (command === "photo_import_dest") return PLAN.dest;
+      if (command === "photo_import_plan") return PLAN;
+      if (command === "photo_import_run") return REPORT;
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoImport, { target });
+    await settle();
+    return target;
+  }
+
+  it("une carte branchée est proposée ; l'aperçu passe avant toute copie", async () => {
+    const target = await openImport();
+    expect(target.textContent).toContain("SONY");
+    type(target.querySelector<HTMLInputElement>('input[type="text"]') ?? undefined, "Mariage");
+    button(target, "Préparer l'import").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_import_plan", expect.objectContaining({ source: "/Volumes/SONY", session: "Mariage" }));
+    expect(invoke).not.toHaveBeenCalledWith("photo_import_run", expect.anything());
+    expect(target.textContent).toContain("210 à copier");
+    expect(target.textContent).toContain("200 RAW");
+    expect(target.textContent).toContain("4 déjà importés, ignorés.");
+  });
+
+  it("importer copie et affiche le bilan ; la carte n'est pas modifiée", async () => {
+    const target = await openImport();
+    button(target, "Préparer l'import").click();
+    await settle();
+    button(target, "Importer 210 fichiers").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_import_run", expect.objectContaining({ source: "/Volumes/SONY" }));
+    expect(target.textContent).toContain("210 copiés et vérifiés");
+    expect(target.textContent).toContain("La carte n'a pas été modifiée");
+  });
+
+  it("la progression de la copie s'affiche", async () => {
+    const target = await openImport();
+    button(target, "Préparer l'import").click();
+    await settle();
+    invoke.mockImplementation(() => new Promise(() => undefined)); // import en cours
+    button(target, "Importer 210 fichiers").click();
+    listeners.get("photo-import")?.({ payload: { done: 42, total: 210 } });
+    await settle();
+    expect(target.textContent).toContain("Copie et vérification : 42 / 210");
+  });
+});

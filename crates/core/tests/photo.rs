@@ -284,3 +284,278 @@ fn measure_the_app_kdf_duration() -> TestResult {
     println!("argon2id {:?} : {:?}", KdfParams::APP, start.elapsed());
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------
+// P3 : import vérifié depuis une carte
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::forbidden::{ForbiddenRules, Platform, UserDirs};
+use organizer_core::photo::import::{self, ImportIndex, Kind};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Dossier temporaire au nom visible (les dossiers cachés sont des zones interdites).
+fn visible_tempdir() -> std::io::Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix("organizer-photo-")
+        .tempdir()
+}
+
+fn rules_for(home: &Path) -> Result<ForbiddenRules, Box<dyn std::error::Error>> {
+    Ok(ForbiddenRules::new(
+        Platform::current(),
+        &UserDirs {
+            home: home.to_string_lossy().into_owned(),
+            app_data: None,
+            local_app_data: None,
+            system_root: None,
+        },
+    )?)
+}
+
+/// Fausse carte SD : `raws` fichiers ARW dans DCIM, `videos` MP4 dans PRIVATE/M4ROOT/CLIP
+/// (comme un Sony), plus les fichiers cachés que macOS ajoute. Contenus tous différents.
+fn fake_card(root: &Path, raws: usize, videos: usize, seed: &str) -> std::io::Result<()> {
+    let dcim = root.join("DCIM").join("100MSDCF");
+    let clips = root.join("PRIVATE").join("M4ROOT").join("CLIP");
+    std::fs::create_dir_all(&dcim)?;
+    std::fs::create_dir_all(&clips)?;
+    for i in 1..=raws {
+        std::fs::write(
+            dcim.join(format!("DSC{i:05}.ARW")),
+            format!("raw {seed} {i}"),
+        )?;
+    }
+    for i in 1..=videos {
+        std::fs::write(
+            clips.join(format!("C{i:04}.MP4")),
+            format!("video {seed} {i}"),
+        )?;
+    }
+    std::fs::create_dir_all(root.join(".Trashes"))?;
+    std::fs::write(
+        root.join(".Trashes").join("DSC99999.ARW"),
+        "corbeille de la carte",
+    )?;
+    std::fs::write(dcim.join("._DSC00001.ARW"), "métadonnées macOS")?;
+    std::fs::write(root.join("DCIM").join("notes.txt"), "pas une photo")?;
+    Ok(())
+}
+
+/// Empreinte, date et taille de chaque fichier d'un dossier (pour prouver qu'il n'a pas bougé).
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, (String, std::time::SystemTime)> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| {
+            let hash = organizer_core::exec::file_hash(e.path()).unwrap_or_default();
+            let modified = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (e.path().to_path_buf(), (hash, modified))
+        })
+        .collect()
+}
+
+fn files_under(root: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .collect()
+}
+
+#[test]
+fn a_card_is_recognised_by_its_dcim_folder() -> TestResult {
+    let volumes = visible_tempdir()?;
+    std::fs::create_dir_all(volumes.path().join("NIKON D850").join("DCIM"))?;
+    std::fs::create_dir_all(volumes.path().join("Sauvegardes"))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        volumes.path().join("NIKON D850"),
+        volumes.path().join("Macintosh HD"),
+    )?;
+    let cards = import::find_cards(volumes.path());
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].name, "NIKON D850");
+    Ok(())
+}
+
+// Scenario: Import vérifié qui ne touche pas la carte
+#[test]
+fn importing_copies_and_verifies_every_file_and_leaves_the_card_untouched() -> TestResult {
+    let home = visible_tempdir()?;
+    let card = home.path().join("CARTE");
+    fake_card(&card, 200, 10, "a")?;
+    let before = snapshot(&card);
+    let dest = home.path().join("Photos");
+    let rules = rules_for(home.path())?;
+    let mut index = ImportIndex::default();
+
+    let plan = import::plan(&card, &dest, "Mariage / Durand", 7200, &index);
+    assert_eq!(plan.to_copy().count(), 210, "ni fichiers cachés, ni texte");
+    assert_eq!(
+        plan.files
+            .iter()
+            .filter(|f| f.source.kind == Kind::Video)
+            .count(),
+        10
+    );
+    let mut calls = 0;
+    let report = import::run(&plan, &mut index, &rules, |done, total| {
+        calls += 1;
+        assert!(done <= total);
+    });
+    assert_eq!(
+        (report.copied, report.already, report.errors.len()),
+        (210, 0, 0)
+    );
+    assert_eq!(calls, 210);
+    assert_eq!(index.len(), 210);
+
+    // La carte est identique, octet pour octet et date pour date.
+    assert_eq!(snapshot(&card), before);
+    // Chaque copie a l'empreinte de son original, dans RAW/ ou Vidéos/ du bon jour.
+    let copies = files_under(&dest);
+    assert_eq!(copies.len(), 210);
+    let folders = plan.folders();
+    assert!(folders.iter().all(|f| {
+        f.file_name()
+            .is_some_and(|n| n.to_string_lossy().ends_with(" Mariage  Durand"))
+    }));
+    for planned in &plan.files {
+        let name = planned.source.path.file_name().ok_or("nom")?;
+        let copy = planned.dest_dir.join(name);
+        assert_eq!(
+            organizer_core::exec::file_hash(&copy)?,
+            organizer_core::exec::file_hash(&planned.source.path)?
+        );
+        let expected = if planned.source.kind == Kind::Video {
+            "Vidéos"
+        } else {
+            "RAW"
+        };
+        assert!(planned.dest_dir.ends_with(expected));
+    }
+    // Aucun fichier temporaire ne reste.
+    assert!(
+        copies
+            .iter()
+            .all(|p| !p.to_string_lossy().contains("organizer-partial"))
+    );
+    Ok(())
+}
+
+// Scenario: Import déjà fait
+#[test]
+fn importing_the_same_card_again_copies_nothing() -> TestResult {
+    let home = visible_tempdir()?;
+    let card = home.path().join("CARTE");
+    fake_card(&card, 20, 2, "a")?;
+    let dest = home.path().join("Photos");
+    let rules = rules_for(home.path())?;
+    let mut index = ImportIndex::default();
+    let first = import::plan(&card, &dest, "Séance", 0, &index);
+    import::run(&first, &mut index, &rules, |_, _| {});
+
+    let again = import::plan(&card, &dest, "Séance", 0, &index);
+    assert_eq!(again.to_copy().count(), 0);
+    let report = import::run(&again, &mut index, &rules, |_, _| {});
+    assert_eq!((report.copied, report.already), (0, 22));
+    assert_eq!(files_under(&dest).len(), 22);
+
+    // Même sans index (perdu, réinitialisé), un fichier identique déjà à sa place n'est pas recopié.
+    let mut fresh = ImportIndex::default();
+    let report = import::run(
+        &import::plan(&card, &dest, "Séance", 0, &fresh),
+        &mut fresh,
+        &rules,
+        |_, _| {},
+    );
+    assert_eq!((report.copied, report.already), (0, 22));
+    assert_eq!(files_under(&dest).len(), 22);
+    Ok(())
+}
+
+#[test]
+fn another_card_with_the_same_file_names_never_overwrites() -> TestResult {
+    let home = visible_tempdir()?;
+    let dest = home.path().join("Photos");
+    let rules = rules_for(home.path())?;
+    let mut index = ImportIndex::default();
+    let (one, two) = (home.path().join("UNE"), home.path().join("DEUX"));
+    fake_card(&one, 3, 0, "première")?;
+    fake_card(&two, 3, 0, "seconde")?;
+    for card in [&one, &two] {
+        let plan = import::plan(card, &dest, "Séance", 0, &index);
+        let report = import::run(&plan, &mut index, &rules, |_, _| {});
+        assert_eq!(report.copied, 3);
+    }
+    // Les deux DSC00001.ARW existent, le second sous « DSC00001 (2).ARW ».
+    let names: Vec<String> = files_under(&dest)
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    assert!(
+        names.contains(&"DSC00001.ARW".to_owned())
+            && names.contains(&"DSC00001 (2).ARW".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn a_partial_copy_left_by_a_crash_is_never_counted_and_is_replaced() -> TestResult {
+    let home = visible_tempdir()?;
+    let card = home.path().join("CARTE");
+    fake_card(&card, 1, 0, "a")?;
+    let dest = home.path().join("Photos");
+    let index = ImportIndex::default();
+    let plan = import::plan(&card, &dest, "Séance", 0, &index);
+    let dir = &plan.files[0].dest_dir;
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(".DSC00001.ARW.organizer-partial"), "ra")?; // copie coupée
+    let mut index = index;
+    let report = import::run(&plan, &mut index, &rules_for(home.path())?, |_, _| {});
+    assert_eq!(report.copied, 1);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("DSC00001.ARW"))?,
+        "raw a 1"
+    );
+    assert!(!dir.join(".DSC00001.ARW.organizer-partial").exists());
+    Ok(())
+}
+
+#[test]
+fn a_forbidden_destination_is_refused() -> TestResult {
+    let home = visible_tempdir()?;
+    let card = home.path().join("CARTE");
+    fake_card(&card, 1, 0, "a")?;
+    let mut index = ImportIndex::default();
+    // Un dossier caché est une zone interdite (THREATS F2) : rien n'y est copié.
+    let plan = import::plan(
+        &card,
+        &home.path().join(".cachee").join("Photos"),
+        "Séance",
+        0,
+        &index,
+    );
+    let report = import::run(&plan, &mut index, &rules_for(home.path())?, |_, _| {});
+    assert_eq!((report.copied, report.errors.len()), (0, 1));
+    assert!(report.errors[0].1.contains("interdite"));
+    Ok(())
+}
+
+#[test]
+fn session_names_become_safe_folder_names() {
+    assert_eq!(
+        import::session_folder_name("  Mariage / Durand  "),
+        "Mariage  Durand"
+    );
+    assert_eq!(import::session_folder_name("../.."), "Séance");
+    assert_eq!(import::session_folder_name(""), "Séance");
+    assert_eq!(import::session_folder_name(".cachée"), "cachée");
+}

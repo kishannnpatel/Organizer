@@ -93,6 +93,16 @@ fn overview(state: &AppState) -> PrivacyDto {
             "photo/essais.json",
             "Espace Photographe : nombre d'essais de mot de passe ratés",
         ),
+        file_item(
+            state,
+            "photo/imports.jsonl",
+            "Espace Photographe : journal des imports (date, carte, dossiers créés, nombres)",
+        ),
+        file_item(
+            state,
+            "photo/xmp-journal.jsonl",
+            "Espace Photographe : contenu des XMP avant chaque écriture, pour annuler",
+        ),
         folder_item(
             state,
             "photo/coffre",
@@ -207,7 +217,13 @@ pub fn erase_my_data(
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in ["rapports.jsonl", "apprentissage.json", "photo/regles.json"] {
+    for file in [
+        "rapports.jsonl",
+        "apprentissage.json",
+        "photo/regles.json",
+        "photo/imports.jsonl",
+        "photo/xmp-journal.jsonl",
+    ] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;

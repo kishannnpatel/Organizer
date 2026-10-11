@@ -1420,3 +1420,73 @@ fn exporting_kept_photos_copies_them_without_touching_the_originals() -> TestRes
     assert!(delivery.join("DSC0001 (2).JPG").exists());
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------
+// P15 : vérification des sauvegardes
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::cloud::NoCloud;
+use organizer_core::photo::backup;
+
+fn session_files(root: &Path) -> Vec<(PathBuf, u64)> {
+    import::list_media(root)
+        .into_iter()
+        .map(|f| (f.path, f.size))
+        .collect()
+}
+
+// Scenario: Séance non sauvegardée
+#[test]
+fn a_session_present_only_on_the_internal_disk_is_flagged_single_copy() -> TestResult {
+    let home = visible_tempdir()?;
+    let session = home.path().join("2026-10-11 Mariage");
+    std::fs::create_dir_all(&session)?;
+    std::fs::write(session.join("DSC0001.ARW"), b"raw 1")?;
+    std::fs::write(session.join("DSC0002.ARW"), b"raw 2")?;
+    let empty_backup = home.path().join("Disque externe");
+    std::fs::create_dir_all(&empty_backup)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let report = backup::check(
+        &session_files(&session),
+        &[empty_backup],
+        &rules_for(home.path())?,
+        &NoCloud,
+        deadline,
+    );
+    assert!(report.single_copy());
+    assert_eq!(
+        (report.total, report.backed_up, report.only_here.len()),
+        (2, 0, 2)
+    );
+    assert!(report.complete);
+    Ok(())
+}
+
+#[test]
+fn identical_copies_count_as_backups_even_renamed_but_not_a_same_size_impostor() -> TestResult {
+    let home = visible_tempdir()?;
+    let session = home.path().join("Séance");
+    std::fs::create_dir_all(&session)?;
+    std::fs::write(session.join("DSC0001.ARW"), b"raw 1")?;
+    std::fs::write(session.join("DSC0002.ARW"), b"raw 2")?;
+    std::fs::write(session.join("DSC0003.ARW"), b"raw 3")?;
+    let nas = home.path().join("NAS");
+    std::fs::create_dir_all(nas.join("2026"))?;
+    std::fs::write(nas.join("2026").join("DSC0001.ARW"), b"raw 1")?;
+    std::fs::write(nas.join("renommee.arw"), b"raw 2")?;
+    std::fs::write(nas.join("DSC0003.ARW"), b"raw X")?; // même taille, autre contenu
+    let before = snapshot(&nas);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let report = backup::check(
+        &session_files(&session),
+        std::slice::from_ref(&nas),
+        &rules_for(home.path())?,
+        &NoCloud,
+        deadline,
+    );
+    assert_eq!((report.backed_up, report.only_here.len()), (2, 1));
+    assert!(report.only_here[0].ends_with("DSC0003.ARW"));
+    assert!(!report.single_copy());
+    assert_eq!(snapshot(&nas), before, "les sauvegardes ne sont que lues");
+    Ok(())
+}

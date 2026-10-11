@@ -545,6 +545,20 @@ export const photoAcceptSuggestions = (folder: string) => call<number>("photo_ac
 export const photoUndoSuggestions = (folder: string) => call<null>("photo_undo_suggestions", { folder });
 /** Déplacements vers `Rejetées/` (avec JPEG et XMP), à passer ensuite à `act`. */
 export const photoRejectMoves = (folder: string) => call<{ path: string; to: string }[]>("photo_reject_moves", { folder });
+/** Emplacements de sauvegarde déclarés (disque externe, NAS, dossier synchronisé). */
+export const photoBackups = () => call<string[]>("photo_backups");
+export const photoSetBackup = (path: string, present: boolean) => call<string[]>("photo_set_backup", { path, present });
+/** Bilan des sauvegardes d'une séance (tout est seulement lu). */
+export interface BackupReport {
+  total: number;
+  backed_up: number;
+  only_here: string[];
+  unverifiable: number;
+  complete: boolean;
+  single_copy: boolean;
+  backups: number;
+}
+export const photoBackupCheck = (folder: string) => call<BackupReport>("photo_backup_check", { folder });
 /** Aperçu de l'export : combien de fichiers, et combien ne sont pas des JPEG (GPS gardé). */
 export const photoExportPlan = (folder: string, selection: "kept" | "stars", minStars: number) =>
   call<{ files: number; bytes: number; not_jpeg: number }>("photo_export_plan", { folder, selection, minStars });

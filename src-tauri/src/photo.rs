@@ -69,6 +69,9 @@ struct Settings {
     /// Seuil de netteté sous lequel une photo est « possiblement floue ».
     #[serde(default = "default_blur_threshold")]
     blur_threshold: f64,
+    /// Emplacements de sauvegarde déclarés (P15).
+    #[serde(default)]
+    backups: Vec<String>,
 }
 
 fn default_blur_threshold() -> f64 {
@@ -82,6 +85,7 @@ impl Default for Settings {
             import_dest: None,
             recent: Vec::new(),
             blur_threshold: quality::DEFAULT_BLUR_THRESHOLD,
+            backups: Vec::new(),
         }
     }
 }
@@ -1554,6 +1558,96 @@ pub fn photo_export_run(
             .map(|(p, e)| (p.to_string_lossy().into_owned(), e.clone()))
             .collect(),
         dest,
+    })
+}
+
+// --- P15 : vérification des sauvegardes -----------------------------------------------------
+
+/// Emplacements de sauvegarde déclarés (chiffrés dans le coffre).
+#[tauri::command(async)]
+pub fn photo_backups(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+) -> Result<Vec<String>, String> {
+    with_key(&photo, |key| Ok(read_settings(&state, key).backups))
+}
+
+/// Ajoute ou retire un emplacement de sauvegarde (dossier existant, hors zones interdites).
+#[tauri::command(async)]
+pub fn photo_set_backup(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    path: String,
+    present: bool,
+) -> Result<Vec<String>, String> {
+    if present {
+        allowed_folder(&state, &path)?;
+    }
+    with_key(&photo, |key| {
+        let mut settings = read_settings(&state, key);
+        settings.backups.retain(|b| *b != path);
+        if present {
+            settings.backups.push(path.clone());
+        }
+        write_settings(&state, key, &settings)?;
+        Ok(settings.backups)
+    })
+}
+
+/// Bilan des sauvegardes d'une séance.
+#[derive(Debug, Serialize)]
+pub struct BackupDto {
+    total: usize,
+    backed_up: usize,
+    only_here: Vec<String>,
+    unverifiable: usize,
+    complete: bool,
+    single_copy: bool,
+    backups: usize,
+}
+
+/// Vérifie qu'une séance existe ailleurs : chaque original est cherché, identique (taille puis
+/// BLAKE3), dans les sauvegardes déclarées. Tout est seulement lu ; 2 minutes au plus.
+#[tauri::command(async)]
+pub fn photo_backup_check(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    folder: String,
+) -> Result<BackupDto, String> {
+    let root = allowed_folder(&state, &folder)?;
+    let backups: Vec<std::path::PathBuf> = with_key(&photo, |key| {
+        Ok(read_settings(&state, key)
+            .backups
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .filter(|b| b.is_dir() && !b.starts_with(&root) && !root.starts_with(b))
+            .collect())
+    })?;
+    let files: Vec<(std::path::PathBuf, u64)> = import::list_media(&root)
+        .into_iter()
+        .map(|f| (f.path, f.size))
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let report = organizer_core::photo::backup::check(
+        &files,
+        &backups,
+        &state.rules()?,
+        &organizer_os::NativeCloud,
+        deadline,
+    );
+    touch(&photo);
+    Ok(BackupDto {
+        single_copy: report.single_copy(),
+        total: report.total,
+        backed_up: report.backed_up,
+        only_here: report
+            .only_here
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+        unverifiable: report.unverifiable,
+        complete: report.complete,
+        backups: backups.len(),
     })
 }
 

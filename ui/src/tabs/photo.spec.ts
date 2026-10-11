@@ -744,3 +744,49 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     expect(target.textContent).toContain("1/250 s · f/1.8 · ISO 400 · 85 mm");
   });
 });
+
+import PhotoBackups from "./PhotoBackups.svelte";
+
+describe("Espace Photographe : vérification des sauvegardes (P15)", () => {
+  // Scenario: Séance non sauvegardée
+  it("une séance présente seulement sur le disque interne est signalée « un seul exemplaire »", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_backups") return ["/Volumes/Externe/Photos"];
+      if (command === "photo_recent") return ["/Users/k/Pictures/Photos/2026/2026-10-11 Mariage"];
+      if (command === "photo_backup_check")
+        return { total: 210, backed_up: 0, only_here: ["/x/DSC00001.ARW"], unverifiable: 0, complete: true, single_copy: true, backups: 1 };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoBackups, { target });
+    await settle();
+    expect(target.textContent).toContain("/Volumes/Externe/Photos");
+    button(target, "Vérifier cette séance").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_backup_check", { folder: "/Users/k/Pictures/Photos/2026/2026-10-11 Mariage" });
+    expect(target.textContent).toContain("Cette séance n'existe qu'à un seul endroit.");
+    expect(target.textContent).toContain("0 originaux sur 210 retrouvés, identiques, dans 1 sauvegarde.");
+  });
+
+  it("un emplacement se retire, et une séance bien sauvegardée n'est pas signalée", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_backups") return ["/Volumes/NAS"];
+      if (command === "photo_set_backup") return [];
+      if (command === "photo_recent") return ["/s"];
+      if (command === "photo_backup_check") return { total: 3, backed_up: 3, only_here: [], unverifiable: 0, complete: true, single_copy: false, backups: 1 };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoBackups, { target });
+    await settle();
+    button(target, "Vérifier cette séance").click();
+    await settle();
+    expect(target.textContent).not.toContain("un seul endroit");
+    button(target, "Retirer").click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_set_backup", { path: "/Volumes/NAS", present: false });
+    expect(target.textContent).toContain("Aucun emplacement déclaré");
+  });
+});

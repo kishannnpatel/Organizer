@@ -637,6 +637,24 @@ const EN: Record<string, string> = {
   "Dossier de livraison introuvable.": "Delivery folder not found.",
   "Choisis un dossier de livraison en dehors de la séance.": "Choose a delivery folder outside the session.",
   "Sélection inconnue.": "Unknown selection.",
+  // Espace Photographe : sauvegardes (P15)
+  Sauvegardes: "Backups",
+  "Vérifier les sauvegardes": "Check the backups",
+  "Cet espace ne remplace pas une sauvegarde. Garde tes séances importantes à au moins deux endroits : l'app vérifie que chaque original existe, identique, dans tes sauvegardes. Rien n'y est écrit.":
+    "This space does not replace a backup. Keep your important sessions in at least two places: the app checks that each original exists, identical, in your backups. Nothing is written there.",
+  "Emplacements de sauvegarde": "Backup locations",
+  "Aucun emplacement déclaré pour l'instant.": "No location declared yet.",
+  "Ajouter un emplacement…": "Add a location…",
+  "Emplacement de sauvegarde": "Backup location",
+  "Séance à vérifier": "Session to check",
+  "Vérifier cette séance": "Check this session",
+  "Cette séance n'existe qu'à un seul endroit.": "This session exists in only one place.",
+  "{b} originaux sur {n} retrouvés, identiques, dans {s}.": "{b} of {n} originals found, identical, in {s}.",
+  sauvegarde: "backup",
+  sauvegardes: "backups",
+  "Seulement ici :": "Only here:",
+  "{n} copies possibles restées dans le cloud, non lues (les lire les téléchargerait).": "{n} possible copies still in the cloud, not read (reading them would download them).",
+  "Vérification arrêtée au bout de 2 minutes : relance-la pour aller plus loin.": "Check stopped after 2 minutes: run it again to go further.",
   "Photo hors de la séance.": "Photo outside the session.",
   "{n} copiés et vérifiés ({size}).": "{n} copied and verified ({size}).",
   erreur: "error",
@@ -657,6 +675,8 @@ const EN: Record<string, string> = {
   "Espace Photographe : ta clé, chiffrée par ton mot de passe (jamais le mot de passe lui-même)":
     "Photographer Space: your key, encrypted by your password (never the password itself)",
   "Espace Photographe : nombre d'essais de mot de passe ratés": "Photographer Space: number of failed password attempts",
+  "Espace Photographe : journal des imports (date, carte, dossiers créés, nombres)": "Photographer Space: import log (date, card, folders created, counts)",
+  "Espace Photographe : contenu des XMP avant chaque écriture, pour annuler": "Photographer Space: XMP content before each write, to undo",
   "Espace Photographe : coffre chiffré (réglages, et plus tard miniatures et analyses)":
     "Photographer Space: encrypted vault (settings, and later thumbnails and analyses)",
   "Espace Photographe : version et date d'acceptation des règles d'utilisation":

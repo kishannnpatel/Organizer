@@ -704,6 +704,18 @@ EXIF vidé, valeurs mises à zéro, bloc XMP contenant `exif:GPS` retiré ; la s
 pas) ; RAW, HEIC et vidéos copiés tels quels, et l'aperçu le dit. Testé sur un JPEG construit
 avec une latitude connue : elle n'est plus dans la copie, l'image et l'original sont intacts.
 
+P15 fait le 2026-10-11 (`photo/backup.rs`) : emplacements de sauvegarde déclarés (chiffrés
+dans le coffre) ; chaque original de la séance est cherché, **identique** (même taille,
+puis même BLAKE3 ; un fichier renommé compte, un autre contenu de même taille non), dans ces
+emplacements, sans rien y écrire ; une copie restée dans le cloud n'est pas lue (« non
+vérifiable ») ; 2 minutes au plus ; alerte « Cette séance n'existe qu'à un seul endroit ».
+Onglet « Sauvegardes » de l'espace. Les journaux de l'espace (`imports.jsonl`,
+`xmp-journal.jsonl`) sont listés et vidés par Confidentialité.
+
+**Les 15 incréments du plan sont faits.** Restent à vérifier sur ta machine, avec tes
+vraies photos : la vitesse d'import sur une vraie carte, la justesse du flou et des yeux
+fermés sur tes séances, et la compatibilité des XMP avec ton logiciel ❓.
+
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|
 | P1 | **Règles d'utilisation** : texte v1 mot pour mot, défilement jusqu'en bas + case à cocher, Refuser, version et date enregistrées, FR et EN, clavier et VoiceOver | tests d'interface : bouton désactivé tant que le texte n'est pas lu, rien créé si refus, nouvelle version redemandée | 1 à 6 |

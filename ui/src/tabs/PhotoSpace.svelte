@@ -19,6 +19,7 @@
   } from "../lib/api";
   import { t, tb } from "../lib/i18n.svelte";
   import { RULES_VERSION } from "../lib/photoRules";
+  import PhotoBackups from "./PhotoBackups.svelte";
   import PhotoImport from "./PhotoImport.svelte";
   import PhotoLibrary from "./PhotoLibrary.svelte";
   import PhotoRules from "./PhotoRules.svelte";
@@ -37,7 +38,7 @@
   let resetting = $state(false);
   let wait = $state(0);
   /** Partie de l'espace ouvert : trier les séances, ou importer une carte. */
-  let view = $state<"trier" | "importer">("trier");
+  let view = $state<"trier" | "importer" | "sauvegardes">("trier");
 
   const chars = $derived([...password].length);
   const canCreate = $derived(!!status && chars >= status.min_chars && password === confirm && !busy);
@@ -182,9 +183,10 @@
     <div class="views" role="tablist" aria-label={t("Espace Photographe")}>
       <button role="tab" aria-selected={view === "trier"} class:active={view === "trier"} onclick={() => (view = "trier")}>{t("Trier")}</button>
       <button role="tab" aria-selected={view === "importer"} class:active={view === "importer"} onclick={() => (view = "importer")}>{t("Importer")}</button>
+      <button role="tab" aria-selected={view === "sauvegardes"} class:active={view === "sauvegardes"} onclick={() => (view = "sauvegardes")}>{t("Sauvegardes")}</button>
     </div>
     <div class="panel wide-panel" role="tabpanel">
-      {#if view === "importer"}<PhotoImport />{:else}<PhotoLibrary />{/if}
+      {#if view === "importer"}<PhotoImport />{:else if view === "sauvegardes"}<PhotoBackups />{:else}<PhotoLibrary />{/if}
     </div>
   {/if}
 

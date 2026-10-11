@@ -52,7 +52,11 @@ pub fn preview_jpeg(path: &Path, max_px: u32, quality: f64) -> Result<Vec<u8>, S
     // SAFETY: `source` est valide ; options de miniature aux types attendus.
     let image = unsafe { source.thumbnail_at_index(0, Some(options.as_opaque())) }
         .ok_or("aperçu introuvable dans ce fichier")?;
+    encode_jpeg(&image, quality)
+}
 
+/// Encode une image du système en JPEG (en mémoire, jamais sur le disque).
+pub fn encode_jpeg(image: &objc2_core_graphics::CGImage, quality: f64) -> Result<Vec<u8>, String> {
     let data = CFMutableData::new(None, 0).ok_or("mémoire indisponible")?;
     let jpeg = CFString::from_static_str("public.jpeg");
     // SAFETY: `data` est un CFMutableData valide ; type uniforme « public.jpeg », une image.
@@ -64,7 +68,7 @@ pub fn preview_jpeg(path: &Path, max_px: u32, quality: f64) -> Result<Vec<u8>, S
     let properties = Dict::from_slices(&[quality_key], &[&quality]);
     // SAFETY: `image` vient de ImageIO ; propriétés aux types attendus ; une seule image ajoutée.
     let finished = unsafe {
-        destination.add_image(&image, Some(properties.as_opaque()));
+        destination.add_image(image, Some(properties.as_opaque()));
         destination.finalize()
     };
     if !finished {

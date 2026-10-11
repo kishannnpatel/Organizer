@@ -456,3 +456,37 @@ pub fn analyze(jpeg: &[u8], faces: &[FaceBox], taken: Option<f64>) -> Result<Ana
         eyes_closed: eyes_closed(faces, gray.width, gray.height),
     })
 }
+
+// --- P12 : vidéos -------------------------------------------------------------------------
+
+/// Sous cette durée, un clip est suggéré comme « déclenchement accidentel ? » (réglable).
+pub const DEFAULT_SHORT_CLIP_SECS: f64 = 2.0;
+
+/// Vrai si la vidéo dure moins que `limit` secondes.
+pub fn short_clip(duration_secs: Option<f64>, limit: f64) -> bool {
+    duration_secs.is_some_and(|d| d < limit)
+}
+
+/// Groupes de fichiers **identiques** (même taille, puis même empreinte BLAKE3) : seuls les
+/// fichiers de même taille sont lus, donc presque jamais une vidéo entière.
+pub fn identical_groups(files: &[(std::path::PathBuf, u64)]) -> Vec<Vec<std::path::PathBuf>> {
+    let mut by_size: std::collections::BTreeMap<u64, Vec<&std::path::PathBuf>> =
+        std::collections::BTreeMap::new();
+    for (path, size) in files {
+        if *size > 0 {
+            by_size.entry(*size).or_default().push(path);
+        }
+    }
+    let mut groups = Vec::new();
+    for same_size in by_size.into_values().filter(|g| g.len() > 1) {
+        let mut by_hash: std::collections::BTreeMap<String, Vec<std::path::PathBuf>> =
+            std::collections::BTreeMap::new();
+        for path in same_size {
+            if let Ok(hash) = crate::exec::file_hash(path) {
+                by_hash.entry(hash).or_default().push(path.clone());
+            }
+        }
+        groups.extend(by_hash.into_values().filter(|g| g.len() > 1));
+    }
+    groups
+}

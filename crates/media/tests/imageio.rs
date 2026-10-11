@@ -107,3 +107,30 @@ fn an_image_without_a_face_has_no_face() -> TestResult {
     assert!(organizer_media::faces(&jpeg)?.is_empty());
     Ok(())
 }
+
+/// Essai sur une vraie vidéo : `ORGANIZER_VIDEO_SAMPLE=/chemin/C0001.MP4 cargo test -- --ignored`.
+#[test]
+#[ignore = "demande une vraie vidéo, désignée par ORGANIZER_VIDEO_SAMPLE"]
+fn a_real_video_gives_its_details_and_frames() -> TestResult {
+    let Ok(sample) = std::env::var("ORGANIZER_VIDEO_SAMPLE") else {
+        return Ok(());
+    };
+    let start = std::time::Instant::now();
+    let info = organizer_media::video_info(Path::new(&sample))?;
+    let frames = organizer_media::video_frames(Path::new(&sample), 4, 320.0)?;
+    assert_eq!(frames.len(), 4);
+    assert!(frames.iter().all(|f| f.starts_with(&[0xFF, 0xD8])));
+    println!("{info:?} ; 4 images en {:?}", start.elapsed());
+    Ok(())
+}
+
+#[test]
+fn a_file_that_is_not_a_video_is_refused_cleanly() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-media-")
+        .tempdir()?;
+    let fake = dir.path().join("faux.mp4");
+    std::fs::write(&fake, b"pas une video")?;
+    assert!(organizer_media::video_frames(&fake, 4, 320.0).is_err());
+    Ok(())
+}

@@ -319,7 +319,10 @@ Espace Photographe, P2 (accord du 2026-10-11, « oui » au plan §10.2) : `argon
 présent dans l'arbre de dépendances, aléa du système) dans le cœur ; `zeroize` aussi dans la
 coquille Tauri. P3 : `blake3` 1.8.7 (CC0-1.0 OR Apache-2.0) dans le cœur. P4 :
 `objc2-image-io`, `objc2-core-graphics`, `objc2-core-foundation` 0.3.2 (Zlib OR Apache-2.0
-OR MIT, liaisons des frameworks Apple), dans `crates/media` seulement, sous macOS.
+OR MIT, liaisons des frameworks Apple), dans `crates/media` seulement, sous macOS. P7 :
+`objc2-vision` 0.3.2, `objc2` 0.6.5 et `objc2-foundation` 0.3.2 (même famille) dans
+`crates/media` ; `zune-jpeg` 0.5.15 (MIT OR Apache-2.0 OR Zlib) dans le cœur. P12 :
+`objc2-av-foundation` et `objc2-core-media` 0.3.2 dans `crates/media`.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 
@@ -674,6 +677,15 @@ annulation = anciens contenus rétablis et XMP créés **à la corbeille**. Écr
 avec aperçu (jamais à chaque touche). Un tri fait ailleurs est repris de l'XMP. Le « garder »
 n'a pas d'équivalent portable : il reste dans le coffre. Compatibilité Lightroom / Capture
 One / Bridge à vérifier sur ta machine ❓.
+
+P12 fait le 2026-10-11 (`crates/media/src/avfoundation.rs`) : durée, résolution, cadence et
+format lus par AVFoundation ; image de la vidéo pour la grille et quatre images pour
+l'aperçu au survol, en cache chiffré ; « clip court ? » sous 2 s ; vidéos identiques (même
+taille, puis même empreinte BLAKE3 : une vidéo n'est lue entière que si une autre a
+exactement sa taille) ; tri par date, résolution ou cadence ; mêmes touches de tri que les
+photos. **Mesuré sur une vraie vidéo** de la machine de dev (MOV 1920 × 1080, 30 i/s, avc1,
+26,7 s) : métadonnées et quatre images en 0,15 s. AVFoundation : API synchrones marquées
+dépréciées par Apple mais disponibles (`allow(deprecated)` dans ce seul module).
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

@@ -6,6 +6,8 @@
 //! Ailleurs, ces fonctions répondent « indisponible ».
 
 #[cfg(target_os = "macos")]
+mod avfoundation;
+#[cfg(target_os = "macos")]
 mod imageio;
 #[cfg(target_os = "macos")]
 mod vision;
@@ -81,5 +83,42 @@ pub fn photo_info(path: &Path) -> Result<PhotoInfo, String> {
     {
         let _ = path;
         Err("métadonnées disponibles sur macOS uniquement pour l'instant".into())
+    }
+}
+
+/// Ce qu'une vidéo dit d'elle-même.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VideoInfo {
+    pub duration_secs: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fps: Option<f64>,
+    /// Code du format (« avc1 », « hvc1 », « apcn »…).
+    pub codec: Option<String>,
+}
+
+/// Durée, résolution, cadence et format d'une vidéo (lue seulement).
+pub fn video_info(path: &Path) -> Result<VideoInfo, String> {
+    #[cfg(target_os = "macos")]
+    {
+        avfoundation::video_info(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("vidéos disponibles sur macOS uniquement pour l'instant".into())
+    }
+}
+
+/// `count` images JPEG réparties dans la vidéo (aperçu au survol), côté long ≤ `max_px`.
+pub fn video_frames(path: &Path, count: usize, max_px: f64) -> Result<Vec<Vec<u8>>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        avfoundation::video_frames(path, count, max_px)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (path, count, max_px);
+        Err("vidéos disponibles sur macOS uniquement pour l'instant".into())
     }
 }

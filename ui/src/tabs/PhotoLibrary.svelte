@@ -12,7 +12,10 @@
      P8 : rafales (photos proches dans le temps et à l'image), la meilleure suggérée.
      P9 : exposition, avec l'histogramme ; P10 : « yeux fermés ? ». Toujours des suggestions.
      P11 : les notes vont dans des fichiers XMP à côté des photos (Lightroom, Bridge, Capture
-     One), après un aperçu, avec annulation ; un tri déjà fait ailleurs est repris. */
+     One), après un aperçu, avec annulation ; un tri déjà fait ailleurs est repris.
+     P12 : vidéos. Aperçu au survol (quatre images), durée, résolution, cadence, format ;
+     « clip court ? » (déclenchement accidentel) et vidéos identiques ; tri par date,
+     résolution ou cadence. Mêmes touches que les photos. */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -25,6 +28,7 @@
     photoPreview,
     photoRecent,
     photoSetBlurThreshold,
+    photoVideoFrames,
     photoXmpPlan,
     photoXmpUndo,
     photoXmpWrite,
@@ -32,6 +36,7 @@
     type Analysis,
     type Library,
     type SessionAnalysis,
+    type VideoMeta,
     type Mark,
     type MediaItem,
     type PhotoInfo,
@@ -39,7 +44,19 @@
   import { i18n, pl, t, tb } from "../lib/i18n.svelte";
   import { tilde } from "../lib/places.svelte";
 
-  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label" | "blurry" | "burst" | "eyes" | "exposure";
+  type FilterId =
+    | "all"
+    | "keep"
+    | "reject"
+    | "undecided"
+    | "stars"
+    | "label"
+    | "blurry"
+    | "burst"
+    | "eyes"
+    | "exposure"
+    | "videos"
+    | "short";
 
   let recent = $state<string[]>([]);
   let library = $state<Library | null>(null);
@@ -63,6 +80,35 @@
   let threshold = $state(15);
   let limits = $state({ high: 0.02, low: 0.05 });
   const burstOf = new SvelteMap<string, { size: number; best: string }>();
+  const videoMeta = new SvelteMap<string, VideoMeta>();
+  const twinOf = new SvelteMap<string, string[]>();
+  let shortClip = $state(2);
+  let sort = $state<"date" | "resolution" | "cadence">("date");
+  const hoverFrames = new SvelteMap<string, string[]>();
+  const hoverIndex = new SvelteMap<string, number>();
+
+  const isShort = (path: string) => {
+    const d = videoMeta.get(path)?.duration_secs;
+    return typeof d === "number" && d < shortClip;
+  };
+  const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+  const number = (value: number) => value.toLocaleString(i18n.lang === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2 });
+
+  async function hover(path: string, event: PointerEvent) {
+    const tile = event.currentTarget as HTMLElement;
+    const x = event.clientX - tile.getBoundingClientRect().left;
+    hoverIndex.set(path, Math.max(0, Math.min(3, Math.floor((x / Math.max(1, tile.clientWidth)) * 4))));
+    if (hoverFrames.has(path)) return;
+    hoverFrames.set(path, []);
+    const r = await photoVideoFrames(path);
+    if (r.ok) hoverFrames.set(path, r.value ?? []);
+  }
+  const frameOf = (path: string) => {
+    const frames = hoverFrames.get(path);
+    const index = hoverIndex.get(path);
+    return frames && index !== undefined ? frames[index] : undefined;
+  };
+
   let xmpPlan = $state<{ creates: number; updates: number } | null>(null);
   let xmpDone = $state<{ created: number; updated: number; skipped: number } | null>(null);
 
@@ -110,6 +156,11 @@
     for (const { path, analysis } of result.items) analyses.set(path, analysis);
     burstOf.clear();
     for (const burst of result.bursts ?? []) for (const member of burst.members) burstOf.set(member, { size: burst.members.length, best: burst.best });
+    videoMeta.clear();
+    for (const [path, meta] of Object.entries(result.videos ?? {})) videoMeta.set(path, meta);
+    shortClip = result.short_clip_secs ?? 2;
+    twinOf.clear();
+    for (const group of result.video_duplicates ?? []) for (const member of group) twinOf.set(member, group.filter((other) => other !== member));
   }
 
   const percent = (part: number) =>
@@ -177,12 +228,25 @@
         return !!analyses.get(item.path)?.eyes_closed;
       case "exposure":
         return !!exposureNote(item.path);
+      case "videos":
+        return item.kind === "Video";
+      case "short":
+        return isShort(item.path);
       default:
         return true;
     }
   }
 
-  const visible = $derived(library ? library.items.filter(matches) : []);
+  /** Tri : par date de prise de vue, ou par résolution / cadence (vidéos d'abord). */
+  function sortKey(item: MediaItem): number {
+    const meta = videoMeta.get(item.path);
+    if (sort === "resolution") return -((meta?.width ?? 0) * (meta?.height ?? 0));
+    if (sort === "cadence") return -(meta?.fps ?? 0);
+    return item.modified;
+  }
+  const visible = $derived(
+    library ? library.items.filter(matches).sort((a, b) => sortKey(a) - sortKey(b) || a.modified - b.modified) : [],
+  );
   const item = $derived(visible[Math.min(current, visible.length - 1)]);
 
   /** Charge les miniatures dans l'ordre, trois à la fois ; s'arrête si une autre séance s'ouvre. */
@@ -225,7 +289,7 @@
     });
     if (!recent.includes(folder)) recent = [folder, ...recent];
     loadThumbs(
-      r.value.items.filter((i) => i.kind !== "Video").map((i) => i.path),
+      r.value.items.map((i) => i.path),
       mine,
     );
   }
@@ -372,6 +436,13 @@
       <button class="chip" class:active={filter === "burst"} onclick={() => ((filter = "burst"), (current = 0))}>{t("Rafales")}</button>
       <button class="chip" class:active={filter === "eyes"} onclick={() => ((filter = "eyes"), (current = 0))}>{t("Yeux fermés")}</button>
       <button class="chip" class:active={filter === "exposure"} onclick={() => ((filter = "exposure"), (current = 0))}>{t("Exposition")}</button>
+      <button class="chip" class:active={filter === "videos"} onclick={() => ((filter = "videos"), (current = 0))}>{t("Vidéos")}</button>
+      <button class="chip" class:active={filter === "short"} onclick={() => ((filter = "short"), (current = 0))}>{t("Clips courts")}</button>
+      <select value={sort} onchange={(e) => ((sort = e.currentTarget.value as typeof sort), (current = 0))} aria-label={t("Trier par")}>
+        <option value="date">{t("Par date")}</option>
+        <option value="resolution">{t("Par résolution")}</option>
+        <option value="cadence">{t("Par cadence")}</option>
+      </select>
       <label class="check small"><input type="checkbox" bind:checked={advance} /> {t("Avancer après P ou X")}</label>
     </div>
     <div class="filters">
@@ -425,7 +496,10 @@
               tabindex="-1"
             >
               {#if photo.kind === "Video"}
-                <span class="placeholder">{t("vidéo")}</span>
+                <span class="video" onpointermove={(e) => hover(photo.path, e)} onpointerleave={() => hoverIndex.delete(photo.path)} role="presentation">
+                  {#if frameOf(photo.path) ?? thumbs.get(photo.path)}<img src={frameOf(photo.path) ?? thumbs.get(photo.path)} alt={photo.name} />{:else}<span class="placeholder">{t("vidéo")}</span>{/if}
+                  <span class="duration">{typeof videoMeta.get(photo.path)?.duration_secs === "number" ? clock(videoMeta.get(photo.path)?.duration_secs ?? 0) : t("vidéo")}</span>
+                </span>
               {:else if thumbs.get(photo.path)}
                 <img src={thumbs.get(photo.path)} alt={photo.name} />
               {:else}
@@ -441,6 +515,8 @@
                   {#if blurry(photo.path)}<span class="blur" title={why(analyses.get(photo.path) as Analysis)}>{t("floue ?")}</span>{/if}
                   {#if analyses.get(photo.path)?.eyes_closed}<span class="blur">{t("yeux fermés ?")}</span>{/if}
                   {#if exposureNote(photo.path)}<span class="blur" title={exposureNote(photo.path)}>{t("exposition ?")}</span>{/if}
+                  {#if isShort(photo.path)}<span class="blur" title={t("Dure {d} s, seuil {s} s", { d: number(videoMeta.get(photo.path)?.duration_secs ?? 0), s: shortClip })}>{t("clip court ?")}</span>{/if}
+                  {#if twinOf.has(photo.path)}<span class="blur">{t("doublon")}</span>{/if}
                   {#if burstOf.get(photo.path)?.best === photo.path}<span class="best" title={t("Meilleure de la rafale")}>{t("meilleure")}</span>{:else if burstOf.has(photo.path)}<span class="muted">{t("rafale")}</span>{/if}
                 </span>
               </span>
@@ -450,7 +526,18 @@
       </ul>
     {/if}
 
-    {#if item && info}
+    {#if item && item.kind === "Video" && videoMeta.get(item.path)}
+      {@const v = videoMeta.get(item.path) as VideoMeta}
+      <div class="info" role="status">
+        <span class="strong">{item.name}</span>
+        {#if typeof v.duration_secs === "number"}<span>{clock(v.duration_secs)}</span>{/if}
+        {#if v.width && v.height}<span>{v.width} × {v.height}</span>{/if}
+        {#if v.fps}<span>{t("{n} i/s", { n: number(v.fps) })}</span>{/if}
+        {#if v.codec}<span class="muted mono">{v.codec}</span>{/if}
+        {#if isShort(item.path)}<span class="blur-text">{t("Clip très court ? Dure {d} s (seuil {s} s) : peut-être un déclenchement accidentel.", { d: number(v.duration_secs ?? 0), s: shortClip })}</span>{/if}
+        {#if twinOf.get(item.path)}<span class="blur-text">{t("Identique, octet pour octet, à : {names}", { names: (twinOf.get(item.path) ?? []).map(bestName).join(", ") })}</span>{/if}
+      </div>
+    {:else if item && info}
       <div class="info" role="status">
         <span class="strong">{info.camera ?? t("Appareil inconnu")}</span>
         {#if info.lens}<span class="muted">{info.lens}</span>{/if}
@@ -648,6 +735,20 @@
     background: var(--color-accent);
     color: var(--color-accent-ink);
     border: 1px solid var(--color-accent);
+  }
+  .video {
+    position: relative;
+    display: block;
+  }
+  .duration {
+    position: absolute;
+    right: 0.3rem;
+    bottom: 0.3rem;
+    padding: 0.05rem 0.3rem;
+    border-radius: 3px;
+    background: color-mix(in oklch, var(--color-ink) 70%, transparent);
+    color: var(--color-paper);
+    font-size: 0.7rem;
   }
   .best {
     color: var(--color-accent);

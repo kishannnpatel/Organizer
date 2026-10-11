@@ -1223,3 +1223,44 @@ fn an_xmp_changed_since_the_preview_is_left_alone_and_only_xmp_files_are_written
     );
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------
+// P12 : vidéos
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn very_short_clips_are_suggested_as_accidental() {
+    assert!(quality::short_clip(
+        Some(0.8),
+        quality::DEFAULT_SHORT_CLIP_SECS
+    ));
+    assert!(!quality::short_clip(
+        Some(26.7),
+        quality::DEFAULT_SHORT_CLIP_SECS
+    ));
+    assert!(
+        !quality::short_clip(None, quality::DEFAULT_SHORT_CLIP_SECS),
+        "durée inconnue : pas de suggestion"
+    );
+}
+
+#[test]
+fn identical_videos_are_found_without_reading_the_others() -> TestResult {
+    let dir = visible_tempdir()?;
+    let (a, b, c) = (
+        dir.path().join("C0001.MP4"),
+        dir.path().join("C0001 (2).MP4"),
+        dir.path().join("C0002.MP4"),
+    );
+    std::fs::write(&a, b"meme video")?;
+    std::fs::write(&b, b"meme video")?;
+    std::fs::write(&c, b"autre video, autre taille")?;
+    let files: Vec<(PathBuf, u64)> = [&a, &b, &c]
+        .iter()
+        .map(|p| ((*p).clone(), std::fs::metadata(p).map_or(0, |m| m.len())))
+        .collect();
+    let groups = quality::identical_groups(&files);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].len(), 2);
+    Ok(())
+}

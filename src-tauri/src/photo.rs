@@ -816,7 +816,15 @@ pub fn photo_preview(
     let jpeg = match cached {
         Some(jpeg) => jpeg,
         None => {
-            let jpeg = organizer_media::preview_jpeg(&path, max_px, 0.82)?;
+            let jpeg = if import::kind_of(&path) == Some(Kind::Video) {
+                // Une vidéo : une image de son début, extraite par le système.
+                organizer_media::video_frames(&path, 1, f64::from(max_px))?
+                    .into_iter()
+                    .next()
+                    .ok_or("image de la vidéo introuvable")?
+            } else {
+                organizer_media::preview_jpeg(&path, max_px, 0.82)?
+            };
             with_key(&photo, |key| {
                 let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
                 vault
@@ -828,6 +836,43 @@ pub fn photo_preview(
     };
     touch(&photo);
     Ok(format!("data:image/jpeg;base64,{}", base64(&jpeg)))
+}
+
+/// Quatre images réparties dans une vidéo, pour l'aperçu au survol (cache chiffré).
+#[tauri::command(async)]
+pub fn photo_video_frames(
+    state: tauri::State<'_, AppState>,
+    photo: tauri::State<'_, PhotoState>,
+    path: String,
+) -> Result<Vec<String>, String> {
+    let path = media_path(&state, &path)?;
+    if import::kind_of(&path) != Some(Kind::Video) {
+        return Err("Pas une vidéo.".into());
+    }
+    let id = media_id(&path)?;
+    let cached = with_key(&photo, |key| {
+        let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+        Ok(vault.read(&vault.name_for("survol", &id)))
+    })?;
+    let frames: Vec<Vec<u8>> = match cached.and_then(|b| serde_json::from_slice(&b).ok()) {
+        Some(frames) => frames,
+        None => {
+            let frames = organizer_media::video_frames(&path, 4, 360.0)?;
+            with_key(&photo, |key| {
+                let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
+                let bytes = serde_json::to_vec(&frames).map_err(|e| e.to_string())?;
+                vault
+                    .write(&vault.name_for("survol", &id), &bytes)
+                    .map_err(|e| e.to_string())
+            })?;
+            frames
+        }
+    };
+    touch(&photo);
+    Ok(frames
+        .iter()
+        .map(|f| format!("data:image/jpeg;base64,{}", base64(f)))
+        .collect())
 }
 
 /// Ce que l'appareil a noté à la prise de vue.
@@ -883,11 +928,27 @@ pub fn photo_info(
 
 // --- P7 et suivants : analyse d'une séance (suggestions, jamais de rejet automatique) ----
 
+/// Ce qu'une vidéo dit d'elle-même (P12).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VideoMeta {
+    duration_secs: Option<f64>,
+    width: Option<u32>,
+    height: Option<u32>,
+    fps: Option<f64>,
+    codec: Option<String>,
+}
+
 /// Résultats d'analyse d'une séance, par chemin (chiffrés dans le coffre).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Analyses {
     /// chemin → (identité « chemin|taille|date », analyse) : une photo modifiée est réanalysée.
     items: std::collections::BTreeMap<String, (String, Analysis)>,
+    /// Vidéos : chemin → (identité, métadonnées).
+    #[serde(default)]
+    videos: std::collections::BTreeMap<String, (String, VideoMeta)>,
+    /// Groupes de vidéos identiques (octet pour octet).
+    #[serde(default)]
+    video_duplicates: Vec<Vec<String>>,
 }
 
 fn analyses_name(vault: &Vault<'_>, folder: &str) -> String {
@@ -920,10 +981,22 @@ pub struct SessionAnalysis {
     items: Vec<AnalysisDto>,
     /// Rafales (P8), avec la meilleure suggérée.
     bursts: Vec<quality::Burst>,
+    /// Vidéos (P12) : métadonnées par chemin.
+    videos: std::collections::BTreeMap<String, VideoMeta>,
+    /// Sous cette durée (secondes), un clip est suggéré comme accidentel.
+    short_clip_secs: f64,
+    video_duplicates: Vec<Vec<String>>,
 }
 
 fn session_analysis(state: &AppState, key: &DataKey, folder: &str) -> SessionAnalysis {
-    let items: Vec<AnalysisDto> = read_analyses(state, key, folder)
+    let stored = read_analyses(state, key, folder);
+    let videos = stored
+        .videos
+        .into_iter()
+        .map(|(path, (_, meta))| (path, meta))
+        .collect();
+    let video_duplicates = stored.video_duplicates;
+    let items: Vec<AnalysisDto> = stored
         .items
         .into_iter()
         .map(|(path, (_, analysis))| AnalysisDto { path, analysis })
@@ -946,6 +1019,9 @@ fn session_analysis(state: &AppState, key: &DataKey, folder: &str) -> SessionAna
         shadow_limit: quality::DEFAULT_SHADOW_LIMIT,
         items,
         bursts,
+        videos,
+        short_clip_secs: quality::DEFAULT_SHORT_CLIP_SECS,
+        video_duplicates,
     }
 }
 
@@ -993,11 +1069,46 @@ pub fn photo_analyze(
 ) -> Result<SessionAnalysis, String> {
     let root = allowed_folder(&state, &folder)?;
     let mut analyses = with_key(&photo, |key| Ok(read_analyses(&state, key, &folder)))?;
-    let shots: Vec<_> = cull::shots(import::list_media(&root))
-        .into_iter()
-        .filter(|s| s.main.kind != Kind::Video)
-        .collect();
-    let total = shots.len();
+    let all = cull::shots(import::list_media(&root));
+    let (videos, shots): (Vec<_>, Vec<_>) =
+        all.into_iter().partition(|s| s.main.kind == Kind::Video);
+    let total = shots.len() + videos.len();
+    for (done, video) in videos.iter().enumerate() {
+        let path = video.main.path.to_string_lossy().into_owned();
+        let id = media_id(&video.main.path)?;
+        let fresh = analyses
+            .videos
+            .get(&path)
+            .is_some_and(|(known, _)| *known == id);
+        if !fresh && let Ok(info) = organizer_media::video_info(&video.main.path) {
+            let meta = VideoMeta {
+                duration_secs: info.duration_secs,
+                width: info.width,
+                height: info.height,
+                fps: info.fps,
+                codec: info.codec,
+            };
+            analyses.videos.insert(path, (id, meta));
+        }
+        touch(&photo);
+        let _ = app.emit(
+            "photo-analyse",
+            ImportProgress {
+                done: done + 1,
+                total,
+            },
+        );
+    }
+    analyses.video_duplicates = quality::identical_groups(
+        &videos
+            .iter()
+            .map(|v| (v.main.path.clone(), v.main.size))
+            .collect::<Vec<_>>(),
+    )
+    .into_iter()
+    .map(|g| g.iter().map(|p| p.to_string_lossy().into_owned()).collect())
+    .collect();
+    let offset = videos.len();
     for (done, shot) in shots.iter().enumerate() {
         let path = shot.main.path.to_string_lossy().into_owned();
         let id = media_id(&shot.main.path)?;
@@ -1012,16 +1123,18 @@ pub fn photo_analyze(
         let _ = app.emit(
             "photo-analyse",
             ImportProgress {
-                done: done + 1,
+                done: offset + done + 1,
                 total,
             },
         );
     }
     let present: std::collections::BTreeSet<String> = shots
         .iter()
+        .chain(&videos)
         .map(|s| s.main.path.to_string_lossy().into_owned())
         .collect();
     analyses.items.retain(|path, _| present.contains(path));
+    analyses.videos.retain(|path, _| present.contains(path));
     with_key(&photo, |key| {
         let vault = Vault::new(&Lock::new(&space_dir(&state)).vault_dir(), key);
         let bytes = serde_json::to_vec(&analyses).map_err(|e| e.to_string())?;

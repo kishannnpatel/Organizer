@@ -1368,6 +1368,7 @@ pub fn run() {
             photo::photo_recent,
             photo::photo_preview,
             photo::photo_info,
+            photo::photo_video_frames,
             photo::photo_mark,
             photo::photo_analysis,
             photo::photo_analyze,

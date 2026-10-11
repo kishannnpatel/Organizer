@@ -522,7 +522,20 @@ export interface SessionAnalysis {
   items: { path: string; analysis: Analysis }[];
   /** Rafales : photos proches dans le temps et à l'image, avec la meilleure suggérée. */
   bursts: { members: string[]; best: string }[];
+  /** Vidéos : durée, résolution, cadence et format, par chemin. */
+  videos: Record<string, VideoMeta>;
+  short_clip_secs: number;
+  video_duplicates: string[][];
 }
+export interface VideoMeta {
+  duration_secs: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  codec: string | null;
+}
+/** Quatre images d'une vidéo pour l'aperçu au survol (cache chiffré). */
+export const photoVideoFrames = (path: string) => call<string[]>("photo_video_frames", { path });
 export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
 /** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
 export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });

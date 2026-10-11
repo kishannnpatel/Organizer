@@ -358,10 +358,10 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("photo_library", { folder: FOLDER });
     const images = [...target.querySelectorAll("img")];
-    expect(images).toHaveLength(2);
+    expect(images).toHaveLength(3);
     expect(images[0]?.getAttribute("src")).toMatch(/^data:image\/jpeg;base64,/);
-    // Les vidéos n'ont pas d'aperçu photo (P12).
-    expect(invoke).not.toHaveBeenCalledWith("photo_preview", expect.objectContaining({ path: ITEMS[2]?.path }));
+    // Une vidéo a aussi son image (P12), extraite par le système.
+    expect(invoke).toHaveBeenCalledWith("photo_preview", { path: ITEMS[2]?.path, size: "mini" });
     expect(target.textContent).toContain("3 photos");
   });
 
@@ -564,6 +564,62 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     button(target, "Annuler l'écriture").click();
     await settle();
     expect(invoke).toHaveBeenCalledWith("photo_xmp_undo", undefined);
+  });
+
+  it("P12 : vidéos avec durée, aperçu au survol, clip court et doublon signalés", async () => {
+    const clip = `${FOLDER}/Vidéos/C0002.MP4`;
+    const items = [...ITEMS, { path: clip, name: "C0002.MP4", kind: "Video", size: 9e8, modified: 4, members: [clip], mark: NONE }];
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_recent") return [FOLDER];
+      if (command === "photo_library") return { folder: FOLDER, items };
+      if (command === "photo_analysis")
+        return {
+          blur_threshold: 15,
+          highlight_limit: 0.02,
+          shadow_limit: 0.05,
+          bursts: [],
+          items: [],
+          short_clip_secs: 2,
+          videos: {
+            [ITEMS[2]?.path ?? ""]: { duration_secs: 26.7, width: 1920, height: 1080, fps: 30, codec: "avc1" },
+            [clip]: { duration_secs: 0.8, width: 3840, height: 2160, fps: 50, codec: "hvc1" },
+          },
+          video_duplicates: [[ITEMS[2]?.path, clip]],
+        };
+      if (command === "photo_video_frames") return ["data:image/jpeg;base64,AA==", "data:image/jpeg;base64,BB==", "data:image/jpeg;base64,CC==", "data:image/jpeg;base64,DD=="];
+      if (command === "photo_preview") return "data:image/jpeg;base64,ZZ==";
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoLibrary, { target });
+    await settle();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    await settle();
+    expect(target.textContent).toContain("0:26");
+    expect(target.textContent).toContain("clip court ?");
+    expect(target.querySelectorAll(".blur")).not.toHaveLength(0);
+    // Survol : les images de la vidéo défilent.
+    const video = target.querySelector<HTMLElement>(".video");
+    video?.dispatchEvent(new PointerEvent("pointermove", { clientX: 0, bubbles: true }));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("photo_video_frames", { path: ITEMS[2]?.path });
+    expect(video?.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,AA==");
+    // Tri par résolution : la vidéo 4K d'abord ; filtre « Clips courts ».
+    const sort = target.querySelector<HTMLSelectElement>('select[aria-label="Trier par"]');
+    if (!sort) throw new Error("tri introuvable");
+    sort.value = "resolution";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(target.querySelector(".tile .name")?.textContent).toContain("C0002.MP4");
+    button(target, "Clips courts").click();
+    await settle();
+    expect(target.querySelectorAll(".tile")).toHaveLength(1);
+    target.querySelector<HTMLButtonElement>(".tile")?.click();
+    await settle();
+    expect(target.textContent).toContain("Clip très court ? Dure 0,8 s (seuil 2 s)");
+    expect(target.textContent).toContain("Identique, octet pour octet, à : C0001.MP4");
   });
 
   it("choisir une photo affiche ce que l'appareil a noté", async () => {

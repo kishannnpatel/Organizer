@@ -651,6 +651,18 @@ bougées de 0,8 à 8,5 (la marge la plus faible : fond flou sans visage, 18,6). 
 vraie photo** (DNG de la machine de dev, build release) : visage trouvé, zone « yeux »,
 score 74 ; 0,23 s pour la première photo (chargement de Vision), puis 0,04 s par photo,
 soit environ 26 photos par seconde. Reste à valider sur tes vraies séances ❓.
+P8, P9 et P10 faits le 2026-10-11 (`photo/quality.rs`) :
+- **rafales** : photos consécutives à 1,5 s d'écart au plus (heure EXIF avec la fraction de
+  seconde) **et** visuellement proches (empreinte dHash 64 bits, 14 bits d'écart au plus) ; la
+  meilleure = yeux ouverts d'abord, puis la plus nette. Testé : 8 photos en 2,45 s, légèrement
+  décalées, forment une pile, la plus nette est suggérée ; une photo 10 s plus tard ou d'une
+  autre scène n'y entre pas ;
+- **exposition** : part des pixels à 250 ou plus (seuil 2 %) et à 5 ou moins (seuil 5 %) sur
+  l'aperçu, histogramme en 64 classes affiché. Limite connue : l'aperçu JPEG applique la courbe
+  du boîtier, le RAW a souvent plus de marge, d'où « possiblement » ;
+- **yeux fermés** : ouverture = hauteur / largeur du contour de l'œil donné par Vision, sous
+  0,16 pour les **deux** yeux (un clin d'œil ne compte pas), seulement si l'œil fait au moins
+  6 px de large. Testé sur des contours synthétiques ; **à valider sur de vrais portraits** ❓.
 
 | # | Incrément | Fini quand | Scénarios couverts |
 |---|---|---|---|

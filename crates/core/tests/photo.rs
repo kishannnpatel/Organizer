@@ -915,3 +915,168 @@ fn the_eyes_are_preferred_over_the_whole_face() {
         "la zone des yeux est plus petite que le visage"
     );
 }
+
+// ---------------------------------------------------------------------------------------
+// P8 rafales, P9 exposition, P10 yeux fermés
+// ---------------------------------------------------------------------------------------
+
+use organizer_core::photo::quality::BurstCandidate;
+
+/// Décale l'image de `dx` pixels (une rafale : le sujet bouge un peu entre deux vues).
+fn shifted(img: &Gray, dx: usize) -> Gray {
+    let (w, h) = (img.width, img.height);
+    let pixels = (0..w * h)
+        .map(|i| img.pixels[(i / w) * w + ((i % w) + dx).min(w - 1)])
+        .collect();
+    Gray {
+        width: w,
+        height: h,
+        pixels,
+    }
+}
+
+// Scenario: Rafale
+#[test]
+fn eight_close_photos_in_under_three_seconds_are_one_burst_and_the_sharpest_is_suggested() {
+    let base = sharp_scene(512, 342, 9);
+    let mut photos: Vec<BurstCandidate> = (0..8)
+        .map(|i| BurstCandidate {
+            id: format!("DSC{:04}.ARW", i + 1),
+            taken: Some(1000.0 + f64::from(i) * 0.35),
+            dhash: quality::dhash(&shifted(&base, i as usize * 2)),
+            sharpness: [40.0, 55.0, 80.0, 120.0, 95.0, 30.0, 60.0, 70.0][i as usize],
+            eyes_closed: false,
+        })
+        .collect();
+    // Une autre photo, 10 s plus tard : ce n'est plus la même rafale.
+    let other = sharp_scene(512, 342, 77);
+    photos.push(BurstCandidate {
+        id: "DSC0100.ARW".into(),
+        taken: Some(1010.0),
+        dhash: quality::dhash(&other),
+        sharpness: 90.0,
+        eyes_closed: false,
+    });
+    // Une photo prise juste après, mais d'une tout autre scène : pas dans la rafale non plus.
+    photos.push(BurstCandidate {
+        id: "DSC0101.ARW".into(),
+        taken: Some(1010.4),
+        dhash: quality::dhash(&sharp_scene(512, 342, 1234)),
+        sharpness: 90.0,
+        eyes_closed: false,
+    });
+
+    let bursts = quality::bursts(photos);
+    assert_eq!(bursts.len(), 1, "{bursts:?}");
+    assert_eq!(bursts[0].members.len(), 8);
+    assert_eq!(bursts[0].best, "DSC0004.ARW", "la plus nette");
+}
+
+#[test]
+fn in_a_burst_open_eyes_win_over_a_sharper_photo_with_closed_eyes() {
+    let hash = quality::dhash(&sharp_scene(256, 171, 5));
+    let photos = vec![
+        BurstCandidate {
+            id: "a".into(),
+            taken: Some(0.0),
+            dhash: hash,
+            sharpness: 200.0,
+            eyes_closed: true,
+        },
+        BurstCandidate {
+            id: "b".into(),
+            taken: Some(0.4),
+            dhash: hash,
+            sharpness: 90.0,
+            eyes_closed: false,
+        },
+    ];
+    assert_eq!(quality::bursts(photos)[0].best, "b");
+}
+
+#[test]
+fn exif_times_keep_their_fraction_of_a_second() {
+    let a = quality::exif_seconds("2026:10:11 15:02:11", Some("25")).unwrap_or_default();
+    let b = quality::exif_seconds("2026:10:11 15:02:12", Some("05")).unwrap_or_default();
+    assert!((b - a - 0.8).abs() < 1e-6);
+    assert_eq!(
+        quality::exif_seconds("1970:01:01 00:00:00", None),
+        Some(0.0)
+    );
+    assert_eq!(quality::exif_seconds("pas une date", None), None);
+}
+
+#[test]
+fn exposure_counts_clipped_highlights_and_blocked_shadows() {
+    let (w, h) = (100, 100);
+    // 3 % de blanc pur, 10 % de noir, le reste en gris moyen.
+    let pixels: Vec<u8> = (0..w * h)
+        .map(|i| {
+            if i < 300 {
+                255
+            } else if i < 1300 {
+                0
+            } else {
+                128
+            }
+        })
+        .collect();
+    let e = quality::exposure(&Gray {
+        width: w,
+        height: h,
+        pixels,
+    });
+    assert!((e.clipped_high - 0.03).abs() < 1e-9);
+    assert!((e.clipped_low - 0.10).abs() < 1e-9);
+    assert!(
+        e.clipped_high > quality::DEFAULT_HIGHLIGHT_LIMIT
+            && e.clipped_low > quality::DEFAULT_SHADOW_LIMIT
+    );
+    assert_eq!(e.histogram.len(), 64);
+    assert!((e.histogram.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    // Une scène bien exposée (dégradé de 30 à 220) n'est pas signalée.
+    let gradient: Vec<u8> = (0..w * h).map(|i| (30 + (i % w) * 190 / w) as u8).collect();
+    let fine = quality::exposure(&Gray {
+        width: w,
+        height: h,
+        pixels: gradient,
+    });
+    assert_eq!((fine.clipped_high, fine.clipped_low), (0.0, 0.0));
+}
+
+fn eye(cx: f64, cy: f64, half_w: f64, half_h: f64) -> Vec<(f64, f64)> {
+    vec![
+        (cx - half_w, cy),
+        (cx, cy - half_h),
+        (cx + half_w, cy),
+        (cx, cy + half_h),
+    ]
+}
+
+#[test]
+fn closed_eyes_are_flagged_only_when_both_are_closed() {
+    let (w, h) = (1024, 683);
+    // Œil de 60 px de large : ouvert = 20 px de haut, fermé = 4 px.
+    let (half_w, open, closed) = (30.0 / w as f64, 10.0 / h as f64, 2.0 / h as f64);
+    let face = |left: f64, right: f64| FaceBox {
+        x: 0.3,
+        y: 0.2,
+        w: 0.4,
+        h: 0.5,
+        left_eye: eye(0.42, 0.35, half_w, left),
+        right_eye: eye(0.58, 0.35, half_w, right),
+    };
+    assert!(!quality::eyes_closed(&[face(open, open)], w, h));
+    assert!(quality::eyes_closed(&[face(closed, closed)], w, h));
+    assert!(
+        !quality::eyes_closed(&[face(closed, open)], w, h),
+        "un clin d'œil n'est pas « yeux fermés »"
+    );
+    // Visage trop petit pour juger : pas de suggestion.
+    let tiny = FaceBox {
+        left_eye: eye(0.5, 0.5, 2.0 / w as f64, 0.5 / h as f64),
+        right_eye: eye(0.52, 0.5, 2.0 / w as f64, 0.5 / h as f64),
+        ..FaceBox::default()
+    };
+    assert!(!quality::eyes_closed(&[tiny], w, h));
+}

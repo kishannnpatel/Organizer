@@ -509,10 +509,19 @@ export interface Analysis {
   height: number;
   sharpness: { score: number; zone: "Eyes" | "Face" | "Detailed"; rect: { x: number; y: number; w: number; h: number } };
   faces: number;
+  dhash: number;
+  taken: number | null;
+  /** Part des pixels cramés (≥ 250) ou bouchés (≤ 5), et histogramme en 64 classes. */
+  exposure: { clipped_high: number; clipped_low: number; histogram: number[] } | null;
+  eyes_closed: boolean;
 }
 export interface SessionAnalysis {
   blur_threshold: number;
+  highlight_limit: number;
+  shadow_limit: number;
   items: { path: string; analysis: Analysis }[];
+  /** Rafales : photos proches dans le temps et à l'image, avec la meilleure suggérée. */
+  bursts: { members: string[]; best: string }[];
 }
 export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
 /** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */

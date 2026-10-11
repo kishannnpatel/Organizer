@@ -225,8 +225,201 @@ pub fn sharpness(img: &Gray, faces: &[FaceBox]) -> Sharpness {
     }
 }
 
-/// Ce que l'analyse a trouvé sur une photo. Les champs s'ajoutent incrément par incrément
-/// (P8 rafales, P9 exposition, P10 yeux) ; un champ absent n'a pas été mesuré.
+// --- P8 : empreinte visuelle (rafales) ---------------------------------------------------
+
+/// Empreinte visuelle « dHash » 64 bits : l'image réduite à 9 × 8 cases, un bit par case
+/// selon que la luminosité monte ou descend vers la droite. Deux photos d'une même rafale ont
+/// des empreintes proches (peu de bits différents).
+pub fn dhash(img: &Gray) -> u64 {
+    let cell = |cx: usize, cy: usize| -> f64 {
+        let (x0, x1) = (
+            cx * img.width / 9,
+            ((cx + 1) * img.width / 9).max(cx * img.width / 9 + 1),
+        );
+        let (y0, y1) = (
+            cy * img.height / 8,
+            ((cy + 1) * img.height / 8).max(cy * img.height / 8 + 1),
+        );
+        let mut sum = 0.0;
+        let mut n = 0.0;
+        for y in y0..y1.min(img.height) {
+            for x in x0..x1.min(img.width) {
+                sum += img.at(x, y);
+                n += 1.0;
+            }
+        }
+        if n > 0.0 { sum / n } else { 0.0 }
+    };
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            hash = (hash << 1) | u64::from(cell(x, y) < cell(x + 1, y));
+        }
+    }
+    hash
+}
+
+/// Nombre de bits différents entre deux empreintes (0 : identiques visuellement).
+pub fn distance(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
+}
+
+/// Écart maximal entre deux photos consécutives d'une rafale, en secondes.
+pub const BURST_MAX_GAP_SECS: f64 = 1.5;
+/// Différence visuelle maximale (bits sur 64) entre deux photos consécutives d'une rafale.
+pub const BURST_MAX_DISTANCE: u32 = 14;
+
+/// Ce qu'il faut savoir d'une photo pour la ranger dans une rafale.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BurstCandidate {
+    pub id: String,
+    /// Heure de prise de vue en secondes (avec la fraction), si l'appareil l'a notée.
+    pub taken: Option<f64>,
+    pub dhash: u64,
+    pub sharpness: f64,
+    pub eyes_closed: bool,
+}
+
+/// Une rafale : des photos prises à quelques instants et visuellement proches, avec la
+/// meilleure suggérée (la plus nette, yeux ouverts d'abord). Simple suggestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Burst {
+    pub members: Vec<String>,
+    pub best: String,
+}
+
+/// Regroupe les rafales (au moins deux photos) dans l'ordre de prise de vue.
+pub fn bursts(mut photos: Vec<BurstCandidate>) -> Vec<Burst> {
+    photos.retain(|p| p.taken.is_some());
+    photos.sort_by(|a, b| a.taken.unwrap_or(0.0).total_cmp(&b.taken.unwrap_or(0.0)));
+    let mut groups: Vec<Vec<BurstCandidate>> = Vec::new();
+    for photo in photos {
+        let joins = groups.last().and_then(|g| g.last()).is_some_and(|last| {
+            photo.taken.unwrap_or(0.0) - last.taken.unwrap_or(0.0) <= BURST_MAX_GAP_SECS
+                && distance(photo.dhash, last.dhash) <= BURST_MAX_DISTANCE
+        });
+        match groups.last_mut() {
+            Some(group) if joins => group.push(photo),
+            _ => groups.push(vec![photo]),
+        }
+    }
+    groups
+        .into_iter()
+        .filter(|g| g.len() >= 2)
+        .map(|group| {
+            let best = group
+                .iter()
+                .max_by(|a, b| {
+                    (!a.eyes_closed, a.sharpness)
+                        .partial_cmp(&(!b.eyes_closed, b.sharpness))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|p| p.id.clone())
+                .unwrap_or_default();
+            Burst {
+                members: group.into_iter().map(|p| p.id).collect(),
+                best,
+            }
+        })
+        .collect()
+}
+
+/// « AAAA:MM:JJ HH:MM:SS » + fraction (EXIF) → secondes depuis 1970 (heure de l'appareil,
+/// sans fuseau : seules les différences comptent).
+pub fn exif_seconds(taken: &str, subsec: Option<&str>) -> Option<f64> {
+    let digits: Vec<i64> = taken
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    let [year, month, day, hour, minute, second] = digits.get(..6)?.try_into().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Jours depuis 1970 (algorithme civil de H. Hinnant, comme `exec::civil_date` à l'envers).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let fraction = subsec
+        .and_then(|s| format!("0.{}", s.trim()).parse::<f64>().ok())
+        .unwrap_or(0.0);
+    Some((days * 86_400 + hour * 3600 + minute * 60 + second) as f64 + fraction)
+}
+
+// --- P9 : exposition ------------------------------------------------------------------------
+
+/// Part de pixels cramés (≥ 250) ou bouchés (≤ 5), et histogramme réduit à 64 classes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Exposure {
+    /// Part (0..1) des pixels à 250 ou plus.
+    pub clipped_high: f64,
+    /// Part (0..1) des pixels à 5 ou moins.
+    pub clipped_low: f64,
+    /// Histogramme de la luminosité, 64 classes, en part (0..1) des pixels.
+    pub histogram: Vec<f64>,
+}
+
+/// Au-delà de cette part de pixels à 250 ou plus : « possiblement cramée ».
+pub const DEFAULT_HIGHLIGHT_LIMIT: f64 = 0.02;
+/// Au-delà de cette part de pixels à 5 ou moins : « possiblement bouchée ».
+pub const DEFAULT_SHADOW_LIMIT: f64 = 0.05;
+
+pub fn exposure(img: &Gray) -> Exposure {
+    let total = img.pixels.len().max(1) as f64;
+    let mut bins = [0usize; 64];
+    let (mut high, mut low) = (0usize, 0usize);
+    for &p in &img.pixels {
+        bins[usize::from(p) / 4] += 1;
+        high += usize::from(p >= 250);
+        low += usize::from(p <= 5);
+    }
+    Exposure {
+        clipped_high: high as f64 / total,
+        clipped_low: low as f64 / total,
+        histogram: bins.iter().map(|&b| b as f64 / total).collect(),
+    }
+}
+
+// --- P10 : yeux fermés ------------------------------------------------------------------------
+
+/// Ouverture d'un œil : hauteur / largeur de son contour, en pixels (un œil ouvert ≈ 0,3,
+/// fermé ≈ 0,1). `None` si le contour est trop petit pour juger.
+pub fn eye_openness(points: &[(f64, f64)], width: usize, height: usize) -> Option<f64> {
+    if points.len() < 4 {
+        return None;
+    }
+    let xs = points.iter().map(|p| p.0 * width as f64);
+    let ys = points.iter().map(|p| p.1 * height as f64);
+    let (x0, x1) = xs.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+    let (y0, y1) = ys.fold((f64::MAX, f64::MIN), |(a, b), y| (a.min(y), b.max(y)));
+    let eye_width = x1 - x0;
+    if eye_width < 6.0 {
+        return None;
+    }
+    Some((y1 - y0) / eye_width)
+}
+
+/// Sous cette ouverture (les deux yeux), un visage a « les yeux fermés ? ».
+pub const DEFAULT_CLOSED_EYES: f64 = 0.16;
+
+/// Vrai si l'un des visages assez grands a les deux yeux fermés.
+pub fn eyes_closed(faces: &[FaceBox], width: usize, height: usize) -> bool {
+    faces.iter().any(|face| {
+        match (
+            eye_openness(&face.left_eye, width, height),
+            eye_openness(&face.right_eye, width, height),
+        ) {
+            (Some(left), Some(right)) => left < DEFAULT_CLOSED_EYES && right < DEFAULT_CLOSED_EYES,
+            _ => false,
+        }
+    })
+}
+
+/// Ce que l'analyse a trouvé sur une photo. Ce ne sont que des suggestions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Analysis {
     /// Taille de l'image analysée (la zone de netteté y est exprimée en pixels).
@@ -235,15 +428,31 @@ pub struct Analysis {
     pub sharpness: Sharpness,
     /// Nombre de visages détectés.
     pub faces: usize,
+    /// Empreinte visuelle (rafales, P8).
+    #[serde(default)]
+    pub dhash: u64,
+    /// Heure de prise de vue en secondes, avec la fraction (rafales, P8).
+    #[serde(default)]
+    pub taken: Option<f64>,
+    /// Exposition (P9).
+    #[serde(default)]
+    pub exposure: Option<Exposure>,
+    /// Yeux fermés sur un visage (P10).
+    #[serde(default)]
+    pub eyes_closed: bool,
 }
 
-/// Analyse un aperçu JPEG (P7 : netteté sur les yeux, le visage ou la zone la plus nette).
-pub fn analyze(jpeg: &[u8], faces: &[FaceBox]) -> Result<Analysis, String> {
+/// Analyse un aperçu JPEG : netteté (P7), empreinte (P8), exposition (P9), yeux (P10).
+pub fn analyze(jpeg: &[u8], faces: &[FaceBox], taken: Option<f64>) -> Result<Analysis, String> {
     let gray = decode_gray(jpeg)?;
     Ok(Analysis {
         width: gray.width,
         height: gray.height,
         sharpness: sharpness(&gray, faces),
         faces: faces.len(),
+        dhash: dhash(&gray),
+        taken,
+        exposure: Some(exposure(&gray)),
+        eyes_closed: eyes_closed(faces, gray.width, gray.height),
     })
 }

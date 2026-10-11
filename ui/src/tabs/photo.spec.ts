@@ -427,7 +427,17 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     expect(target.querySelectorAll(".compare .view")).toHaveLength(2);
   });
 
-  const ANALYSIS = (score: number, zone = "Face") => ({ width: 1024, height: 683, sharpness: { score, zone, rect: { x: 400, y: 200, w: 200, h: 200 } }, faces: zone === "Detailed" ? 0 : 1 });
+  const ANALYSIS = (score: number, zone = "Face", extra: object = {}) => ({
+    width: 1024,
+    height: 683,
+    sharpness: { score, zone, rect: { x: 400, y: 200, w: 200, h: 200 } },
+    faces: zone === "Detailed" ? 0 : 1,
+    dhash: 0,
+    taken: null,
+    exposure: { clipped_high: 0, clipped_low: 0, histogram: Array(64).fill(1 / 64) },
+    eyes_closed: false,
+    ...extra,
+  });
 
   // Scenarios: Photo vraiment floue ; Jamais de rejet automatique
   it("P7 : l'analyse signale une photo possiblement floue, avec sa raison, sans rien rejeter", async () => {
@@ -438,6 +448,9 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
       if (command === "photo_analyze")
         return {
           blur_threshold: 15,
+          highlight_limit: 0.02,
+          shadow_limit: 0.05,
+          bursts: [],
           items: [
             { path: ITEMS[0]?.path, analysis: ANALYSIS(12, "Face") },
             { path: ITEMS[1]?.path, analysis: ANALYSIS(74, "Eyes") },
@@ -466,7 +479,7 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "photo_recent") return [FOLDER];
       if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
-      if (command === "photo_analysis") return { blur_threshold: 15, items: [{ path: ITEMS[0]?.path, analysis: ANALYSIS(22, "Face") }] };
+      if (command === "photo_analysis") return { blur_threshold: 15, highlight_limit: 0.02, shadow_limit: 0.05, bursts: [], items: [{ path: ITEMS[0]?.path, analysis: ANALYSIS(22, "Face") }] };
       if (command === "photo_set_blur_threshold") return 30;
       return null;
     });
@@ -484,6 +497,48 @@ describe("Espace Photographe : lecture rapide d'une séance (P4)", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("photo_set_blur_threshold", { threshold: 30 });
     expect(target.querySelectorAll(".blur")).toHaveLength(1);
+  });
+
+  it("P8 à P10 : rafale avec la meilleure suggérée, yeux fermés, exposition et histogramme", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "photo_recent") return [FOLDER];
+      if (command === "photo_library") return { folder: FOLDER, items: ITEMS };
+      if (command === "photo_analysis")
+        return {
+          blur_threshold: 15,
+          highlight_limit: 0.02,
+          shadow_limit: 0.05,
+          bursts: [{ members: [ITEMS[0]?.path, ITEMS[1]?.path], best: ITEMS[1]?.path }],
+          items: [
+            { path: ITEMS[0]?.path, analysis: ANALYSIS(60, "Eyes", { eyes_closed: true, exposure: { clipped_high: 0.031, clipped_low: 0, histogram: Array(64).fill(1 / 64) } }) },
+            { path: ITEMS[1]?.path, analysis: ANALYSIS(90, "Eyes") },
+          ],
+        };
+      if (command === "photo_info") return INFO;
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PhotoLibrary, { target });
+    await settle();
+    button(target, "2026-10-11 Mariage").click();
+    await settle();
+    expect(target.querySelector(".best")?.textContent).toBe("meilleure");
+    expect(target.textContent).toContain("yeux fermés ?");
+    expect(target.textContent).toContain("exposition ?");
+    target.querySelector<HTMLButtonElement>(".tile")?.click();
+    await settle();
+    expect(target.textContent).toContain("Rafale de 2 photos ; la meilleure : DSC00002.ARW");
+    expect(target.textContent).toMatch(/Possiblement cramée : 3,1 % de pixels à 250 ou plus \(seuil 2 %\)/);
+    expect(target.querySelector("svg.histogram")?.querySelectorAll("rect")).toHaveLength(64);
+    // Les suggestions ne touchent à aucune marque.
+    expect(invoke).not.toHaveBeenCalledWith("photo_mark", expect.anything());
+    button(target, "Rafales").click();
+    await settle();
+    expect(target.querySelectorAll(".tile")).toHaveLength(2);
+    button(target, "Yeux fermés").click();
+    await settle();
+    expect(target.querySelectorAll(".tile")).toHaveLength(1);
   });
 
   it("choisir une photo affiche ce que l'appareil a noté", async () => {

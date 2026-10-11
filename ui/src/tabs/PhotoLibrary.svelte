@@ -8,7 +8,9 @@
      P6 : une paire RAW + JPEG est une seule photo ; ses deux fichiers sont marqués ensemble.
      P7 : « Analyser » mesure la netteté (sur les yeux, le visage ou la zone la plus nette) ;
      sous le seuil, la photo est « possiblement floue », avec la raison. Simple suggestion :
-     rien n'est rejeté ni déplacé. La loupe se centre sur la zone mesurée. */
+     rien n'est rejeté ni déplacé. La loupe se centre sur la zone mesurée.
+     P8 : rafales (photos proches dans le temps et à l'image), la meilleure suggérée.
+     P9 : exposition, avec l'histogramme ; P10 : « yeux fermés ? ». Toujours des suggestions. */
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -24,14 +26,15 @@
     pickFolder,
     type Analysis,
     type Library,
+    type SessionAnalysis,
     type Mark,
     type MediaItem,
     type PhotoInfo,
   } from "../lib/api";
-  import { pl, t, tb } from "../lib/i18n.svelte";
+  import { i18n, pl, t, tb } from "../lib/i18n.svelte";
   import { tilde } from "../lib/places.svelte";
 
-  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label" | "blurry";
+  type FilterId = "all" | "keep" | "reject" | "undecided" | "stars" | "label" | "blurry" | "burst" | "eyes" | "exposure";
 
   let recent = $state<string[]>([]);
   let library = $state<Library | null>(null);
@@ -53,6 +56,8 @@
   let generation = 0;
   const analyses = new SvelteMap<string, Analysis>();
   let threshold = $state(15);
+  let limits = $state({ high: 0.02, low: 0.05 });
+  const burstOf = new SvelteMap<string, { size: number; best: string }>();
   let analyzing = $state<{ done: number; total: number } | null>(null);
   const unlisten = listen<{ done: number; total: number }>("photo-analyse", (event) => (analyzing = event.payload));
   onDestroy(() => {
@@ -67,12 +72,28 @@
   const why = (a: Analysis) =>
     t("score de netteté {s}, seuil {t}, zone : {z}", { s: Math.round(a.sharpness.score), t: threshold, z: t(ZONES[a.sharpness.zone]) });
 
-  function keepAnalyses(result: { blur_threshold: number; items: { path: string; analysis: Analysis }[] } | null) {
+  function keepAnalyses(result: SessionAnalysis | null) {
     if (!result) return;
     threshold = result.blur_threshold;
+    limits = { high: result.highlight_limit, low: result.shadow_limit };
     analyses.clear();
     for (const { path, analysis } of result.items) analyses.set(path, analysis);
+    burstOf.clear();
+    for (const burst of result.bursts ?? []) for (const member of burst.members) burstOf.set(member, { size: burst.members.length, best: burst.best });
   }
+
+  const percent = (part: number) =>
+    `${(part * 100).toLocaleString(i18n.lang === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 1 })} %`;
+  const exposureNote = (path: string): string | null => {
+    const e = analyses.get(path)?.exposure;
+    if (!e) return null;
+    if (e.clipped_high > limits.high)
+      return t("Possiblement cramée : {p} de pixels à 250 ou plus (seuil {s})", { p: percent(e.clipped_high), s: percent(limits.high) });
+    if (e.clipped_low > limits.low)
+      return t("Possiblement bouchée : {p} de pixels à 5 ou moins (seuil {s})", { p: percent(e.clipped_low), s: percent(limits.low) });
+    return null;
+  };
+  const bestName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
   async function analyze() {
     if (!library) return;
@@ -120,6 +141,12 @@
         return m.label === label;
       case "blurry":
         return blurry(item.path);
+      case "burst":
+        return burstOf.has(item.path);
+      case "eyes":
+        return !!analyses.get(item.path)?.eyes_closed;
+      case "exposure":
+        return !!exposureNote(item.path);
       default:
         return true;
     }
@@ -312,6 +339,9 @@
         {#each LABELS as [id, text] (id)}<option value={id}>{t(text)}</option>{/each}
       </select>
       <button class="chip" class:active={filter === "blurry"} onclick={() => ((filter = "blurry"), (current = 0))}>{t("Possiblement floues")}</button>
+      <button class="chip" class:active={filter === "burst"} onclick={() => ((filter = "burst"), (current = 0))}>{t("Rafales")}</button>
+      <button class="chip" class:active={filter === "eyes"} onclick={() => ((filter = "eyes"), (current = 0))}>{t("Yeux fermés")}</button>
+      <button class="chip" class:active={filter === "exposure"} onclick={() => ((filter = "exposure"), (current = 0))}>{t("Exposition")}</button>
       <label class="check small"><input type="checkbox" bind:checked={advance} /> {t("Avancer après P ou X")}</label>
     </div>
     <div class="filters">
@@ -359,6 +389,9 @@
                   {#if photo.mark.stars}<span class="stars">{"★".repeat(photo.mark.stars)}</span>{/if}
                   {#if photo.mark.label}<span class="dot label-{photo.mark.label.toLowerCase()}" title={labelName(photo.mark.label)}></span>{/if}
                   {#if blurry(photo.path)}<span class="blur" title={why(analyses.get(photo.path) as Analysis)}>{t("floue ?")}</span>{/if}
+                  {#if analyses.get(photo.path)?.eyes_closed}<span class="blur">{t("yeux fermés ?")}</span>{/if}
+                  {#if exposureNote(photo.path)}<span class="blur" title={exposureNote(photo.path)}>{t("exposition ?")}</span>{/if}
+                  {#if burstOf.get(photo.path)?.best === photo.path}<span class="best" title={t("Meilleure de la rafale")}>{t("meilleure")}</span>{:else if burstOf.has(photo.path)}<span class="muted">{t("rafale")}</span>{/if}
                 </span>
               </span>
             </button>
@@ -378,6 +411,19 @@
           {@const a = analyses.get(item.path) as Analysis}
           <span class:blur-text={blurry(item.path)}>{blurry(item.path) ? t("Possiblement floue : {why}", { why: why(a) }) : t("Nette : {why}", { why: why(a) })}</span>
           {#if a.faces}<span class="muted">{pl(a.faces, "visage")}</span>{/if}
+          {#if a.eyes_closed}<span class="blur-text">{t("Yeux fermés ? Sur au moins un visage, les deux yeux semblent fermés.")}</span>{/if}
+          {#if exposureNote(item.path)}<span class="blur-text">{exposureNote(item.path)}</span>{/if}
+          {#if burstOf.get(item.path)}
+            {@const burst = burstOf.get(item.path) as { size: number; best: string }}
+            <span>{t("Rafale de {n} photos ; la meilleure : {best}", { n: burst.size, best: bestName(burst.best) })}</span>
+          {/if}
+          {#if a.exposure}
+            <svg class="histogram" viewBox="0 0 64 20" preserveAspectRatio="none" role="img" aria-label={t("Histogramme")}>
+              {#each a.exposure.histogram as part, i (i)}
+                <rect x={i} width="1" y={20 - Math.min(20, part * 400)} height={Math.min(20, part * 400)} />
+              {/each}
+            </svg>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -536,6 +582,18 @@
   .blur {
     color: var(--color-danger);
     font-size: 0.7rem;
+  }
+  .best {
+    color: var(--color-accent);
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+  .histogram {
+    width: 8rem;
+    height: 2rem;
+    fill: var(--color-ink-2);
+    background: var(--color-paper-3);
+    border-radius: 3px;
   }
   .blur-text {
     color: var(--color-danger);

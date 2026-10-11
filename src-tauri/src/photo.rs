@@ -888,21 +888,43 @@ pub struct AnalysisDto {
     analysis: Analysis,
 }
 
-/// Résultat de l'analyse d'une séance, avec le seuil de flou choisi.
+/// Résultat de l'analyse d'une séance : par photo, plus les rafales et les seuils.
 #[derive(Debug, Serialize)]
 pub struct SessionAnalysis {
     blur_threshold: f64,
+    /// Part de pixels cramés (≥ 250) au-delà de laquelle une photo est signalée.
+    highlight_limit: f64,
+    /// Part de pixels bouchés (≤ 5) au-delà de laquelle une photo est signalée.
+    shadow_limit: f64,
     items: Vec<AnalysisDto>,
+    /// Rafales (P8), avec la meilleure suggérée.
+    bursts: Vec<quality::Burst>,
 }
 
 fn session_analysis(state: &AppState, key: &DataKey, folder: &str) -> SessionAnalysis {
+    let items: Vec<AnalysisDto> = read_analyses(state, key, folder)
+        .items
+        .into_iter()
+        .map(|(path, (_, analysis))| AnalysisDto { path, analysis })
+        .collect();
+    let bursts = quality::bursts(
+        items
+            .iter()
+            .map(|i| quality::BurstCandidate {
+                id: i.path.clone(),
+                taken: i.analysis.taken,
+                dhash: i.analysis.dhash,
+                sharpness: i.analysis.sharpness.score,
+                eyes_closed: i.analysis.eyes_closed,
+            })
+            .collect(),
+    );
     SessionAnalysis {
         blur_threshold: read_settings(state, key).blur_threshold,
-        items: read_analyses(state, key, folder)
-            .items
-            .into_iter()
-            .map(|(path, (_, analysis))| AnalysisDto { path, analysis })
-            .collect(),
+        highlight_limit: quality::DEFAULT_HIGHLIGHT_LIMIT,
+        shadow_limit: quality::DEFAULT_SHADOW_LIMIT,
+        items,
+        bursts,
     }
 }
 
@@ -933,7 +955,10 @@ fn analyze_one(path: &std::path::Path) -> Result<Analysis, String> {
             right_eye: f.right_eye,
         })
         .collect();
-    quality::analyze(&jpeg, &faces)
+    let taken = organizer_media::photo_info(path)
+        .ok()
+        .and_then(|info| quality::exif_seconds(info.taken.as_deref()?, info.subsec.as_deref()));
+    quality::analyze(&jpeg, &faces, taken)
 }
 
 /// Analyse toutes les photos d'une séance (celles déjà analysées et inchangées sont gardées).

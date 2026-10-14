@@ -36,11 +36,9 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
 - **Faire le ménage**, avec des suggestions trouvées toutes seules : doublons, dossiers
   oubliés, dossiers vides, documents sensibles (RIB, pièces d'identité…), espace disque.
 - **Espace Photographe**, protégé par mot de passe (règles d'utilisation d'abord) : import
-  vérifié depuis la carte SD, tri au clavier comme Lightroom (P, X, 1-5, 6-9, loupe,
-  comparaison), paires RAW + JPEG, suggestions locales (flou, rafales, yeux fermés,
-  exposition, clips courts), notes en XMP, rejetées rangées, export sans GPS, vérification
-  des sauvegardes. Caches et analyses chiffrés ; aucune photo n'est envoyée en ligne.
-  Détails : [docs/SPEC-photo.md](docs/SPEC-photo.md), plan : [docs/PLAN.md](docs/PLAN.md) §10.
+  vérifié depuis la carte SD (copie relue, carte jamais modifiée) et vérification que chaque
+  séance existe aussi dans tes sauvegardes. Réglages et index chiffrés ; rien n'est envoyé en
+  ligne. Détails : [docs/SPEC-photo.md](docs/SPEC-photo.md), plan : [docs/PLAN.md](docs/PLAN.md) §10.
 - **Mon Mac** : températures, charge, batterie, ventilateur automatique ou manuel.
 - **Réglages** : apparence (thème, couleur, police, taille), règles apprises, bilan,
   confidentialité (« Effacer mes données »).

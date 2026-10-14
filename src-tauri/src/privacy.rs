@@ -98,15 +98,10 @@ fn overview(state: &AppState) -> PrivacyDto {
             "photo/imports.jsonl",
             "Espace Photographe : journal des imports (date, carte, dossiers créés, nombres)",
         ),
-        file_item(
-            state,
-            "photo/xmp-journal.jsonl",
-            "Espace Photographe : contenu des XMP avant chaque écriture, pour annuler",
-        ),
         folder_item(
             state,
             "photo/coffre",
-            "Espace Photographe : coffre chiffré (réglages, et plus tard miniatures et analyses)",
+            "Espace Photographe : coffre chiffré (réglages, emplacements de sauvegarde, index des imports)",
         ),
     ];
     let store = state.key_store();
@@ -222,7 +217,6 @@ pub fn erase_my_data(
         "apprentissage.json",
         "photo/regles.json",
         "photo/imports.jsonl",
-        "photo/xmp-journal.jsonl",
     ] {
         let path = state.data_dir.join(file);
         if path.exists() {

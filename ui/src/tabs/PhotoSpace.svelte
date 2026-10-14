@@ -21,7 +21,6 @@
   import { RULES_VERSION } from "../lib/photoRules";
   import PhotoBackups from "./PhotoBackups.svelte";
   import PhotoImport from "./PhotoImport.svelte";
-  import PhotoLibrary from "./PhotoLibrary.svelte";
   import PhotoRules from "./PhotoRules.svelte";
 
   let { onleave }: { onleave?: () => void } = $props();
@@ -37,8 +36,8 @@
   let confirm = $state("");
   let resetting = $state(false);
   let wait = $state(0);
-  /** Partie de l'espace ouvert : trier les séances, ou importer une carte. */
-  let view = $state<"trier" | "importer" | "sauvegardes">("trier");
+  /** Partie de l'espace ouvert : importer une carte, ou vérifier les sauvegardes. */
+  let view = $state<"importer" | "sauvegardes">("importer");
 
   const chars = $derived([...password].length);
   const canCreate = $derived(!!status && chars >= status.min_chars && password === confirm && !busy);
@@ -181,12 +180,11 @@
       <p class="muted small wide">{t("Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.")}</p>
     </section>
     <div class="views" role="tablist" aria-label={t("Espace Photographe")}>
-      <button role="tab" aria-selected={view === "trier"} class:active={view === "trier"} onclick={() => (view = "trier")}>{t("Trier")}</button>
       <button role="tab" aria-selected={view === "importer"} class:active={view === "importer"} onclick={() => (view = "importer")}>{t("Importer")}</button>
       <button role="tab" aria-selected={view === "sauvegardes"} class:active={view === "sauvegardes"} onclick={() => (view = "sauvegardes")}>{t("Sauvegardes")}</button>
     </div>
     <div class="panel wide-panel" role="tabpanel">
-      {#if view === "importer"}<PhotoImport />{:else if view === "sauvegardes"}<PhotoBackups />{:else}<PhotoLibrary />{/if}
+      {#if view === "sauvegardes"}<PhotoBackups />{:else}<PhotoImport />{/if}
     </div>
   {/if}
 

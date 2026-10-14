@@ -1,5 +1,5 @@
 //! Coffre chiffré de l'Espace Photographe : tout ce que l'espace écrit sur le disque
-//! (réglages, puis miniatures, aperçus, scores, séances) passe par ici, chiffré avec la clé
+//! (réglages, emplacements de sauvegarde, index des imports) passe par ici, chiffré avec la clé
 //! de données (XChaCha20-Poly1305, nonce aléatoire de 24 octets en tête de chaque fichier).
 
 use std::path::{Path, PathBuf};
@@ -79,18 +79,6 @@ impl<'a> Vault<'a> {
         std::fs::create_dir_all(&self.dir).map_err(|e| LockError::Io(e.to_string()))?;
         let sealed = seal(self.key.bytes(), plain)?;
         std::fs::write(path, sealed).map_err(|e| LockError::Io(e.to_string()))
-    }
-
-    /// Nom de fichier du coffre pour un élément (`id` : chemin, taille, date…) : une
-    /// empreinte BLAKE3 **avec clé**, dérivée de la clé de données. Le même élément a toujours
-    /// le même nom, mais le nom ne révèle rien (ni le chemin ni le nom de la photo).
-    pub fn name_for(&self, prefix: &str, id: &str) -> String {
-        let key = blake3::derive_key(
-            "organizer espace photographe noms du coffre v1",
-            self.key.bytes(),
-        );
-        let hash = blake3::keyed_hash(&key, id.as_bytes());
-        format!("{prefix}-{}", &hash.to_hex()[..40])
     }
 
     /// Lit et déchiffre `name` ; `None` s'il n'existe pas, s'il a été vidé (réinitialisation)

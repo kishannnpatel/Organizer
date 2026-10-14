@@ -712,7 +712,14 @@ vérifiable ») ; 2 minutes au plus ; alerte « Cette séance n'existe qu'à un 
 Onglet « Sauvegardes » de l'espace. Les journaux de l'espace (`imports.jsonl`,
 `xmp-journal.jsonl`) sont listés et vidés par Confidentialité.
 
-**Les 15 incréments du plan sont faits.** Restent à vérifier sur ta machine, avec tes
+**Retrait du tri (2026-10-14, à ta demande).** Tout ce qui servait au tri des photos et des
+vidéos a été retiré de l'app : P4 à P14 (lecture des aperçus, tri au clavier, paires,
+netteté, rafales, exposition, yeux fermés, XMP, vidéos, séances et rejetées, export). Le
+crate `crates/media` (ImageIO, Vision, AVFoundation) et `zune-jpeg` ne sont plus des
+dépendances. Restent : P1 (règles), P2 (mot de passe, coffre, verrouillage), P3 (import
+vérifié) et P15 (sauvegardes). Les paragraphes P4 à P14 ci-dessus restent comme historique.
+
+Avant le retrait : **les 15 incréments du plan étaient faits.** Restent à vérifier sur ta machine, avec tes
 vraies photos : la vitesse d'import sur une vraie carte, la justesse du flou et des yeux
 fermés sur tes séances, et la compatibilité des XMP avec ton logiciel ❓.
 

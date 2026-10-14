@@ -1,3 +1,5 @@
+# 2026-10-14 : le tri (flou, rafales, paires RAW + JPEG, XMP, lots de suggestions) a été
+# retiré de l'app ; ces scénarios-là ne sont plus couverts par des tests.
 Feature: Espace Photographe
 
   Scenario: Les règles s'affichent avant le mot de passe

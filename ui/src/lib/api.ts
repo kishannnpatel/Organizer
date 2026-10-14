@@ -466,85 +466,8 @@ export const photoImportPlan = (source: string, session: string) =>
 export const photoImportRun = (source: string, session: string) =>
   call<ImportReport>("photo_import_run", { source, session, utcOffsetMinutes: utcOffsetMinutes() });
 
-/** Marques de tri d'une photo (gardées chiffrées, puis écrites en XMP). */
-export interface Mark {
-  choice: "Undecided" | "Keep" | "Reject";
-  stars: number;
-  label: "Red" | "Yellow" | "Green" | "Blue" | null;
-}
-/** Une photo de la séance : un fichier, ou une paire RAW + JPEG (`members`) traitée comme un tout. */
-export interface MediaItem {
-  path: string;
-  name: string;
-  kind: "Raw" | "Image" | "Video";
-  size: number;
-  modified: number;
-  members: string[];
-  mark: Mark;
-}
-export interface Library {
-  folder: string;
-  items: MediaItem[];
-  /** Séances détectées (plus de 2 h sans photo = nouvelle séance) : chemins des photos. */
-  sessions: string[][];
-}
-/** Ce que l'appareil a noté à la prise de vue. */
-export interface PhotoInfo {
-  width: number | null;
-  height: number | null;
-  taken: string | null;
-  camera: string | null;
-  lens: string | null;
-  iso: number | null;
-  exposure: string | null;
-  f_number: number | null;
-  focal_mm: number | null;
-}
+/** Séances importées ou ouvertes récemment (pour choisir laquelle vérifier). */
 export const photoRecent = () => call<string[]>("photo_recent");
-export const photoLibrary = (folder: string) => call<Library>("photo_library", { folder });
-/** Aperçu `data:` (miniature « mini » ou grande image « grand »), mis en cache chiffré. */
-export const photoPreview = (path: string, size: "mini" | "grand") => call<string>("photo_preview", { path, size });
-export const photoInfo = (path: string) => call<PhotoInfo>("photo_info", { path });
-/** Analyse d'une photo : suggestions seulement, jamais de rejet automatique. */
-export interface Analysis {
-  width: number;
-  height: number;
-  sharpness: { score: number; zone: "Eyes" | "Face" | "Detailed"; rect: { x: number; y: number; w: number; h: number } };
-  faces: number;
-  dhash: number;
-  taken: number | null;
-  /** Part des pixels cramés (≥ 250) ou bouchés (≤ 5), et histogramme en 64 classes. */
-  exposure: { clipped_high: number; clipped_low: number; histogram: number[] } | null;
-  eyes_closed: boolean;
-}
-export interface SessionAnalysis {
-  blur_threshold: number;
-  highlight_limit: number;
-  shadow_limit: number;
-  items: { path: string; analysis: Analysis }[];
-  /** Rafales : photos proches dans le temps et à l'image, avec la meilleure suggérée. */
-  bursts: { members: string[]; best: string }[];
-  /** Vidéos : durée, résolution, cadence et format, par chemin. */
-  videos: Record<string, VideoMeta>;
-  short_clip_secs: number;
-  video_duplicates: string[][];
-}
-export interface VideoMeta {
-  duration_secs: number | null;
-  width: number | null;
-  height: number | null;
-  fps: number | null;
-  codec: string | null;
-}
-/** Quatre images d'une vidéo pour l'aperçu au survol (cache chiffré). */
-export const photoVideoFrames = (path: string) => call<string[]>("photo_video_frames", { path });
-/** Rejets suggérés (aperçu, rien ne change) : flou, yeux fermés, clip très court. */
-export const photoSuggestedRejects = (folder: string) => call<{ members: string[]; reasons: string[] }[]>("photo_suggested_rejects", { folder });
-/** Accepte les rejets suggérés en un lot (un « garder » n'est jamais écrasé). */
-export const photoAcceptSuggestions = (folder: string) => call<number>("photo_accept_suggestions", { folder });
-export const photoUndoSuggestions = (folder: string) => call<null>("photo_undo_suggestions", { folder });
-/** Déplacements vers `Rejetées/` (avec JPEG et XMP), à passer ensuite à `act`. */
-export const photoRejectMoves = (folder: string) => call<{ path: string; to: string }[]>("photo_reject_moves", { folder });
 /** Emplacements de sauvegarde déclarés (disque externe, NAS, dossier synchronisé). */
 export const photoBackups = () => call<string[]>("photo_backups");
 export const photoSetBackup = (path: string, present: boolean) => call<string[]>("photo_set_backup", { path, present });
@@ -559,27 +482,3 @@ export interface BackupReport {
   backups: number;
 }
 export const photoBackupCheck = (folder: string) => call<BackupReport>("photo_backup_check", { folder });
-/** Aperçu de l'export : combien de fichiers, et combien ne sont pas des JPEG (GPS gardé). */
-export const photoExportPlan = (folder: string, selection: "kept" | "stars", minStars: number) =>
-  call<{ files: number; bytes: number; not_jpeg: number }>("photo_export_plan", { folder, selection, minStars });
-/** Copie la sélection vers la livraison (copies relues, GPS retiré des JPEG si demandé). */
-export const photoExportRun = (folder: string, selection: "kept" | "stars", minStars: number, dest: string, stripGps: boolean) =>
-  call<{ copied: number; gps_removed: number; gps_kept: number; errors: [string, string][]; dest: string }>("photo_export_run", {
-    folder,
-    selection,
-    minStars,
-    dest,
-    stripGps,
-  });
-export const photoAnalysis = (folder: string) => call<SessionAnalysis>("photo_analysis", { folder });
-/** Analyse la séance (aperçu, visages par Vision, netteté), sur cet ordinateur. */
-export const photoAnalyze = (folder: string) => call<SessionAnalysis>("photo_analyze", { folder });
-export const photoSetBlurThreshold = (threshold: number) => call<number>("photo_set_blur_threshold", { threshold });
-/** Aperçu de l'écriture des notes en XMP (rien n'est écrit). */
-export const photoXmpPlan = (folder: string) => call<{ creates: number; updates: number; files: string[] }>("photo_xmp_plan", { folder });
-/** Écrit les XMP (à côté des photos, jamais dedans) ; l'ancien contenu est noté au journal. */
-export const photoXmpWrite = (folder: string) => call<{ created: number; updated: number; skipped: number }>("photo_xmp_write", { folder });
-/** Annule la dernière écriture XMP (anciens contenus rétablis, fichiers créés à la corbeille). */
-export const photoXmpUndo = () => call<number>("photo_xmp_undo");
-/** Touche de tri (P, X, U, 0-5, 6-9) appliquée à tous les fichiers d'une photo. */
-export const photoMark = (folder: string, members: string[], key: string) => call<Mark>("photo_mark", { folder, members, key });

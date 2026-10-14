@@ -129,6 +129,42 @@ describe("onglets", () => {
     expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).pdf" }], twice: true });
   });
 
+  it("doublons : « Tout désélectionner » puis je coche moi-même la copie à jeter ; « Tout sélectionner » recoche tout", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "duplicates")
+        return {
+          root: "/Users/k",
+          scope: ["Desktop"],
+          complete: true,
+          rows: [
+            { keep: "Downloads/a.pdf", copies: ["Desktop/a (copie).pdf", "Desktop/a (2).pdf"], size: 10 },
+            { keep: "Downloads/b.jpg", copies: ["Desktop/b.jpg"], size: 20 },
+          ],
+        };
+      return DONE;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Duplicates, { target });
+    await settle();
+    expect(target.textContent).toContain("3 sélectionné(s) sur 3");
+    click(target, "Tout désélectionner");
+    await settle();
+    expect(target.textContent).toContain("0 sélectionné(s) sur 3");
+    expect([...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((c) => !c.checked)).toBe(true);
+    target.querySelector<HTMLInputElement>('input[aria-label="Mettre Desktop/b.jpg à la corbeille"]')?.click();
+    await settle();
+    expect(target.textContent).toContain("1 sélectionné(s) sur 3");
+    click(target, "Mettre les copies à la corbeille");
+    await settle();
+    click(target, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/b.jpg" }], twice: false });
+    click(target, "Tout sélectionner");
+    await settle();
+    expect(target.textContent).toContain("3 sélectionné(s) sur 3");
+  });
+
   it("documents sensibles : RIB et autres trouvés seuls, mis à l'abri dans Documents", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "sensitive"
@@ -406,6 +442,30 @@ describe("onglets", () => {
       actions: [{ kind: "trash", path: "Documents/Ancien projet/maquettes" }],
       twice: false,
     });
+  });
+
+  it("dossiers vides : tout désélectionner, puis choisir soi-même ; rien ne part sans sélection", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "empty_folders"
+        ? { root: "/Users/k", complete: true, folders: [{ path: "Desktop/vide", modified: "2024-01" }, { path: "Documents/rien", modified: "2023-05" }] }
+        : DONE,
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(EmptyFolders, { target });
+    await settle();
+    click(target, "Tout désélectionner");
+    await settle();
+    expect(target.textContent).toContain("0 sélectionné(s) sur 2");
+    const trash = [...target.querySelectorAll("button")].find((b) => b.textContent?.includes("Mettre à la corbeille ("));
+    expect(trash?.disabled).toBe(true);
+    target.querySelector<HTMLInputElement>('input[aria-label="Mettre Documents/rien à la corbeille"]')?.click();
+    await settle();
+    click(target, "Mettre à la corbeille (1)");
+    await settle();
+    click(target, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Documents/rien" }], twice: false });
   });
 
   it("dossiers oubliés : le seuil se règle aussi en mois", async () => {

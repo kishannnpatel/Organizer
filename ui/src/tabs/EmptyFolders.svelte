@@ -8,6 +8,7 @@
   import ActOutcome from "./ActOutcome.svelte";
   import ConfirmTrash from "./ConfirmTrash.svelte";
   import ManualTrash from "./ManualTrash.svelte";
+  import SelectAll from "./SelectAll.svelte";
 
   let scan = $state<EmptyScan | null>(null);
   const unchecked = new SvelteSet<string>();
@@ -46,6 +47,11 @@
     if (unchecked.has(path)) unchecked.delete(path);
     else unchecked.add(path);
   }
+
+  /** Tout décocher : rien ne part ; on coche ensuite soi-même les dossiers voulus. */
+  function selectNone() {
+    for (const row of scan?.folders ?? []) unchecked.add(row.path);
+  }
 </script>
 
 <div class="tab">
@@ -66,6 +72,7 @@
     {/if}
     {#if scan.folders.length === 0}<p class="empty">{t("Aucun dossier vide.")}</p>{:else}
       <p class="muted">{pl(scan.folders.length, "dossier vide trouvé", "dossiers vides trouvés")} {t("dans")} <span class="mono">{scan.root}</span></p>
+      <SelectAll selected={chosen.length} total={scan.folders.length} onall={() => unchecked.clear()} onnone={selectNone} disabled={busy} />
       <ul class="cards">
         {#each scan.folders as row (row.path)}
           <li class="card">

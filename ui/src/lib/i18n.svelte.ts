@@ -438,6 +438,11 @@ const EN: Record<string, string> = {
     "Erase the history, reports, rules, AI settings and key? Past organizing can no longer be undone. Your files do not move.",
   "Oui, tout effacer": "Yes, erase everything",
   "Effacer mes données": "Erase my data",
+  // Sélection en un clic (Doublons, Dossiers vides)
+  Sélection: "Selection",
+  "{n} sélectionné(s) sur {total}": "{n} selected out of {total}",
+  "Tout sélectionner": "Select all",
+  "Tout désélectionner": "Deselect all",
   sauvegarde: "backup",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":

@@ -9,6 +9,7 @@
   import ActOutcome from "./ActOutcome.svelte";
   import ConfirmTrash from "./ConfirmTrash.svelte";
   import ScopeBar from "./ScopeBar.svelte";
+  import SelectAll from "./SelectAll.svelte";
 
   let found = $state<Found<DuplicateRow> | null>(null);
   let chosen = $state<string | null>(null);
@@ -17,6 +18,7 @@
   let busy = $state(false);
   let result = $state<ActResult | null>(null);
   const copies = $derived(found ? found.rows.flatMap((g) => g.copies.filter((c) => !kept.has(c))) : []);
+  const allCopies = $derived(found ? found.rows.flatMap((g) => g.copies) : []);
   const wasted = $derived(found ? found.rows.reduce((s, g) => s + g.size * g.copies.filter((c) => !kept.has(c)).length, 0) : 0);
 
   async function analyse(root: string | null = chosen) {
@@ -49,6 +51,11 @@
     if (kept.has(path)) kept.delete(path);
     else kept.add(path);
   }
+
+  /** Tout décocher : rien ne part ; on coche ensuite soi-même ce qu'on veut mettre à la corbeille. */
+  function selectNone() {
+    for (const path of allCopies) kept.add(path);
+  }
 </script>
 
 <div class="tab">
@@ -60,6 +67,7 @@
     {#if !found.complete}<p class="muted small">{t("Recherche arrêtée au bout d'une minute : voici ce qui a été trouvé jusque-là.")}</p>{/if}
     {#if found.rows.length === 0}<p class="empty">{t("Aucun doublon exact.")}</p>{:else}
       <h3>{t("Suggestions : {n} en double", { n: pl(copies.length, "fichier") })} · {t("{s} récupérables (contenu identique octet par octet)", { s: formatSize(wasted) })}</h3>
+      <SelectAll selected={copies.length} total={allCopies.length} onall={() => kept.clear()} onnone={selectNone} disabled={busy} />
       <ul class="cards">
         {#each found.rows as g (g.keep)}
           <li class="card">

@@ -152,32 +152,11 @@ Trois relectures indépendantes ont été lancées sur tout le code ajouté la n
 
 Aucune des trois relectures n'a trouvé de chemin de **perte définitive** de fichier : tout passe par la corbeille et chaque action est rejugée au moment de l'exécution.
 
-### 4.8 Espace Photographe (règles, mot de passe, import, sauvegardes ; le tri a été retiré le 2026-10-14)
+### 4.8 Espace Photographe (retiré)
 
-Ce que le mot de passe de l'espace **protège** : quelqu'un qui ouvre Organizer sur ta
-session et veut parcourir l'espace, et quelqu'un qui lit les fichiers que l'espace crée
-(réglages, emplacements de sauvegarde, index des imports), même copiés dans une sauvegarde
-Time Machine.
-
-Ce qu'il **ne protège pas** (dit dans les règles, n° 5, et dans l'écran du mot de passe) :
-- tes photos et vidéos originales, des fichiers normaux que le Finder ouvre ;
-- le journal des imports (date, carte, dossiers créés) ;
-- un programme malveillant qui tourne sous ta session pendant que l'espace est
-  déverrouillé (il peut lire l'écran ou la mémoire) ;
-- un attaquant root.
-
-La vraie protection de tes photos, c'est une session macOS à ton nom avec un mot de passe,
-et FileVault.
-
-| # | Menace | Parade prévue | Vérification prévue |
-|---|---|---|---|
-| P1 | Données de l'espace lisibles en clair sur le disque | coffre chiffré XChaCha20-Poly1305 (réglages, emplacements de sauvegarde, index des imports) | test : aucun réglage lisible en clair dans le dossier de l'espace |
-| P2 | Mot de passe ou clé retrouvé sur le disque | seuls le sel, les paramètres argon2id et la clé de données **chiffrée** sont écrits ; clé en mémoire seulement, effacée au verrouillage (`zeroize`) | test : aucune clé ni mot de passe dans les fichiers de l'espace |
-| P3 | Essais de mots de passe | en direct : délai progressif ; sur une copie du fichier : argon2id réglé à environ 0,5 s par essai (mesuré) et 12 caractères minimum. Le compteur d'échecs est en clair, donc contournable par une copie : on ne compte que sur argon2id | test : délai appliqué ; paramètres mesurés notés |
-| P4 | Une photo ou une vidéo part vers une IA cloud | aucun module `photo` n'appelle `claude` ni le réseau ; l'espace ne lit les photos que pour les copier et les comparer | relecture |
-| P6 | L'import abîme la carte | la carte est ouverte en lecture seule ; aucune écriture, aucun déplacement, aucune suppression ; « formater » n'existe pas | scénario « Import vérifié » : empreintes de la carte identiques avant et après |
-| P7 | Copie corrompue comptée comme importée | empreinte BLAKE3 de la source comparée à celle de la destination relue ; fichier partiel sous un nom temporaire, jamais compté | test : copie tronquée refusée |
-| P10 | Touch ID donne une fausse impression de sécurité | sans signature Apple, pas de clé liée à la biométrie (plan P-Q1) : Touch ID désactivé ou présenté comme un confort | décision P-Q1 |
+L'Espace Photographe a été retiré de l'app le 2026-10-14 : plus de mot de passe, de coffre,
+d'import de carte ni de vérification des sauvegardes, donc plus aucune des menaces P1 à P13.
+Historique : `docs/PLAN.md` §10.
 
 ## 5. Hors périmètre (assumé)
 

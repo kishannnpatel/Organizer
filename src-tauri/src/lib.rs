@@ -23,7 +23,6 @@ use tauri::Manager;
 
 mod assistant;
 mod fans;
-mod photo;
 mod privacy;
 mod sha256;
 mod watch;
@@ -1291,7 +1290,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(fans::FanState::default())
-        .manage(photo::PhotoState::default())
         .setup(|app| {
             let home = app
                 .path()
@@ -1350,24 +1348,6 @@ pub fn run() {
             privacy::privacy_overview,
             privacy::erase_my_data,
             privacy::export_my_data,
-            photo::photo_rules_status,
-            photo::photo_rules_accept,
-            photo::photo_status,
-            photo::photo_create,
-            photo::photo_unlock,
-            photo::photo_lock,
-            photo::photo_touch,
-            photo::photo_set_auto_lock,
-            photo::photo_reset,
-            photo::photo_cards,
-            photo::photo_import_plan,
-            photo::photo_import_run,
-            photo::photo_import_dest,
-            photo::photo_set_import_dest,
-            photo::photo_recent,
-            photo::photo_backups,
-            photo::photo_set_backup,
-            photo::photo_backup_check,
             fans::fans_read,
             fans::mac_glance,
             fans::fans_set,
@@ -1379,7 +1359,6 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if let tauri::RunEvent::Exit = event {
                 fans::shutdown(handle);
-                photo::lock_now(handle);
             }
         }),
         Err(error) => {

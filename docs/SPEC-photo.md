@@ -4,10 +4,8 @@ Fournie par l'utilisateur le 2026-10-11. Le texte des règles d'utilisation (§2
 **mot pour mot** : aucune phrase n'en est changée sans son accord. Scénarios :
 [`features/photo.feature`](../features/photo.feature). Plan : `docs/PLAN.md` §10.
 
-> **2026-10-14** : le tri des photos et des vidéos (§2.3 à §2.7) a été retiré de l'app à la
-> demande de l'utilisateur. Sont en place : les règles (§2.0), le verrouillage (§2.1), l'import
-> (§2.2) et la vérification des sauvegardes (§2.8). Le reste de ce document est gardé comme
-> référence.
+> **2026-10-14** : l'Espace Photographe a été entièrement retiré de l'app à la demande de
+> l'utilisateur. Cette spécification est gardée comme référence.
 
 ## 2.0 Règles d'utilisation (avant le mot de passe)
 

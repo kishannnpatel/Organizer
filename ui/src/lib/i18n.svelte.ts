@@ -438,115 +438,7 @@ const EN: Record<string, string> = {
     "Erase the history, reports, rules, AI settings and key? Past organizing can no longer be undone. Your files do not move.",
   "Oui, tout effacer": "Yes, erase everything",
   "Effacer mes données": "Erase my data",
-  // Espace Photographe
-  "Photo et vidéo": "Photo and video",
-  "Espace Photographe": "Photographer Space",
-  "Trier, noter et organiser tes photos et tes vidéos, derrière un mot de passe. Tout reste sur ton ordinateur.":
-    "Sort, rate and organize your photos and videos, behind a password. Everything stays on your computer.",
-  "J'ai lu toutes les règles": "I have read all the rules",
-  "Fais défiler le texte jusqu'en bas pour pouvoir accepter.": "Scroll the text to the bottom to be able to accept.",
-  Refuser: "Refuse",
-  "J'ai lu et j'accepte": "I have read and I accept",
-  Fermer: "Close",
-  "Règles d'utilisation": "Terms of use",
-  "Créer le mot de passe de l'espace": "Create the space's password",
-  "Au moins {n} caractères. Il chiffre les miniatures, les analyses et tes séances. Il n'existe aucun moyen de le récupérer si tu l'oublies : garde-le dans un endroit sûr.":
-    "At least {n} characters. It encrypts thumbnails, analyses and your sessions. There is no way to recover it if you forget it: keep it somewhere safe.",
-  "Ce que le mot de passe ne protège pas": "What the password does not protect",
-  "Tes photos restent des fichiers normaux dans leurs dossiers : quelqu'un qui utilise ta session macOS peut les ouvrir dans le Finder. La vraie protection, c'est une session macOS à ton nom avec un mot de passe, et FileVault activé.":
-    "Your photos remain normal files in their folders: someone who uses your macOS session can open them in the Finder. The real protection is a macOS session in your name with a password, and FileVault turned on.",
-  "Les chemins des photos importées ou rejetées restent lisibles dans le journal d'Organizer, qui sert à tout annuler.":
-    "The paths of imported or rejected photos stay readable in Organizer's log, which is used to undo everything.",
-  "Mot de passe": "Password",
-  "Confirme le mot de passe": "Confirm the password",
-  "{n} / {min} caractères": "{n} / {min} characters",
-  "Les deux mots de passe ne sont pas identiques.": "The two passwords are not the same.",
-  "Créer le mot de passe": "Create the password",
-  "Espace verrouillé": "Space locked",
-  "Entre ton mot de passe pour ouvrir l'Espace Photographe.": "Enter your password to open the Photographer Space.",
-  "Trop d'essais ratés : réessaie dans {s} s.": "Too many failed attempts: try again in {s} s.",
-  "Vérification…": "Checking…",
-  Déverrouiller: "Unlock",
-  "Mot de passe oublié ?": "Forgot your password?",
-  "Réinitialiser l'espace": "Reset the space",
-  "Réinitialiser efface le coffre chiffré de l'espace (réglages, miniatures, analyses). Tes photos ne sont jamais touchées. Tu pourras ensuite créer un nouveau mot de passe.":
-    "Resetting erases the space's encrypted vault (settings, thumbnails, analyses). Your photos are never touched. You can then create a new password.",
-  "Oui, réinitialiser l'espace": "Yes, reset the space",
-  "Espace déverrouillé": "Space unlocked",
-  "L'import depuis une carte, le tri au clavier et les suggestions arrivent aux prochaines étapes.":
-    "Importing from a card, keyboard sorting and suggestions come in the next steps.",
-  "Verrouillage automatique après": "Lock automatically after",
-  "{n} min": "{n} min",
-  "Il se verrouille aussi à la mise en veille et à la fermeture d'Organizer.": "It also locks when the Mac sleeps and when Organizer quits.",
-  "Verrouiller maintenant": "Lock now",
-  // Espace Photographe : import
-  Séance: "Session",
-  "Importer depuis une carte": "Import from a card",
-  "Copie, jamais de déplacement : chaque fichier est relu et vérifié par empreinte, et la carte n'est jamais modifiée.":
-    "Copy, never move: every file is read back and verified by checksum, and the card is never modified.",
-  "carte détectée": "card detected",
-  "Préparer l'import": "Prepare the import",
-  "Aucune carte détectée : branche une carte (elle doit contenir un dossier DCIM), ou choisis un dossier.":
-    "No card detected: plug in a card (it must contain a DCIM folder), or choose a folder.",
-  "Nom de la séance": "Session name",
-  "Choisir un dossier source…": "Choose a source folder…",
-  "Destination :": "Destination:",
-  "Changer…": "Change…",
-  "Carte ou dossier à importer": "Card or folder to import",
-  "Dossier où ranger les séances importées": "Folder where imported sessions go",
-  "Aperçu de l'import": "Import preview",
-  "Rien à copier : les {n} fichiers de cette source sont déjà importés.": "Nothing to copy: the {n} files of this source are already imported.",
-  "{n} à copier ({size}) : {raws} RAW, {images} JPEG/HEIC, {videos} vidéos.": "{n} to copy ({size}): {raws} RAW, {images} JPEG/HEIC, {videos} videos.",
-  "{n} déjà importés, ignorés.": "{n} already imported, skipped.",
-  "Dossiers de séance :": "Session folders:",
-  "Copie et vérification : {done} / {total}": "Copying and verifying: {done} / {total}",
-  "Importer {n} fichiers": "Import {n} files",
-  "Ne pas importer": "Don't import",
-  Importer: "Import",
-  // Espace Photographe : sauvegardes (P15)
-  Sauvegardes: "Backups",
-  "Vérifier les sauvegardes": "Check the backups",
-  "Cet espace ne remplace pas une sauvegarde. Garde tes séances importantes à au moins deux endroits : l'app vérifie que chaque original existe, identique, dans tes sauvegardes. Rien n'y est écrit.":
-    "This space does not replace a backup. Keep your important sessions in at least two places: the app checks that each original exists, identical, in your backups. Nothing is written there.",
-  "Emplacements de sauvegarde": "Backup locations",
-  "Aucun emplacement déclaré pour l'instant.": "No location declared yet.",
-  "Ajouter un emplacement…": "Add a location…",
-  "Emplacement de sauvegarde": "Backup location",
-  "Séance à vérifier": "Session to check",
-  "Vérifier cette séance": "Check this session",
-  "Cette séance n'existe qu'à un seul endroit.": "This session exists in only one place.",
-  "{b} originaux sur {n} retrouvés, identiques, dans {s}.": "{b} of {n} originals found, identical, in {s}.",
   sauvegarde: "backup",
-  sauvegardes: "backups",
-  "Seulement ici :": "Only here:",
-  "{n} copies possibles restées dans le cloud, non lues (les lire les téléchargerait).": "{n} possible copies still in the cloud, not read (reading them would download them).",
-  "Vérification arrêtée au bout de 2 minutes : relance-la pour aller plus loin.": "Check stopped after 2 minutes: run it again to go further.",
-  "Photo hors de la séance.": "Photo outside the session.",
-  "{n} copiés et vérifiés ({size}).": "{n} copied and verified ({size}).",
-  erreur: "error",
-  erreurs: "errors",
-  "La carte n'a pas été modifiée. Tu peux la formater dans ton appareil quand tes sauvegardes sont faites.":
-    "The card was not modified. You can format it in your camera once your backups are done.",
-  "Carte ou dossier source introuvable.": "Card or source folder not found.",
-  "la copie relue ne correspond pas à l'original : non comptée": "the copy read back does not match the original: not counted",
-  // Messages du cœur (Espace Photographe)
-  "Mot de passe incorrect.": "Wrong password.",
-  "Accepte d'abord les règles d'utilisation de l'espace.": "Accept the space's terms of use first.",
-  "Espace verrouillé : le Mac s'est mis en veille.": "Space locked: the Mac went to sleep.",
-  "Espace verrouillé après une période d'inactivité.": "Space locked after a period of inactivity.",
-  "Un mot de passe existe déjà pour cet espace.": "A password already exists for this space.",
-  "Le mot de passe doit faire au moins 12 caractères.": "The password must be at least 12 characters long.",
-  "Durée de verrouillage non proposée.": "Lock duration not offered.",
-  "Déverrouille d'abord l'espace.": "Unlock the space first.",
-  "Espace Photographe : ta clé, chiffrée par ton mot de passe (jamais le mot de passe lui-même)":
-    "Photographer Space: your key, encrypted by your password (never the password itself)",
-  "Espace Photographe : nombre d'essais de mot de passe ratés": "Photographer Space: number of failed password attempts",
-  "Espace Photographe : journal des imports (date, carte, dossiers créés, nombres)": "Photographer Space: import log (date, card, folders created, counts)",
-  "Espace Photographe : contenu des XMP avant chaque écriture, pour annuler": "Photographer Space: XMP content before each write, to undo",
-  "Espace Photographe : coffre chiffré (réglages, et plus tard miniatures et analyses)":
-    "Photographer Space: encrypted vault (settings, and later thumbnails and analyses)",
-  "Espace Photographe : version et date d'acceptation des règles d'utilisation":
-    "Photographer Space: version and date the terms of use were accepted",
   // Espace disque
   "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.":
     "Which folders take up space: measured automatically in your home folder; click a folder to see what it contains, or choose another one.",
@@ -654,7 +546,6 @@ const EN_BACKEND: Record<string, string> = {
 
 /** Phrases à trous du cœur (assistant, historique, rapports). */
 const EN_PATTERNS: [RegExp, string][] = [
-  [/^Trop d'essais ratés : réessaie dans (\d+) s\.$/, "Too many failed attempts: try again in $1 s."],
   [/^(\d+) fichiers? contien(?:t|nent) « (.+) » :$/, "$1 file(s) contain “$2”:"],
   [
     /^Je n'ai trouvé « (.+) » dans aucun fichier lisible\. Je lis les textes, CSV, JSON, Word, Excel, PowerPoint et OpenDocument ; les PDF et les images passent par Spotlight sur macOS\./,

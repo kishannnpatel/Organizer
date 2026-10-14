@@ -34,28 +34,6 @@ fn file_item(state: &AppState, file: &str, what: &str) -> StoredItem {
     }
 }
 
-/// Taille totale des fichiers d'un dossier des données de l'app (le coffre photo).
-fn folder_item(state: &AppState, folder: &str, what: &str) -> StoredItem {
-    let bytes = walkdir_size(&state.data_dir.join(folder));
-    StoredItem {
-        name: format!("{folder}/"),
-        what: what.into(),
-        bytes,
-        present: bytes > 0,
-    }
-}
-
-fn walkdir_size(dir: &std::path::Path) -> u64 {
-    std::fs::read_dir(dir).map_or(0, |entries| {
-        entries
-            .filter_map(Result::ok)
-            .filter_map(|e| e.metadata().ok())
-            .filter(std::fs::Metadata::is_file)
-            .map(|m| m.len())
-            .sum()
-    })
-}
-
 fn overview(state: &AppState) -> PrivacyDto {
     let mut items = vec![
         file_item(
@@ -77,31 +55,6 @@ fn overview(state: &AppState) -> PrivacyDto {
             state,
             "assistant.json",
             "le modèle Claude choisi et ton accord d'envoi",
-        ),
-        file_item(
-            state,
-            "photo/regles.json",
-            "Espace Photographe : version et date d'acceptation des règles d'utilisation",
-        ),
-        file_item(
-            state,
-            "photo/verrou.json",
-            "Espace Photographe : ta clé, chiffrée par ton mot de passe (jamais le mot de passe lui-même)",
-        ),
-        file_item(
-            state,
-            "photo/essais.json",
-            "Espace Photographe : nombre d'essais de mot de passe ratés",
-        ),
-        file_item(
-            state,
-            "photo/imports.jsonl",
-            "Espace Photographe : journal des imports (date, carte, dossiers créés, nombres)",
-        ),
-        folder_item(
-            state,
-            "photo/coffre",
-            "Espace Photographe : coffre chiffré (réglages, emplacements de sauvegarde, index des imports)",
         ),
     ];
     let store = state.key_store();
@@ -144,11 +97,6 @@ pub fn export_my_data(state: tauri::State<'_, AppState>, folder: String) -> Resu
         "rapports": json_lines(&read("rapports.jsonl")),
         "apprentissage": object("apprentissage.json"),
         "assistant": object("assistant.json"),
-        "espace_photographe": {
-            "regles_acceptees": object("photo/regles.json"),
-            "mot_de_passe_cree": state.data_dir.join("photo/verrou.json").metadata().is_ok_and(|m| m.len() > 2),
-            "coffre": "chiffré par ton mot de passe : volontairement non exporté",
-        },
         "cle_claude": if state.key_store().load().ok().flatten().is_some() {
             "enregistrée sur cet ordinateur, volontairement non exportée"
         } else {
@@ -189,13 +137,7 @@ pub fn privacy_overview(state: tauri::State<'_, AppState>) -> PrivacyDto {
 /// Efface tout ce que l'application garde : historique (l'annulation des rangements passés
 /// n'est plus possible, les fichiers ne bougent pas), rapports, règles, réglages de l'IA et clé.
 #[tauri::command(async)]
-pub fn erase_my_data(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<PrivacyDto, String> {
-    // L'Espace Photographe est verrouillé et son coffre détruit (aucune photo n'est touchée).
-    crate::photo::lock_now(&app);
-    crate::photo::reset_space(&state)?;
+pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, String> {
     // La clé et l'accord d'abord : même si le journal refuse (rangement inachevé), Claude
     // n'est plus jamais appelé.
     state.key_store().forget()?;
@@ -212,12 +154,7 @@ pub fn erase_my_data(
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in [
-        "rapports.jsonl",
-        "apprentissage.json",
-        "photo/regles.json",
-        "photo/imports.jsonl",
-    ] {
+    for file in ["rapports.jsonl", "apprentissage.json"] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;

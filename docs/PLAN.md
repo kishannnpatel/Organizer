@@ -435,6 +435,12 @@ avant le rendu.
 
 ## 10. Espace Photographe (phase 0 : plan seulement, aucun code)
 
+> **2026-10-14 : l'Espace Photographe a été entièrement retiré de l'app, à ta demande.** Le
+> tri (P4 à P14) l'avait été le même jour, puis le reste (règles, mot de passe et coffre,
+> import, sauvegardes). Plus aucun code `photo` dans le dépôt ; `argon2`, `chacha20poly1305`,
+> `getrandom`, `zeroize` et `blake3` ne sont plus des dépendances. Ce chapitre reste comme
+> historique du plan et des mesures.
+
 Demandé le 2026-10-11. Spécification : `docs/SPEC-photo.md` (règles d'utilisation reprises
 mot pour mot). Scénarios : `features/photo.feature`. Toutes les règles existantes
 s'appliquent sans exception : aperçu avant action, journal écrit avant chaque action,

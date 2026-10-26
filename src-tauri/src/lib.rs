@@ -93,18 +93,23 @@ struct AppState {
     home: String,
 }
 
+/// Règles et exemples appris, lus dans `path` (fichier absent ou vidé = rien d'appris).
+pub(crate) fn read_learning(path: &Path) -> Result<Learning, String> {
+    match std::fs::read_to_string(path) {
+        // Vidé par « Effacer mes données » : rien d'appris.
+        Ok(text) if text.trim().is_empty() => Ok(Learning::default()),
+        Ok(text) => {
+            serde_json::from_str(&text).map_err(|e| format!("apprentissage illisible : {e}"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Learning::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 impl AppState {
     /// Règles et exemples appris (fichier absent = rien d'appris).
     fn learning(&self) -> Result<Learning, String> {
-        match std::fs::read_to_string(&self.learning_path) {
-            // Vidé par « Effacer mes données » : rien d'appris.
-            Ok(text) if text.trim().is_empty() => Ok(Learning::default()),
-            Ok(text) => {
-                serde_json::from_str(&text).map_err(|e| format!("apprentissage illisible : {e}"))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Learning::default()),
-            Err(error) => Err(error.to_string()),
-        }
+        read_learning(&self.learning_path)
     }
 
     fn save_learning(&self, learning: &Learning) -> Result<(), String> {
@@ -1198,7 +1203,8 @@ fn watch_start(
             root.display()
         ));
     }
-    let watcher = watch::start(app, root, rules).map_err(|e| e.to_string())?;
+    let watcher =
+        watch::start(app, root, rules, state.learning_path.clone()).map_err(|e| e.to_string())?;
     *state
         .watcher
         .lock()

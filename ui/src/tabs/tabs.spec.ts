@@ -283,6 +283,28 @@ describe("onglets", () => {
       actions: [{ kind: "move", path: "facture.pdf", to: "Factures/facture.pdf" }],
       twice: false,
     });
+    click(view, "Arrêter la surveillance");
+    await settle();
+  });
+
+  // Bug : en quittant la page, la liste des fichiers arrivés était perdue et la page
+  // affichait « Surveiller ce dossier » alors que la surveillance continuait.
+  it("nouveaux fichiers : changer de page ne perd ni la surveillance ni les fichiers arrivés", async () => {
+    invoke.mockResolvedValue(null);
+    const first = await render(NewFiles);
+    click(first, "Surveiller ce dossier");
+    await settle();
+    unmount(app as ReturnType<typeof mount>);
+    app = undefined;
+    // Un fichier arrive pendant qu'une autre page est affichée.
+    listeners.get("nouveaux-fichiers")?.({ payload: [{ path: "photo.jpg", to: "Images/photo.jpg" }] });
+    const back = await render(NewFiles);
+    expect(back.textContent).toContain("Arrêter la surveillance");
+    expect(back.textContent).toContain("Surveillance active : /tmp/demo");
+    expect(back.textContent).toContain("1 nouveau fichier");
+    click(back, "Arrêter la surveillance");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("watch_stop", undefined);
   });
 
   it("règles : ajout d'une règle et affichage des exemples appris", async () => {

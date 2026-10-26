@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use organizer_core::forbidden::ForbiddenRules;
+use organizer_core::learn::Learning;
 use organizer_core::plan::Category;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -54,8 +55,14 @@ pub fn next_batch(rx: &Receiver<PathBuf>, quiet: Duration) -> Option<Vec<PathBuf
     Some(batch)
 }
 
-/// Fichiers d'un lot à proposer : ordinaires, directement dans `root`, permis.
-pub fn proposals(root: &Path, rules: &ForbiddenRules, batch: &[PathBuf]) -> Vec<NewFile> {
+/// Fichiers d'un lot à proposer : ordinaires, directement dans `root`, permis. La
+/// destination suit les règles de l'utilisateur et ses rangements passés, comme l'aperçu.
+pub fn proposals(
+    root: &Path,
+    rules: &ForbiddenRules,
+    learning: &Learning,
+    batch: &[PathBuf],
+) -> Vec<NewFile> {
     batch
         .iter()
         .filter(|p| p.parent() == Some(root) && is_candidate(p))
@@ -63,8 +70,11 @@ pub fn proposals(root: &Path, rules: &ForbiddenRules, batch: &[PathBuf]) -> Vec<
         .filter(|p| rules.check(&p.to_string_lossy()).is_none())
         .filter_map(|p| {
             let name = p.file_name()?.to_string_lossy().into_owned();
+            let folder = learning
+                .decide(p)
+                .map_or_else(|| Category::of(p).folder_name().to_owned(), |(f, _)| f);
             Some(NewFile {
-                to: format!("{}/{name}", Category::of(p).folder_name()),
+                to: format!("{folder}/{name}"),
                 path: name,
             })
         })
@@ -77,6 +87,7 @@ pub fn start(
     app: AppHandle,
     root: PathBuf,
     rules: ForbiddenRules,
+    learning_path: PathBuf,
 ) -> notify::Result<RecommendedWatcher> {
     let (tx, rx) = mpsc::channel::<PathBuf>();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
@@ -92,7 +103,12 @@ pub fn start(
     watcher.watch(&root, RecursiveMode::NonRecursive)?;
     std::thread::spawn(move || {
         while let Some(batch) = next_batch(&rx, QUIET) {
-            let files = proposals(&root, &rules, &batch);
+            // Relu à chaque lot : une règle ajoutée pendant la surveillance compte tout de suite.
+            let learning = crate::read_learning(&learning_path).unwrap_or_else(|error| {
+                eprintln!("organizer : {error}");
+                Learning::default()
+            });
+            let files = proposals(&root, &rules, &learning, &batch);
             if files.is_empty() {
                 continue;
             }
@@ -168,10 +184,44 @@ mod tests {
             root.join("video.mp4.crdownload"),
         ];
         assert_eq!(
-            proposals(&root, &rules, &batch),
+            proposals(&root, &rules, &Learning::default(), &batch),
             vec![NewFile {
                 path: "facture-octobre.pdf".into(),
                 to: "Factures/facture-octobre.pdf".into()
+            }]
+        );
+        Ok(())
+    }
+
+    // Bug : la surveillance proposait « Documents/ » même quand une règle de l'utilisateur
+    // (« cours » + pdf → Cours IUT) disait autre chose ; l'aperçu, lui, la suivait.
+    #[test]
+    fn new_files_follow_the_user_rules() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::Builder::new()
+            .prefix("organizer-test-")
+            .tempdir()?;
+        let root = dir.path().canonicalize()?;
+        std::fs::write(root.join("cours-reseau.pdf"), "x")?;
+        let rules = ForbiddenRules::new(
+            organizer_core::forbidden::Platform::current(),
+            &organizer_core::forbidden::UserDirs {
+                home: root.to_string_lossy().into_owned(),
+                app_data: None,
+                local_app_data: None,
+                system_root: None,
+            },
+        )?;
+        let mut learning = Learning::default();
+        learning.add_rule(organizer_core::learn::UserRule {
+            name_contains: Some("cours".into()),
+            extension: Some("pdf".into()),
+            folder: "Cours IUT".into(),
+        })?;
+        assert_eq!(
+            proposals(&root, &rules, &learning, &[root.join("cours-reseau.pdf")]),
+            vec![NewFile {
+                path: "cours-reseau.pdf".into(),
+                to: "Cours IUT/cours-reseau.pdf".into()
             }]
         );
         Ok(())

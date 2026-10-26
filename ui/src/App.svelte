@@ -4,7 +4,7 @@
      Parti pris : l'aperçu se lit comme un diff du disque (avant → après).
      Deux espaces bien séparés : les fichiers (menu à gauche, rangé par intention) et le Mac
      (coin en haut à droite, toujours visible, avec la température et le ventilateur en direct). */
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { folderLabel, i18n, pl, setLang, t, tb } from "./lib/i18n.svelte";
   import {
     apply,
@@ -47,7 +47,6 @@
   type PageId =
     | "ranger"
     | "nouveaux"
-    | "demander"
     | "historique"
     | "recherche"
     | "doublons"
@@ -66,7 +65,6 @@
   const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
     ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
-    demander: { title: "Demander à l'IA", lead: "Où est un fichier, quel fichier contient une phrase, où sont tes applications.", folder: true },
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers de tes dossiers habituels ou d'un dossier choisi.", folder: false },
     doublons: { title: "Doublons", lead: "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.", folder: false },
@@ -85,7 +83,7 @@
   /** Menu des fichiers, rangé par intention. */
   const MENU: { label: string; pages: [PageId, string][] }[] = [
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
-    { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
+    { label: "Retrouver", pages: [["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
@@ -227,6 +225,25 @@
   const leftApps = $derived(outcome ? outcome.data.left.filter((l) => l.path.toLowerCase().endsWith(".app")) : []);
   const leftOthers = $derived(outcome ? outcome.data.left.filter((l) => !l.path.toLowerCase().endsWith(".app")) : []);
 
+  // « Demander à l'IA » : une bulle en bas à droite, sur toutes les pages, qui ouvre un panneau
+  // latéral (⌘K). Le panneau reste monté une fois fermé : la conversation est gardée.
+  let askOpen = $state(false);
+  async function openAsk(open: boolean) {
+    askOpen = open;
+    if (open) {
+      await tick();
+      document.querySelector<HTMLInputElement>("#assistant-panel input[type='search']")?.focus();
+    }
+  }
+  function onKey(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openAsk(!askOpen);
+    } else if (e.key === "Escape" && askOpen) {
+      openAsk(false);
+    }
+  }
+
   function flip(set: SvelteSet<number>, index: number) {
     if (set.has(index)) set.delete(index);
     else set.add(index);
@@ -239,6 +256,8 @@
     }
   }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="shell">
   <header class="topbar">
@@ -358,9 +377,7 @@
         <p class="notice danger" role="alert">{tb(error)}</p>
       {/if}
 
-      {#if tab === "demander"}
-        <Assistant {root} />
-      {:else if tab === "historique"}
+      {#if tab === "historique"}
         <HistoryTab />
       {:else if tab === "mac"}
         <MacControl />
@@ -547,6 +564,32 @@
   {/if}
     </main>
   </div>
+
+  <aside id="assistant-panel" class="ask-panel" class:open={askOpen} aria-label={t("Demander à l'IA")} aria-hidden={!askOpen} inert={!askOpen}>
+    <header class="ask-head">
+      <h2>{t("Demander à l'IA")}</h2>
+      <span class="muted small">⌘K</span>
+      <button class="ask-close" onclick={() => openAsk(false)} aria-label={t("Fermer le panneau")}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
+      </button>
+    </header>
+    <Assistant {root} />
+  </aside>
+  {#if !askOpen}
+    <button
+      class="ask-bubble"
+      class:raised={tab === "ranger" && !!current}
+      onclick={() => openAsk(true)}
+      aria-controls="assistant-panel"
+      aria-expanded="false"
+      title={t("Demander à l'IA (⌘K)")}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z" />
+      </svg>
+      <span class="ask-label">{t("Demander à l'IA")}</span>
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -999,6 +1042,94 @@
     align-items: baseline;
     flex-wrap: wrap;
     padding: 0.25rem 0;
+  }
+  /* Bulle « Demander à l'IA » et son panneau latéral. */
+  .ask-bubble {
+    position: fixed;
+    right: clamp(1rem, 2vw, 2rem);
+    bottom: 1.25rem;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1.05rem 0.7rem 0.85rem;
+    border: 1px solid var(--color-accent);
+    border-radius: 999px;
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    font-weight: 500;
+  }
+  .ask-bubble.raised {
+    bottom: 4.75rem;
+  }
+  .ask-bubble svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+  }
+  .ask-bubble:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  .ask-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(26rem, 100vw);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--color-paper);
+    border-left: 1px solid var(--color-rule-2);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition:
+      transform 160ms ease-out,
+      visibility 0s linear 160ms;
+  }
+  .ask-panel.open {
+    transform: none;
+    visibility: visible;
+    transition: transform 160ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ask-panel,
+    .ask-panel.open {
+      transition: none;
+    }
+  }
+  .ask-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .ask-head h2 {
+    font-size: 1.05rem;
+    flex: 1;
+  }
+  .ask-close {
+    display: inline-flex;
+    padding: 0.4rem;
+    background: transparent;
+    border: 1px solid var(--color-rule-2);
+    color: var(--color-ink);
+  }
+  .ask-close svg {
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+  @media (max-width: 640px) {
+    .ask-label {
+      display: none;
+    }
+    .ask-bubble {
+      padding: 0.8rem;
+    }
   }
   @media (max-width: 760px) {
     .layout {

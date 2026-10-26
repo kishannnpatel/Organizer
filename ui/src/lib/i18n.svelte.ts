@@ -510,6 +510,13 @@ const EN: Record<string, string> = {
   "(la plus récente, {d})": "(the newest, {d})",
   "ancienne :": "old:",
   "Mettre les anciennes versions à la corbeille": "Move the old versions to the Trash",
+  "Fermer le panneau": "Close the panel",
+  "Demander à l'IA (⌘K)": "Ask the AI (⌘K)",
+  "Demande-moi où est un fichier, quel fichier contient une phrase, ou où sont tes applications.":
+    "Ask me where a file is, which file contains a sentence, or where your applications are.",
+  "Cherche dans {d}, puis dans l'historique.": "Searches {d}, then the history.",
+  "Cherche dans tes dossiers habituels et dans l'historique.": "Searches your usual folders and the history.",
+  "Effacer la conversation": "Clear the conversation",
   "Ce dossier est vide.": "This folder is empty.",
   "Voir ce qui prend de la place dans {p}": "See what takes up space in {p}",
   caché: "hidden",

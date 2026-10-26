@@ -179,7 +179,8 @@ describe("App", () => {
     button(view, "EN").click();
     await settle();
     expect(view.querySelector("h1")?.textContent).toBe("Organize a folder");
-    expect(view.querySelector('nav[aria-label="Files"]')?.textContent).toContain("Ask the AI");
+    expect(view.querySelector('nav[aria-label="Files"]')?.textContent).toContain("Where are my files");
+    expect(view.querySelector(".ask-bubble")?.textContent).toContain("Ask the AI");
     const input = view.querySelector<HTMLInputElement>("input.path");
     if (!input) throw new Error("champ absent");
     input.value = "/tmp/desordre";
@@ -194,6 +195,37 @@ describe("App", () => {
     await settle();
     expect(view.querySelector("h1")?.textContent).toBe("Ranger un dossier");
     expect(view.textContent).toContain("dépôt git");
+  });
+
+  it("« Demander à l'IA » est une bulle sur toutes les pages : elle ouvre un panneau latéral (⌘K), la conversation reste", async () => {
+    backend({
+      assistant_settings: { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false, key_location: "Trousseau macOS" },
+      ask: { text: "Rien trouvé.", engine: "local", note: null, findings: [] },
+    });
+    const view = await render();
+    const panel = view.querySelector<HTMLElement>("#assistant-panel");
+    expect(panel?.classList.contains("open")).toBe(false);
+    expect(view.querySelector('nav[aria-label="Fichiers"]')?.textContent).not.toContain("Demander à l'IA");
+    button(view, "Demander à l'IA").click();
+    await settle();
+    expect(panel?.classList.contains("open")).toBe(true);
+    expect(view.querySelector(".ask-bubble")).toBeNull();
+    const input = panel?.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("champ de question absent");
+    input.value = "où est mon devis ?";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("ask", { root: null, question: "où est mon devis ?" });
+    // Échap ferme, ⌘K rouvre : la conversation est toujours là.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await settle();
+    expect(panel?.classList.contains("open")).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+    await settle();
+    expect(panel?.classList.contains("open")).toBe(true);
+    expect(panel?.textContent).toContain("où est mon devis ?");
+    expect(panel?.textContent).toContain("Rien trouvé.");
   });
 
   it("ranger : les dossiers habituels encombrés sont suggérés, un clic lance l'aperçu", async () => {

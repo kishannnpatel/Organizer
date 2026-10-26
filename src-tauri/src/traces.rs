@@ -66,6 +66,17 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| e.to_string())
 }
 
+/// Le chemin choisi, avec son dossier sous sa forme réelle (`/var/…` → `/private/var/…`, sans
+/// `..`) : les politiques le comparent au dossier personnel. Le fichier lui-même n'est pas
+/// résolu : un lien reste un lien, et il est refusé.
+fn real(path: &str) -> PathBuf {
+    let path = PathBuf::from(path);
+    match (path.parent().map(Path::canonicalize), path.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        _ => path,
+    }
+}
+
 /// Ce que dit le fichier au-delà de son contenu visible.
 fn inspect(path: &Path, system: &System) -> Result<Vec<String>, String> {
     let format = traces::format(path).ok_or(UNSUPPORTED)?;
@@ -187,7 +198,7 @@ pub(crate) fn inspect_all(
     Ok(paths
         .iter()
         .map(|p| {
-            let path = PathBuf::from(p);
+            let path = real(p);
             let (found, error) = match inspect(&path, system) {
                 Ok(found) => (found, None),
                 Err(error) => (Vec::new(), Some(error)),
@@ -222,7 +233,7 @@ pub(crate) fn clean_all(
     let mut proposals = Vec::new();
     let mut failed = Vec::new();
     for p in paths {
-        let from = PathBuf::from(p);
+        let from = real(p);
         let shown = relative(&home, &from);
         let Ok(meta) = std::fs::symlink_metadata(&from) else {
             failed.push(Item {
@@ -337,10 +348,13 @@ mod tests {
         std::fs::write(&photo, &png)?;
         std::fs::write(home.join("Documents/cv.pdf"), "%PDF auteur")?;
         std::fs::write(home.join("Documents/notes.txt"), "texte")?;
+        // Chemins tels qu'un sélecteur peut les donner : sous macOS, le dossier temporaire est
+        // « /var/… », un lien vers « /private/var/… » (le dossier personnel, lui, est résolu).
         let paths: Vec<String> = ["capture.png", "cv.pdf", "notes.txt"]
             .iter()
             .map(|n| {
-                home.join("Documents")
+                dir.path()
+                    .join("Documents/../Documents")
                     .join(n)
                     .to_string_lossy()
                     .into_owned()

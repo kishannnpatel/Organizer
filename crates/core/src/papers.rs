@@ -240,7 +240,9 @@ fn mrz_expiry(line: &str) -> Option<String> {
         .filter(|b| !b.is_ascii_whitespace())
         .map(|b| b.to_ascii_uppercase())
         .collect();
-    if compact.len() < 15 || !compact.contains(&b'<') {
+    // Une bande MRZ : longue, sans minuscules. Les « < » ne sont pas exigés : la lecture
+    // les manque souvent (« 9001011F3103120**4 »).
+    if compact.len() < 20 || line.chars().any(char::is_lowercase) {
         return None;
     }
     let digit = |b: u8| b.is_ascii_digit();
@@ -294,12 +296,24 @@ pub fn expiry(lines: &[String], kind: Option<PaperKind>) -> Option<Expiry> {
     }
     let folded: Vec<String> = lines.iter().map(|l| fold(l)).collect();
     // Dates d'une ligne après la mention, sinon celles de la ligne suivante.
+    let labelled_line = |line: &str| {
+        EXPIRY_LABELS
+            .iter()
+            .chain(OTHER_LABELS)
+            .any(|l| line.contains(l))
+    };
+    // Dates après la mention ; sinon celles de la ligne suivante, si elle n'a pas sa propre
+    // mention (une « date de délivrance » mal lue ne prend pas la date d'expiration en dessous).
     let after = |i: usize, label: &str| -> Vec<String> {
         let line = &folded[i];
         let start = line.find(label).map_or(0, |p| p + label.len());
         let here = dates_in(&line[start..]);
         if here.is_empty() {
-            folded.get(i + 1).map(|l| dates_in(l)).unwrap_or_default()
+            folded
+                .get(i + 1)
+                .filter(|next| !labelled_line(next))
+                .map(|l| dates_in(l))
+                .unwrap_or_default()
         } else {
             here
         }
@@ -465,6 +479,16 @@ mod tests {
             mrz_expiry("L898902C36UTO7408122F1204169ZE184226B<<<<<10"),
             None
         );
+        // Lu par Vision sur un vrai rendu : les « < » sont devenus « ** » ou ont disparu.
+        assert_eq!(
+            mrz_expiry("P1AB1234567R9001011F3103120**4").as_deref(),
+            Some("2031-03-12")
+        );
+        assert_eq!(
+            mrz_expiry("le 9001011F3103120 du texte"),
+            None,
+            "texte ordinaire"
+        );
     }
 
     #[test]
@@ -475,6 +499,20 @@ mod tests {
              Date de délivrance / Date of issue : 13 03 2021\n\
              Date d'expiration / Date off expiry : 12 03 2021\n\
              Jate d'expiration / Date of expiry : 12 03 2031",
+        );
+        // Lecture réelle d'un passeport : la date de délivrance tronquée (« 13 05 ») ne prend
+        // pas la date de la ligne suivante, qui a sa propre mention.
+        let real = lines(
+            "Date de naissance / Date of birth : 01 01 1990\n\
+             Date de delivrance / Date of issue : 13 05\n\
+             Date d'expiration / Date of expiry : 12 03 2031",
+        );
+        assert_eq!(
+            expiry(&real, Some(PaperKind::Passport)),
+            Some(Expiry {
+                date: "2031-03-12".into(),
+                found: Found::Label
+            })
         );
         // « 12 03 2021 » (mal lu) est avant la délivrance : écarté.
         let found = expiry(&read, Some(PaperKind::Passport));

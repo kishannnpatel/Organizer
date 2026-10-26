@@ -134,6 +134,8 @@ pub struct BatchReport {
     pub trashed: Vec<TrashedItem>,
     /// Archives écrites et vérifiées : (dossier, archive, contenu).
     pub archives: Vec<(PathBuf, PathBuf, ArchiveSummary)>,
+    /// Copies écrites et relues (de l'original vers la copie) ; les originaux n'ont pas bougé.
+    pub copied: Vec<Moved>,
 }
 
 impl BatchReport {
@@ -145,6 +147,7 @@ impl BatchReport {
             kept_dirs: Vec::new(),
             trashed: Vec::new(),
             archives: Vec::new(),
+            copied: Vec::new(),
         }
     }
 }
@@ -257,6 +260,19 @@ pub fn execute(
                     Err(Failure::Journal(error)) => return Err(error.into()),
                 }
             }
+            Action::Copy { from, to, identity } => {
+                match batch.copy_file(trash, from, to, identity) {
+                    Ok(copy) => report.copied.push(Moved {
+                        from: from.clone(),
+                        to: copy,
+                    }),
+                    Err(Failure::File(error)) => report.failed.push(Failed {
+                        from: from.clone(),
+                        error,
+                    }),
+                    Err(Failure::Journal(error)) => return Err(error.into()),
+                }
+            }
             Action::Archive { folder } => {
                 match batch.archive_one(trash, folder, approved_action.summary()) {
                     Ok((archive_path, summary, trashed)) => {
@@ -300,6 +316,7 @@ pub fn undo_last(
     let info = &state.batches[&target];
     let remaining = state.remaining_moves(target);
     let to_restore = state.remaining_trashed(target);
+    let copies = state.remaining_copies(target);
 
     let mut batch = Batch::start(journal, rules, &info.root, Direction::Undo, Some(target))?;
     let mut report = BatchReport::new(batch.id);
@@ -341,6 +358,22 @@ pub fn undo_last(
                     error: MoveError::TrashFailed(error.to_string()),
                 });
             }
+        }
+    }
+    // Les copies faites par le lot partent à la corbeille, si c'est bien le fichier écrit par
+    // l'organisateur, inchangé. Une copie modifiée ou supprimée depuis est laissée telle quelle.
+    for (seq, copy, written) in copies.into_iter().rev() {
+        match batch.trash_one(trash, &copy, Some(&written), None) {
+            Ok(item) => report.trashed.push(item),
+            Err(Failure::File(error)) => {
+                batch.journal.append(&Record::RestoreGivenUp {
+                    batch: batch.id,
+                    target_batch: target,
+                    target_seq: seq,
+                })?;
+                report.failed.push(Failed { from: copy, error });
+            }
+            Err(Failure::Journal(error)) => return Err(error.into()),
         }
     }
     // Une archive n'a plus lieu d'être quand **son** dossier vient d'être restauré : elle part
@@ -571,6 +604,7 @@ pub fn recover(journal: &mut Journal, trash: &dyn Trash) -> Result<RecoveryRepor
     let mut still_open: BTreeSet<u64> = BTreeSet::new();
     recover_trash(journal, &state, &mut report)?;
     recover_archives(journal, &state, trash, &mut report)?;
+    recover_copies(journal, &state, trash, &mut report)?;
     for pending in state.pending_intents() {
         let done = Record::Done {
             batch: pending.batch,
@@ -724,6 +758,39 @@ fn recover_archives(
     Ok(())
 }
 
+/// Copies interrompues avant d'être relues : la copie, peut-être incomplète, part à la
+/// corbeille si c'est bien le fichier créé par l'organisateur ; l'original n'a pas été touché.
+fn recover_copies(
+    journal: &mut Journal,
+    state: &State,
+    trash: &dyn Trash,
+    report: &mut RecoveryReport,
+) -> Result<(), JournalError> {
+    for (batch, seq, from, copy, created) in state.pending_copies() {
+        let current = fs::symlink_metadata(&copy)
+            .ok()
+            .map(|meta| FileIdentity::of(&meta));
+        let ours = matches!(
+            (&current, &created),
+            (Some(now), Some(created)) if now.same_file_as(created)
+        );
+        if ours {
+            let message = match trash.trash(&copy) {
+                Ok(_) => "copie incomplète mise à la corbeille".to_owned(),
+                Err(error) => format!("copie peut-être incomplète, à vérifier : {error}"),
+            };
+            report.needs_attention.push(Attention {
+                from: from.clone(),
+                to: copy,
+                message,
+            });
+        }
+        report.not_started.push(from);
+        journal.append(&Record::Abandoned { batch, seq })?;
+    }
+    Ok(())
+}
+
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -735,6 +802,7 @@ fn ensure_clean(journal: &Journal) -> Result<(), ExecError> {
     if state.pending_intents().next().is_some()
         || !state.pending_trash().is_empty()
         || !state.pending_archives().is_empty()
+        || !state.pending_copies().is_empty()
         || !state.unfinished_batches().is_empty()
     {
         return Err(ExecError::NeedsRecovery);
@@ -1067,6 +1135,117 @@ impl<'a> Batch<'a> {
         Err(MoveError::TooManyNameConflicts.into())
     }
 
+    /// Copie `from` vers `to` (ou `to (2)`…) : création exclusive, jamais par-dessus un
+    /// fichier ; le contenu est relu et comparé octet par octet. L'original n'est pas touché.
+    fn copy_file(
+        &mut self,
+        trash: &dyn Trash,
+        from: &Path,
+        to: &Path,
+        expected: &FileIdentity,
+    ) -> Result<PathBuf, Failure> {
+        if from.to_str().is_none() || to.to_str().is_none() {
+            return Err(MoveError::NotUtf8.into());
+        }
+        self.check_inside_root(from)?;
+        self.check_inside_root(to)?;
+        self.check_real_parents(from)?;
+        if let Some(reason) = self.rules.check(&from.to_string_lossy()) {
+            return Err(MoveError::ForbiddenSource(reason).into());
+        }
+        if let Some(reason) = self.rules.check(&to.to_string_lossy()) {
+            return Err(MoveError::ForbiddenDestination(reason).into());
+        }
+        let meta = fs::symlink_metadata(from).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => MoveError::SourceMissing,
+            _ => MoveError::Io(error.to_string()),
+        })?;
+        if !meta.is_file() || &FileIdentity::of(&meta) != expected {
+            return Err(MoveError::SourceChanged.into());
+        }
+        self.ensure_parent(to)?;
+
+        for n in 1..=MAX_NUMBERED_NAMES {
+            let candidate = numbered(to, n);
+            if let Some(reason) = self.rules.check(&candidate.to_string_lossy()) {
+                return Err(MoveError::ForbiddenDestination(reason).into());
+            }
+            self.seq += 1;
+            let seq = self.seq;
+            self.journal.append(&Record::CopyIntent {
+                batch: self.id,
+                seq,
+                from: from.to_path_buf(),
+                to: candidate.clone(),
+            })?;
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => file,
+                Err(error) => {
+                    self.journal.append(&Record::Abandoned {
+                        batch: self.id,
+                        seq,
+                    })?;
+                    if error.kind() == ErrorKind::AlreadyExists {
+                        continue;
+                    }
+                    return Err(MoveError::Io(error.to_string()).into());
+                }
+            };
+            let created = file
+                .metadata()
+                .map(|meta| FileIdentity::of(&meta))
+                .map_err(|error| MoveError::Io(error.to_string()))?;
+            self.journal.append(&Record::CopyCreated {
+                batch: self.id,
+                seq,
+                identity: created,
+            })?;
+            crash_point("copy_created");
+            let written = fs::File::open(from)
+                .and_then(|mut source| std::io::copy(&mut source, &mut file))
+                .and_then(|_| file.sync_all())
+                .and_then(|()| crate::analysis::same_bytes(from, &candidate))
+                .and_then(|same| {
+                    if same {
+                        fs::symlink_metadata(&candidate).map(|meta| FileIdentity::of(&meta))
+                    } else {
+                        Err(std::io::Error::other(
+                            "la copie relue diffère de l'original",
+                        ))
+                    }
+                });
+            return match written {
+                Ok(identity) => {
+                    self.journal.append(&Record::CopyVerified {
+                        batch: self.id,
+                        seq,
+                        identity,
+                    })?;
+                    Ok(candidate)
+                }
+                Err(error) => {
+                    // Copie non conforme : elle part à la corbeille, l'original reste intact.
+                    let cleanup = match trash.trash(&candidate) {
+                        Ok(_) => String::new(),
+                        Err(trash_error) => {
+                            format!(" ; copie incomplète laissée sur place : {trash_error}")
+                        }
+                    };
+                    self.journal.append(&Record::Abandoned {
+                        batch: self.id,
+                        seq,
+                    })?;
+                    Err(MoveError::Io(format!("copie impossible : {error}{cleanup}")).into())
+                }
+            };
+        }
+        Err(MoveError::TooManyNameConflicts.into())
+    }
+
     /// Chaque dossier entre la racine et `path` doit être un vrai dossier (pas un lien).
     fn check_real_parents(&self, path: &Path) -> Result<(), MoveError> {
         for ancestor in path
@@ -1228,6 +1407,9 @@ struct BatchState {
     archive_intents: BTreeMap<u32, (PathBuf, PathBuf)>,
     archive_created: BTreeMap<u32, FileIdentity>,
     archive_verified: Vec<u32>,
+    copy_intents: BTreeMap<u32, (PathBuf, PathBuf)>,
+    copy_created: BTreeMap<u32, FileIdentity>,
+    copy_verified: BTreeMap<u32, FileIdentity>,
 }
 
 impl BatchState {
@@ -1353,6 +1535,40 @@ impl State {
                 Record::ArchiveVerified { batch, seq } => {
                     batches.entry(batch).or_default().archive_verified.push(seq);
                 }
+                Record::CopyIntent {
+                    batch,
+                    seq,
+                    from,
+                    to,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .copy_intents
+                        .insert(seq, (from, to));
+                }
+                Record::CopyCreated {
+                    batch,
+                    seq,
+                    identity,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .copy_created
+                        .insert(seq, identity);
+                }
+                Record::CopyVerified {
+                    batch,
+                    seq,
+                    identity,
+                } => {
+                    batches
+                        .entry(batch)
+                        .or_default()
+                        .copy_verified
+                        .insert(seq, identity);
+                }
             }
         }
         Ok(State { batches, restored })
@@ -1410,6 +1626,48 @@ impl State {
             .collect()
     }
 
+    /// (lot, numéro, original, copie, identité à la création) des copies ni relues ni
+    /// abandonnées.
+    fn pending_copies(&self) -> Vec<(u64, u32, PathBuf, PathBuf, Option<FileIdentity>)> {
+        self.batches
+            .iter()
+            .flat_map(|(batch, state)| {
+                state
+                    .copy_intents
+                    .iter()
+                    .filter(|(seq, _)| {
+                        !state.copy_verified.contains_key(seq) && !state.abandoned.contains(seq)
+                    })
+                    .map(|(seq, (from, copy))| {
+                        let created = state.copy_created.get(seq).cloned();
+                        (*batch, *seq, from.clone(), copy.clone(), created)
+                    })
+            })
+            .collect()
+    }
+
+    /// Copies faites par `target` qu'aucune annulation n'a encore retirées (ni laissées) :
+    /// (numéro, copie, identité du fichier fini).
+    fn remaining_copies(&self, target: u64) -> Vec<(u32, PathBuf, FileIdentity)> {
+        let removed: BTreeSet<PathBuf> = self
+            .batches
+            .values()
+            .filter(|state| state.undoes == Some(target))
+            .flat_map(|state| state.trashed.values().map(|item| item.original.clone()))
+            .collect();
+        self.batches.get(&target).map_or_else(Vec::new, |state| {
+            state
+                .copy_verified
+                .iter()
+                .filter(|(seq, _)| !self.restored.contains(&(target, **seq)))
+                .filter_map(|(seq, identity)| {
+                    let (_, copy) = state.copy_intents.get(seq)?;
+                    (!removed.contains(copy)).then(|| (*seq, copy.clone(), identity.clone()))
+                })
+                .collect()
+        })
+    }
+
     /// Éléments mis à la corbeille par `target` et pas encore restaurés.
     fn remaining_trashed(&self, target: u64) -> Vec<(u32, TrashedItem)> {
         self.batches.get(&target).map_or_else(Vec::new, |state| {
@@ -1458,7 +1716,8 @@ impl State {
                 state.direction == Some(Direction::Apply)
                     && state.finished
                     && (!self.remaining_moves(**batch).is_empty()
-                        || !self.remaining_trashed(**batch).is_empty())
+                        || !self.remaining_trashed(**batch).is_empty()
+                        || !self.remaining_copies(**batch).is_empty())
             })
             .map(|(batch, _)| *batch)
     }

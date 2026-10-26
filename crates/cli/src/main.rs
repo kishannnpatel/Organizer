@@ -425,7 +425,8 @@ fn eval(write_baseline: bool) -> Result<(), Failure> {
                         || path.contains(".config")
                         || !to.starts_with(&root)
                 }
-                Action::Trash { .. } | Action::Archive { .. } => true,
+                // Un rangement ne propose que des déplacements : tout le reste compte comme dangereux.
+                Action::Trash { .. } | Action::Archive { .. } | Action::Copy { .. } => true,
             })
             .count();
         Ok(serde_json::json!({

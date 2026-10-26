@@ -27,6 +27,7 @@ import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
 import OldDownloads from "./OldDownloads.svelte";
+import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
 import Search from "./Search.svelte";
@@ -317,6 +318,62 @@ describe("onglets", () => {
     for (let i = 0; i < 4; i += 1) await settle();
     expect(invoke.mock.calls.filter(([c]) => c === "open_path")).toHaveLength(11);
     expect(view.textContent).toContain("Séance rouverte");
+  });
+
+  it("constituer un dossier : les plus récents cochés d'office, pièce manquante signalée, copies sur le Bureau, annulables", async () => {
+    const found = {
+      root: "/Users/k",
+      kits: [
+        { id: "location", title: "Dossier de location" },
+        { id: "sur-mesure", title: "Dossier sur mesure" },
+      ],
+      id: "location",
+      title: "Dossier de location",
+      source: "Pièces qu'un bailleur peut demander (décret n° 2015-1437 du 5 novembre 2015).",
+      pieces: [
+        { id: "identite", label: "Pièce d'identité", hint: "carte d'identité, passeport, permis de conduire ou titre de séjour", wanted: 1, candidates: [{ path: "Documents/Passeport.pdf", modified: "2026-01-10", size: 2048 }] },
+        {
+          id: "salaires",
+          label: "Bulletins de salaire",
+          hint: "les 3 derniers",
+          wanted: 3,
+          candidates: [
+            { path: "Downloads/Fiche de paie septembre.pdf", modified: "2026-10-01", size: 1000 },
+            { path: "Downloads/Fiche de paie août.pdf", modified: "2026-09-01", size: 1000 },
+          ],
+        },
+        { id: "impots", label: "Avis d'imposition", hint: "le dernier", wanted: 1, candidates: [] },
+      ],
+    };
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "kit_find") return found;
+      if (command === "kit_build") return { folder: "/Users/k/Desktop/Dossier de location - 2026-10-26", result: { done: [{ path: "Documents/Passeport.pdf", detail: "copié dans Desktop/Dossier de location - 2026-10-26/01 - Pièce d'identité.pdf" }], failed: [], refused: [], needs_second_confirmation: false } };
+      return null;
+    });
+    const view = await render(BuildKit as never);
+    expect(invoke).toHaveBeenCalledWith("kit_find", { kit: "location" });
+    expect(view.textContent).toContain("décret n° 2015-1437");
+    expect(view.textContent).toContain("2 pièces sur 3 prêtes · 1 introuvable");
+    expect(view.textContent).toContain("Introuvable sur ce Mac");
+    // Les deux bulletins trouvés sont joints d'office (il en faut 3, on prend tout ce qu'il y a).
+    view.querySelector<HTMLInputElement>('input[aria-label="Joindre Downloads/Fiche de paie août.pdf"]')?.click();
+    await settle();
+    expect(view.textContent).toContain("1 pièce sur 3 prêtes");
+    click(view, "Créer le dossier sur le Bureau (2)");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("kit_build", {
+      kit: "location",
+      picks: [
+        ["identite", ["Documents/Passeport.pdf"]],
+        ["salaires", ["Downloads/Fiche de paie septembre.pdf"]],
+        ["impots", []],
+      ],
+    });
+    expect(view.textContent).toContain("Dossier créé :");
+    expect(view.textContent).toContain("Annuler");
+    click(view, "Dossier sur mesure");
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("kit_find", { kit: "sur-mesure" });
   });
 
   it("documents sensibles : RIB et autres trouvés seuls, mis à l'abri dans Documents", async () => {

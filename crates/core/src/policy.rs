@@ -48,6 +48,13 @@ pub enum Action {
     Archive {
         folder: PathBuf,
     },
+    /// Copier `from` vers `to` (nouveau fichier, jamais par-dessus un autre) ; l'original ne
+    /// bouge pas. Sert à constituer un dossier de documents à envoyer.
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        identity: FileIdentity,
+    },
 }
 
 impl Action {
@@ -57,11 +64,12 @@ impl Action {
             Action::Move { from, .. } => from,
             Action::Trash { path, .. } => path,
             Action::Archive { folder } => folder,
+            Action::Copy { from, .. } => from,
         }
     }
 
     fn is_destructive(&self) -> bool {
-        !matches!(self, Action::Move { .. })
+        !matches!(self, Action::Move { .. } | Action::Copy { .. })
     }
 
     /// Chemins que l'action lit ou écrit.
@@ -70,6 +78,7 @@ impl Action {
             Action::Move { from, to, .. } => vec![from.clone(), to.clone()],
             Action::Trash { path, .. } => vec![path.clone()],
             Action::Archive { folder } => vec![folder.clone()],
+            Action::Copy { from, to, .. } => vec![from.clone(), to.clone()],
         }
     }
 }
@@ -607,6 +616,22 @@ fn judge(
                 ));
             }
             Ok((proposal.action.clone(), Some(content.summary)))
+        }
+        Action::Copy { from, to, .. } => {
+            if same_place(from, to, ctx.rules.platform()) {
+                return refuse(PolicyReason::AlreadyThere(from.clone()));
+            }
+            // On ne copie que des fichiers ordinaires.
+            if !fs::symlink_metadata(from).is_ok_and(|meta| meta.is_file()) {
+                return refuse(PolicyReason::Unavailable(
+                    from.clone(),
+                    "pas un fichier".into(),
+                ));
+            }
+            allowed_path(root, from, ctx)?;
+            allowed_path(root, to, ctx)?;
+            local_file(from, ctx)?;
+            Ok((proposal.action.clone(), None))
         }
     }
 }

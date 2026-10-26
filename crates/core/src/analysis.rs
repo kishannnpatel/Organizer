@@ -294,7 +294,7 @@ pub fn account_folders(home: &Path) -> Vec<PathBuf> {
 
 /// Fichiers candidats de plusieurs dossiers ; un dossier illisible est simplement sauté, un
 /// fichier resté dans le cloud n'est jamais lu (le lire le téléchargerait).
-fn local_files(
+pub fn local_files(
     roots: &[PathBuf],
     rules: &ForbiddenRules,
     cloud: &dyn crate::cloud::CloudSync,
@@ -304,6 +304,7 @@ fn local_files(
         .filter_map(|root| scan(root, rules, Depth::Recursive).ok())
         .flat_map(|report| report.files)
         .filter(|f| cloud.state(&f.path) == crate::cloud::CloudState::Local)
+        .filter(|f| !crate::kits::inside_a_built_kit(&f.path))
         .collect();
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
@@ -376,7 +377,8 @@ fn content_hash(path: &Path) -> io::Result<u64> {
     }
 }
 
-fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
+/// Contenu identique octet par octet ?
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
     let (mut fa, mut fb) = (File::open(a)?, File::open(b)?);
     let (mut ba, mut bb) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
     loop {

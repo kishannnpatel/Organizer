@@ -23,6 +23,7 @@ use tauri::Manager;
 
 mod assistant;
 mod fans;
+mod kits;
 mod privacy;
 mod sha256;
 mod watch;
@@ -1702,6 +1703,8 @@ pub fn run() {
             assistant::history,
             assistant::reveal,
             assistant::open_path,
+            kits::kit_find,
+            kits::kit_build,
             privacy::privacy_overview,
             privacy::erase_my_data,
             privacy::export_my_data,

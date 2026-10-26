@@ -217,6 +217,38 @@ fn work_sessions_group_files_modified_one_after_the_other() -> TestResult {
     Ok(())
 }
 
+// Les copies d'un dossier constitué (« Dossier de location - … ») sont voulues : ni doublons
+// à jeter, ni documents sensibles qui traînent.
+#[test]
+fn copies_in_a_built_file_are_neither_duplicates_nor_loose_sensitive_documents() -> TestResult {
+    use organizer_core::analysis::{duplicates_in, sensitive_in};
+    use organizer_core::cloud::NoCloud;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let desktop = home.join("Desktop");
+    fs::create_dir_all(desktop.join("Dossier de location - 2026-10-26"))?;
+    fs::write(desktop.join("RIB.pdf"), "iban")?;
+    fs::write(
+        desktop.join("Dossier de location - 2026-10-26/03 - RIB.pdf"),
+        "iban",
+    )?;
+    let rules = rules_for(&home)?;
+    let roots = [desktop];
+    assert!(duplicates_in(&roots, &rules, &NoCloud, None).0.is_empty());
+    assert_eq!(
+        names(
+            sensitive_in(&roots, &rules, &NoCloud, None)
+                .0
+                .into_iter()
+                .map(|f| f.path)
+        ),
+        vec!["RIB.pdf"]
+    );
+    Ok(())
+}
+
 // Scenario: Un vieux dossier encore utilisé n'est pas oublié
 #[test]
 fn a_folder_used_recently_is_not_forgotten() -> TestResult {

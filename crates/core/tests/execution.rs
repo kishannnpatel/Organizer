@@ -668,3 +668,128 @@ fn forgetting_the_history_keeps_the_files_where_they_are() -> TestResult {
     assert_eq!(whereabouts(&journal)?.len(), 1);
     Ok(())
 }
+
+// Constituer un dossier : une copie est un nouveau fichier identique, l'original ne bouge pas,
+// rien n'est écrasé (« (2) »), et « Annuler » met les copies à la corbeille et retire le
+// dossier créé s'il est vide.
+#[test]
+fn a_copy_is_identical_never_overwrites_and_is_undone() -> TestResult {
+    let sandbox = Sandbox::new()?;
+    let rib = sandbox.write("Documents/RIB.pdf", "iban FR76")?;
+    let id = sandbox.write("Documents/Passeport.pdf", "passeport")?;
+    let copy = |from: &PathBuf, to: &str| -> Result<Action, std::io::Error> {
+        Ok(Action::Copy {
+            from: from.clone(),
+            to: sandbox.root.join(to),
+            identity: FileIdentity::of(&fs::symlink_metadata(from)?),
+        })
+    };
+    let approved = common::approve(
+        &sandbox.root,
+        &sandbox.rules,
+        vec![
+            copy(&rib, "Dossier/RIB.pdf")?,
+            copy(&id, "Dossier/RIB.pdf")?,
+        ],
+    );
+    let mut journal = sandbox.journal()?;
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
+
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.copied.len(), 2);
+    assert_eq!(fs::read_to_string(&rib)?, "iban FR76");
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("Dossier/RIB.pdf"))?,
+        "iban FR76"
+    );
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("Dossier/RIB (2).pdf"))?,
+        "passeport"
+    );
+
+    let undone = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
+    assert_eq!(undone.trashed.len(), 2);
+    assert!(
+        !sandbox.root.join("Dossier").exists(),
+        "dossier créé, vide, retiré"
+    );
+    assert_eq!(fs::read_to_string(&rib)?, "iban FR76");
+    assert_eq!(fs::read_to_string(&id)?, "passeport");
+    assert!(matches!(
+        undo_last(&mut journal, &sandbox.rules, &sandbox.trash),
+        Err(ExecError::NothingToUndo)
+    ));
+    Ok(())
+}
+
+// Une copie modifiée depuis (l'utilisateur l'a complétée) n'est pas jetée par « Annuler » ;
+// elle est signalée, et l'annulation suivante ne bute plus dessus.
+#[test]
+fn a_copy_changed_since_is_left_alone_by_undo() -> TestResult {
+    let sandbox = Sandbox::new()?;
+    let rib = sandbox.write("RIB.pdf", "iban")?;
+    let approved = common::approve(
+        &sandbox.root,
+        &sandbox.rules,
+        vec![Action::Copy {
+            from: rib.clone(),
+            to: sandbox.root.join("Dossier/RIB.pdf"),
+            identity: FileIdentity::of(&fs::symlink_metadata(&rib)?),
+        }],
+    );
+    let mut journal = sandbox.journal()?;
+    execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
+    fs::write(
+        sandbox.root.join("Dossier/RIB.pdf"),
+        "iban, annoté à la main",
+    )?;
+
+    let undone = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
+
+    assert!(undone.trashed.is_empty());
+    assert_eq!(undone.failed.len(), 1);
+    assert_eq!(
+        fs::read_to_string(sandbox.root.join("Dossier/RIB.pdf"))?,
+        "iban, annoté à la main"
+    );
+    assert!(matches!(
+        undo_last(&mut journal, &sandbox.rules, &sandbox.trash),
+        Err(ExecError::NothingToUndo)
+    ));
+    Ok(())
+}
+
+// Les politiques refusent une copie vers l'endroit même de l'original, ou hors de la racine.
+#[test]
+fn a_copy_onto_itself_or_outside_the_root_is_refused() -> TestResult {
+    let sandbox = Sandbox::new()?;
+    let rib = sandbox.write("RIB.pdf", "iban")?;
+    let identity = FileIdentity::of(&fs::symlink_metadata(&rib)?);
+    let review = review_with(
+        &sandbox.root,
+        &sandbox.rules,
+        vec![
+            Action::Copy {
+                from: rib.clone(),
+                to: rib.clone(),
+                identity: identity.clone(),
+            },
+            Action::Copy {
+                from: rib.clone(),
+                to: PathBuf::from("/tmp/ailleurs/RIB.pdf"),
+                identity,
+            },
+        ],
+        Consent::Validated,
+    );
+    assert!(review.approved.actions().is_empty());
+    assert!(matches!(
+        review.refused[0].reason,
+        PolicyReason::AlreadyThere(_)
+    ));
+    assert!(matches!(
+        review.refused[1].reason,
+        PolicyReason::OutsideRoot(_)
+    ));
+    Ok(())
+}

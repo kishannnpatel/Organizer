@@ -198,6 +198,43 @@ export interface WorkSession {
 /** Séances de travail des `days` derniers jours. */
 export const workSessions = (days: number) => call<Found<WorkSession>>("work_sessions", { days });
 
+/** Un document qui peut servir de pièce (chemin depuis le dossier personnel). */
+export interface KitCandidate {
+  path: string;
+  modified: string;
+  size: number;
+}
+
+/** Une pièce d'une démarche et les documents trouvés pour elle, du plus récent au plus ancien. */
+export interface KitPiece {
+  id: string;
+  label: string;
+  hint: string;
+  wanted: number;
+  candidates: KitCandidate[];
+}
+
+/** Une démarche (dossier de location…) et ses pièces. */
+export interface KitFound {
+  root: string;
+  kits: { id: string; title: string }[];
+  id: string;
+  title: string;
+  source: string;
+  pieces: KitPiece[];
+}
+
+/** Le dossier constitué et ce qui y a été copié. */
+export interface KitBuilt {
+  folder: string;
+  result: ActResult;
+}
+
+/** Les pièces de la démarche `kit`, cherchées sur le Mac. */
+export const kitFind = (kit: string) => call<KitFound>("kit_find", { kit });
+/** Copie les documents choisis dans un dossier neuf sur le Bureau. */
+export const kitBuild = (kit: string, picks: [string, string[]][]) => call<KitBuilt>("kit_build", { kit, picks });
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

@@ -104,6 +104,27 @@ pub enum Record {
         batch: u64,
         seq: u32,
     },
+    /// Intention, écrite avant d'agir : copier `from` vers `to` (création exclusive).
+    CopyIntent {
+        batch: u64,
+        seq: u32,
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// La copie `seq` a été créée par l'organisateur (identité notée juste après
+    /// `create_new`) : seule celle-là pourra être jetée après un crash.
+    CopyCreated {
+        batch: u64,
+        seq: u32,
+        identity: FileIdentity,
+    },
+    /// La copie `seq` a été écrite et relue : identique à l'original. `identity` est celle
+    /// du fichier fini (pour ne jeter, à l'annulation, que cette copie-là).
+    CopyVerified {
+        batch: u64,
+        seq: u32,
+        identity: FileIdentity,
+    },
 }
 
 impl Record {
@@ -121,7 +142,10 @@ impl Record {
             | Record::ArchiveIntent { batch, .. }
             | Record::ArchiveVerified { batch, .. }
             | Record::ArchiveCreated { batch, .. }
-            | Record::RestoreGivenUp { batch, .. } => *batch,
+            | Record::RestoreGivenUp { batch, .. }
+            | Record::CopyIntent { batch, .. }
+            | Record::CopyCreated { batch, .. }
+            | Record::CopyVerified { batch, .. } => *batch,
         }
     }
 }

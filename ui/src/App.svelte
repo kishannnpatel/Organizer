@@ -26,6 +26,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
+  import BuildKit from "./tabs/BuildKit.svelte";
   import PrivacyTab from "./tabs/PrivacyTab.svelte";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
@@ -48,6 +49,7 @@
   type PageId =
     | "ranger"
     | "nouveaux"
+    | "constituer"
     | "travail"
     | "historique"
     | "recherche"
@@ -66,6 +68,7 @@
   /** Chaque page : titre, phrase qui dit à quoi elle sert, et si elle travaille sur le dossier choisi. */
   const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
     ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
+    constituer: { title: "Constituer un dossier", lead: "Les pièces d'une démarche (dossier de location…) retrouvées sur ton Mac, puis copiées dans un dossier prêt à envoyer. Tes fichiers ne bougent pas.", folder: false },
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
     travail: { title: "Reprendre mon travail", lead: "Ce sur quoi tu as travaillé ces derniers jours, séance par séance. Un clic rouvre tous les documents d'une séance.", folder: false },
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
@@ -85,7 +88,7 @@
 
   /** Menu des fichiers, rangé par intention. */
   const MENU: { label: string; pages: [PageId, string][] }[] = [
-    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
+    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"]] },
     { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
@@ -380,7 +383,9 @@
         <p class="notice danger" role="alert">{tb(error)}</p>
       {/if}
 
-      {#if tab === "travail"}
+      {#if tab === "constituer"}
+        <BuildKit />
+      {:else if tab === "travail"}
         <WorkSessions />
       {:else if tab === "historique"}
         <HistoryTab />

@@ -200,6 +200,77 @@ fn a_process_killed_while_archiving_leaves_the_folder_untouched() -> TestResult 
     Ok(())
 }
 
+/// Côté enfant : copie un fichier et meurt juste après avoir créé la copie (encore vide).
+#[test]
+fn child_copy_until_crash() -> TestResult {
+    let (Ok(root), Ok(journal), Ok(trash)) = (
+        std::env::var("ORGANIZER_TEST_ROOT"),
+        std::env::var("ORGANIZER_TEST_JOURNAL"),
+        std::env::var("ORGANIZER_TEST_TRASH"),
+    ) else {
+        return Ok(());
+    };
+    let root = PathBuf::from(root);
+    let rules = rules_for(&root)?;
+    let trash = DirTrash::new(Path::new(&trash));
+    let mut journal = Journal::open(Path::new(&journal))?;
+    let from = root.join("RIB.pdf");
+    let identity = organizer_core::identity::FileIdentity::of(&fs::symlink_metadata(&from)?);
+    let approved = approve(
+        &root,
+        &rules,
+        vec![Action::Copy {
+            from,
+            to: root.join("Dossier/RIB.pdf"),
+            identity,
+        }],
+    );
+    execute(&mut journal, &rules, &trash, approved)?;
+    Ok(())
+}
+
+#[test]
+fn a_process_killed_while_copying_leaves_the_original_and_trashes_the_partial_copy() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let journal_dir = tempfile::Builder::new()
+        .prefix("organizer-journal-")
+        .tempdir()?;
+    let trash_dir = tempfile::Builder::new()
+        .prefix("organizer-trash-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let journal_path = journal_dir.path().join("journal.jsonl");
+    fs::write(root.join("RIB.pdf"), "iban")?;
+
+    let status = Command::new(std::env::current_exe()?)
+        .args(["child_copy_until_crash", "--exact", "--test-threads=1"])
+        .env("ORGANIZER_TEST_ROOT", &root)
+        .env("ORGANIZER_TEST_JOURNAL", &journal_path)
+        .env("ORGANIZER_TEST_TRASH", trash_dir.path())
+        .env("ORGANIZER_CRASH_AT", "copy_created:1")
+        .status()?;
+    assert!(!status.success());
+    assert!(
+        root.join("Dossier/RIB.pdf").exists(),
+        "copie vide laissée par le crash"
+    );
+
+    let trash = DirTrash::new(trash_dir.path());
+    let mut journal = Journal::open(&journal_path)?;
+    let report = recover(&mut journal, &trash)?;
+
+    assert_eq!(fs::read_to_string(root.join("RIB.pdf"))?, "iban");
+    assert!(
+        !root.join("Dossier/RIB.pdf").exists(),
+        "copie incomplète mise à la corbeille"
+    );
+    assert_eq!(report.needs_attention.len(), 1);
+    assert_eq!(trash.len()?, 1);
+    Ok(())
+}
+
 /// Côté enfant : met un fichier à la corbeille et meurt avant de l'avoir noté.
 #[test]
 fn child_trash_until_crash() -> TestResult {

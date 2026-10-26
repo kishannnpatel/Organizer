@@ -27,6 +27,7 @@ import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
 import OldDownloads from "./OldDownloads.svelte";
+import Backup from "./Backup.svelte";
 import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
@@ -506,6 +507,36 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("search_origin", { site: "caf" });
     expect(view.textContent).toContain("téléchargé depuis https://wwwd.caf.fr/attestation");
+  });
+
+  it("ce que tu perdrais demain : sans Time Machine, les fichiers hors iCloud ; la liste avant de vendre le Mac", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    invoke.mockImplementation(async (command: string) =>
+      command === "backup_status"
+        ? {
+            destinations: [],
+            last_backup: null,
+            in_icloud: ["Desktop", "Documents"],
+            count: 2,
+            bytes: 3072,
+            folders: [{ name: "Downloads", count: 2, bytes: 3072 }],
+            recent: [{ path: "/Users/k/Downloads/rapport-stage.pdf", shown: "Downloads/rapport-stage.pdf", modified: now, size: 2048 }],
+            complete: true,
+          }
+        : null,
+    );
+    let went = "";
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Backup, { target, props: { ongo: (page: string) => (went = page) } });
+    await settle();
+    expect(target.textContent).toContain("Pas configuré");
+    expect(target.textContent).toContain("Synchronisés avec iCloud : Bureau, Documents.");
+    expect(target.textContent).toContain("tu perdrais 2 fichiers (3,0 Ko)");
+    expect(target.textContent).toContain("Downloads/rapport-stage.pdf");
+    expect(target.textContent).toContain("Effacer contenu et réglages");
+    click(target, "Les voir");
+    expect(went).toBe("sensibles");
   });
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {

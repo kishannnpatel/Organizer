@@ -237,6 +237,29 @@ export const kitFind = (kit: string) => call<KitFound>("kit_find", { kit });
 /** Copie les documents choisis dans un dossier neuf sur le Bureau. */
 export const kitBuild = (kit: string, picks: [string, string[]][]) => call<KitBuilt>("kit_build", { kit, picks });
 
+/** Un fichier qui n'existe que sur ce Mac. */
+export interface RiskFile {
+  path: string;
+  shown: string;
+  modified: number;
+  size: number;
+}
+
+/** Sauvegarde : Time Machine, iCloud, et ce qui serait perdu aujourd'hui. */
+export interface BackupStatus {
+  destinations: string[];
+  last_backup: number | null;
+  in_icloud: string[];
+  count: number;
+  bytes: number;
+  folders: { name: string; count: number; bytes: number }[];
+  recent: RiskFile[];
+  complete: boolean;
+}
+
+/** Ce que tu perdrais si ton Mac tombait en panne aujourd'hui. */
+export const backupStatus = () => call<BackupStatus>("backup_status");
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

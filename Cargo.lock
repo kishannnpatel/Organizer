@@ -2548,6 +2548,7 @@ version = "0.0.0"
 dependencies = [
  "notify",
  "organizer-core",
+ "organizer-native",
  "organizer-os",
  "serde",
  "serde_json",
@@ -2584,6 +2585,15 @@ dependencies = [
 [[package]]
 name = "organizer-fan"
 version = "0.0.0"
+
+[[package]]
+name = "organizer-native"
+version = "0.0.0"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+ "tempfile",
+]
 
 [[package]]
 name = "organizer-os"

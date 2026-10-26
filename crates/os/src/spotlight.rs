@@ -29,34 +29,6 @@ fn first_address(raw: &str) -> Option<String> {
     (!address.is_empty()).then(|| address.to_owned())
 }
 
-/// Sortie d'un outil du système, ou rien s'il ne répond pas dans les 5 secondes.
-#[cfg(target_os = "macos")]
-fn run(program: &str, args: &[&str]) -> Option<String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new(program)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    let mut output = String::new();
-    child.stdout.take()?.read_to_string(&mut output).ok()?;
-    Some(output)
-}
-
 #[cfg(target_os = "macos")]
 fn mdfind(args: &[&str]) -> Vec<PathBuf> {
     use std::io::Read;
@@ -122,7 +94,7 @@ impl Spotlight for SystemSpotlight {
             .into_iter()
             .take(30)
             .filter_map(|path| {
-                let raw = run(
+                let raw = crate::command::run(
                     "/usr/bin/mdls",
                     &[
                         "-raw",

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 mod assistant;
+mod backup;
 mod fans;
 mod kits;
 mod privacy;
@@ -1745,6 +1746,7 @@ pub fn run() {
             assistant::history,
             assistant::reveal,
             assistant::open_path,
+            backup::backup_status,
             kits::kit_find,
             kits::kit_build,
             privacy::privacy_overview,

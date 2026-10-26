@@ -539,3 +539,43 @@ fn suggestions_cover_the_usual_folders_together() -> TestResult {
     assert_eq!(groups[0].copies.len(), 1);
     Ok(())
 }
+
+// Ce que tu perdrais demain : un dossier synchronisé avec iCloud ne compte pas ; ailleurs,
+// seuls les fichiers modifiés depuis la dernière sauvegarde (ou tous, sans sauvegarde) ; un
+// installeur ou un téléchargement inachevé se retrouve, il ne compte pas.
+#[test]
+fn what_would_be_lost_is_what_is_neither_in_icloud_nor_backed_up() -> TestResult {
+    use organizer_core::backup::exposure;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let documents = home.join("Documents");
+    let downloads = home.join("Downloads");
+    fs::create_dir_all(&documents)?;
+    fs::create_dir_all(&downloads)?;
+    let now = SystemTime::now();
+    let days = |d: u64| now - Duration::from_secs(d * 86_400);
+    file_at(&documents.join("these.docx"), days(1))?;
+    file_at(&downloads.join("rapport-stage.pdf"), days(1))?;
+    file_at(&downloads.join("ancien.pdf"), days(40))?;
+    file_at(&downloads.join("installeur.dmg"), days(1))?;
+    file_at(&downloads.join("film.mp4.crdownload"), days(1))?;
+    let rules = rules_for(&home)?;
+    let roots = [documents.clone(), downloads.clone()];
+    let icloud = |p: &Path| p == documents.as_path();
+
+    let since_backup = exposure(&roots, &rules, Some(days(10)), &icloud, None);
+    assert_eq!(since_backup.in_icloud, vec![documents.clone()]);
+    assert_eq!(
+        names(since_backup.files.iter().map(|f| f.path.clone())),
+        vec!["rapport-stage.pdf"]
+    );
+
+    let never_backed_up = exposure(&roots, &rules, None, &icloud, None);
+    assert_eq!(
+        names(never_backed_up.files.iter().map(|f| f.path.clone())),
+        vec!["rapport-stage.pdf", "ancien.pdf"]
+    );
+    Ok(())
+}

@@ -27,6 +27,7 @@
   import { formatSize, groupBy } from "./lib/format";
   import { undoneSummary } from "./lib/outcome";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
+  import Backup from "./tabs/Backup.svelte";
   import BuildKit from "./tabs/BuildKit.svelte";
   import PrivacyTab from "./tabs/PrivacyTab.svelte";
   import Assistant from "./tabs/Assistant.svelte";
@@ -62,6 +63,7 @@
     | "disque"
     | "regles"
     | "bilan"
+    | "sauvegardes"
     | "apparence"
     | "confidentialite"
     | "mac";
@@ -80,6 +82,7 @@
     vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
     sensibles: { title: "Documents sensibles", lead: "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.", folder: false },
     disque: { title: "Espace disque", lead: "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.", folder: false },
+    sauvegardes: { title: "Ce que tu perdrais demain", lead: "Les fichiers qui n'existent que sur ce Mac : ni dans iCloud, ni dans une sauvegarde Time Machine. Et ce qu'il faut vérifier avant de vendre, donner ou faire réparer le Mac.", folder: false },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
     apparence: { title: "Apparence", lead: "Thème, couleur principale, police et taille du texte de l'application.", folder: false },
@@ -92,6 +95,7 @@
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"]] },
     { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
+    { label: "Sauvegarde", pages: [["sauvegardes", "Ce que tu perdrais"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
 
@@ -408,6 +412,8 @@
         <DiskUsage />
       {:else if tab === "recherche"}
         <Search />
+      {:else if tab === "sauvegardes"}
+        <Backup ongo={(p) => (tab = p as PageId)} />
       {:else if tab === "regles"}
         <Rules />
       {:else if tab === "bilan"}
@@ -696,6 +702,9 @@
   .side {
     position: sticky;
     top: 0;
+    max-height: 100vh;
+    overflow-y: auto;
+    box-sizing: border-box;
     padding: 1.25rem 0;
   }
   .side-label {

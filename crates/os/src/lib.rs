@@ -1,7 +1,9 @@
 //! Adaptateurs par système : implémentations des traits du cœur (`organizer-core`).
 
+pub mod backup;
 mod claude;
 mod cloud;
+mod command;
 pub mod health;
 pub mod secret;
 mod spotlight;

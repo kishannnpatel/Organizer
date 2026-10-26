@@ -15,6 +15,7 @@ tauri-build = { version = "=2.7.1", features = [] }
 [dependencies]
 organizer-core = { path = "../crates/core" }
 organizer-os = { path = "../crates/os" }
+organizer-native = { path = "../crates/native" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "=1.0.151"
 tauri = { version = "=2.12.1", features = [] }

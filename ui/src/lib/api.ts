@@ -279,6 +279,53 @@ export const icloudStatus = () => call<CloudStatus>("icloud_status");
 /** Demande à iCloud de télécharger ces fichiers sur ce Mac. */
 export const icloudDownload = (paths: string[]) => call<DownloadResult>("icloud_download", { paths });
 
+/** Un disque externe branché. */
+export interface PluggedDisk {
+  mount: string;
+  name: string;
+  uuid: string;
+  protocol: string;
+  total: number | null;
+  /** Date du catalogue de ce disque, s'il en a un. */
+  catalogued: number | null;
+}
+
+/** Un disque catalogué, branché ou non. */
+export interface DiskCatalog {
+  uuid: string;
+  name: string;
+  at_unix: number;
+  count: number;
+  bytes: number;
+  complete: boolean;
+  plugged: boolean;
+}
+
+export interface DisksStatus {
+  plugged: PluggedDisk[];
+  catalogs: DiskCatalog[];
+}
+
+/** Un fichier trouvé dans le catalogue d'un disque. */
+export interface DiskHit {
+  disk: string;
+  uuid: string;
+  path: string;
+  size: number;
+  modified: number;
+  /** Chemin complet si le disque est branché. */
+  full: string | null;
+}
+
+/** Disques externes branchés et disques catalogués. */
+export const disksStatus = () => call<DisksStatus>("disks_status");
+/** Note les noms, tailles et dates des fichiers du disque branché `uuid`. */
+export const diskCatalog = (uuid: string) => call<DisksStatus>("disk_catalog", { uuid });
+/** Oublie le catalogue du disque `uuid` (le disque n'est pas touché). */
+export const diskForget = (uuid: string) => call<DisksStatus>("disk_forget", { uuid });
+/** Cherche dans les catalogues de tous les disques, branchés ou non. */
+export const diskSearch = (query: string) => call<DiskHit[]>("disk_search", { query });
+
 /** Un emplacement connu des « Données système », mesuré si macOS le permet. */
 export interface SystemPlace {
   id: string;

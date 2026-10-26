@@ -4,6 +4,7 @@ pub mod backup;
 mod claude;
 mod cloud;
 mod command;
+pub mod disks;
 pub mod health;
 pub mod icloud;
 pub mod secret;

@@ -61,6 +61,7 @@ fn toolbox<'a>(
         history: Vec::new(),
         left: Vec::new(),
         spotlight,
+        disks: Vec::new(),
     }
 }
 
@@ -217,6 +218,7 @@ fn claude_uses_the_read_only_tools_then_answers_with_real_paths() -> TestResult 
             "chercher_par_nom",
             "chercher_dans_le_contenu",
             "chercher_par_origine",
+            "chercher_sur_mes_disques",
             "historique_des_rangements",
             "applications"
         ]
@@ -388,5 +390,79 @@ fn a_file_is_found_by_the_site_it_was_downloaded_from() -> TestResult {
     );
     assert!(answer.findings[0].detail.contains("wwwd.caf.fr"));
     assert!(answer.text.contains("1 fichier téléchargé depuis « caf »"));
+    Ok(())
+}
+
+// « Sur quel disque est mon projet 2023 ? » : la réponse vient du catalogue du disque, même
+// débranché ; branché, le chemin complet permet de le montrer.
+#[test]
+fn the_disk_holding_a_file_is_named_even_unplugged() -> TestResult {
+    use organizer_core::assistant::{Intent, understand};
+    use organizer_core::disks::{Catalog, Entry, KnownDisk};
+    assert!(matches!(
+        understand("Sur quel disque est mon projet 2023 ?"),
+        Intent::OnDisk(_)
+    ));
+    assert!(matches!(
+        understand("which drive has my holiday photos"),
+        Intent::OnDisk(_)
+    ));
+
+    let (_dir, root) = sandbox()?;
+    let rules = rules(&root)?;
+    let archives = Catalog {
+        name: "Archives".into(),
+        uuid: "U-1".into(),
+        at_unix: 1_792_972_800,
+        complete: true,
+        files: vec![
+            Entry {
+                path: "Projets/Projet 2023/rapport.pdf".into(),
+                size: 10,
+                modified: 0,
+            },
+            Entry {
+                path: "Musique/album.mp3".into(),
+                size: 10,
+                modified: 0,
+            },
+        ],
+    };
+    let mut tools = toolbox(&root, &rules, &NoSpotlight);
+    let answer = answer_locally("Sur quel disque est mon projet 2023 ?", &tools);
+    assert!(
+        answer.text.contains("Aucun disque n'est catalogué"),
+        "{}",
+        answer.text
+    );
+
+    tools.disks = vec![KnownDisk {
+        catalog: archives.clone(),
+        mount: None,
+    }];
+    let answer = answer_locally("Sur quel disque est mon projet 2023 ?", &tools);
+    assert_eq!(answer.findings.len(), 1, "{answer:?}");
+    assert_eq!(answer.findings[0].source, Source::Disk);
+    assert!(
+        answer
+            .text
+            .contains("« Archives », débranché (catalogué le 2026-10-26)"),
+        "{}",
+        answer.text
+    );
+    // Une question ordinaire cherche aussi sur les disques.
+    let answer = answer_locally("où est mon projet 2023", &tools);
+    assert!(answer.findings.iter().any(|f| f.source == Source::Disk));
+
+    tools.disks = vec![KnownDisk {
+        catalog: archives,
+        mount: Some(PathBuf::from("/Volumes/Archives")),
+    }];
+    let found = tools.find_on_disks("projet 2023 disque");
+    assert_eq!(
+        found[0].path,
+        PathBuf::from("/Volumes/Archives/Projets/Projet 2023/rapport.pdf")
+    );
+    assert!(found[0].detail.ends_with("branché"));
     Ok(())
 }

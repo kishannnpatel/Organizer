@@ -23,6 +23,7 @@ use tauri::Manager;
 
 mod assistant;
 mod backup;
+mod disks;
 mod fans;
 mod icloud;
 mod kits;
@@ -1291,6 +1292,7 @@ fn search_origin(state: tauri::State<'_, AppState>, site: String) -> Result<Foun
         history: Vec::new(),
         left: Vec::new(),
         spotlight: &organizer_os::SystemSpotlight,
+        disks: Vec::new(),
     };
     Ok(Found {
         root: home.to_string_lossy().into_owned(),
@@ -1752,6 +1754,10 @@ pub fn run() {
             storage::system_data,
             icloud::icloud_status,
             icloud::icloud_download,
+            disks::disks_status,
+            disks::disk_catalog,
+            disks::disk_forget,
+            disks::disk_search,
             kits::kit_find,
             kits::kit_build,
             privacy::privacy_overview,

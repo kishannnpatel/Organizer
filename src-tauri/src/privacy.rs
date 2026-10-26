@@ -59,6 +59,11 @@ fn overview(state: &AppState, store: &KeyStore) -> PrivacyDto {
             "assistant.json",
             "le modèle Claude choisi et ton accord d'envoi",
         ),
+        file_item(
+            state,
+            "disques.json",
+            "noms, tailles et dates des fichiers des disques externes que tu as catalogués ; jamais leur contenu",
+        ),
     ];
     items.push(StoredItem {
         name: format!("clé Claude ({})", store.location()),
@@ -100,6 +105,7 @@ pub fn export_my_data(state: tauri::State<'_, AppState>, folder: String) -> Resu
         "rapports": json_lines(&read("rapports.jsonl")),
         "apprentissage": object("apprentissage.json"),
         "assistant": object("assistant.json"),
+        "disques": object("disques.json"),
         "cle_claude": if state.key_store().load().ok().flatten().is_some() {
             "enregistrée sur cet ordinateur, volontairement non exportée"
         } else {
@@ -138,7 +144,8 @@ pub fn privacy_overview(state: tauri::State<'_, AppState>) -> PrivacyDto {
 }
 
 /// Efface tout ce que l'application garde : historique (l'annulation des rangements passés
-/// n'est plus possible, les fichiers ne bougent pas), rapports, règles, réglages de l'IA et clé.
+/// n'est plus possible, les fichiers ne bougent pas), rapports, règles, catalogue des disques,
+/// réglages de l'IA et clé.
 #[tauri::command(async)]
 pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, String> {
     erase(&state, &state.key_store())
@@ -162,7 +169,7 @@ fn erase(state: &AppState, store: &KeyStore) -> Result<PrivacyDto, String> {
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in ["rapports.jsonl", "apprentissage.json"] {
+    for file in ["rapports.jsonl", "apprentissage.json", "disques.json"] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;
@@ -211,14 +218,24 @@ mod tests {
             .tempdir()?;
         let home = dir.path().canonicalize()?;
         let state = crate::tests::test_state(&home)?;
-        for file in ["apprentissage.json", "rapports.jsonl", "assistant.json"] {
+        for file in [
+            "apprentissage.json",
+            "rapports.jsonl",
+            "assistant.json",
+            "disques.json",
+        ] {
             std::fs::write(state.data_dir.join(file), "{\"des\": \"données\"}")?;
         }
         let store = KeyStore::with_backend(Box::new(Refusing), state.data_dir.join("claude-key"));
 
         let dto = erase(&state, &store)?;
 
-        for file in ["apprentissage.json", "rapports.jsonl", "assistant.json"] {
+        for file in [
+            "apprentissage.json",
+            "rapports.jsonl",
+            "assistant.json",
+            "disques.json",
+        ] {
             assert_eq!(
                 std::fs::read_to_string(state.data_dir.join(file))?,
                 "",

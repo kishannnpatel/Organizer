@@ -29,6 +29,7 @@ import NewFiles from "./NewFiles.svelte";
 import OldDownloads from "./OldDownloads.svelte";
 import Backup from "./Backup.svelte";
 import CloudOffline from "./CloudOffline.svelte";
+import Disks from "./Disks.svelte";
 import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
@@ -595,6 +596,51 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("icloud_download", { paths: ["/k/Documents/these.pdf"] });
     expect(target.textContent).toContain("Téléchargement demandé pour 1 fichier");
+  });
+
+  it("mes disques : cataloguer un disque branché, retrouver un fichier sur un disque débranché, oublier", async () => {
+    const usb = { mount: "/Volumes/Photos", name: "Photos", uuid: "U-PHOTOS", protocol: "USB", total: 1e12, catalogued: null };
+    const archives = { uuid: "U-ARCH", name: "Archives", at_unix: 1_790_000_000, count: 3, bytes: 4096, complete: true, plugged: false };
+    const photos = { uuid: "U-PHOTOS", name: "Photos", at_unix: 1_792_000_000, count: 1, bytes: 10, complete: false, plugged: true };
+    invoke.mockImplementation(async (command: string, args?: { uuid?: string; query?: string }) => {
+      if (command === "disks_status") return { plugged: [usb], catalogs: [archives] };
+      if (command === "disk_catalog") return { plugged: [{ ...usb, catalogued: 1_792_000_000 }], catalogs: [archives, photos] };
+      if (command === "disk_forget") return { plugged: [usb], catalogs: [photos].filter((c) => c.uuid !== args?.uuid) };
+      if (command === "disk_search")
+        return [{ disk: "Archives", uuid: "U-ARCH", path: "Projets/Projet 2023/rapport.pdf", size: 2048, modified: 1_700_000_000, full: null }];
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Disks, { target });
+    await settle();
+    expect(target.textContent).toContain("Photos");
+    expect(target.textContent).toContain("jamais catalogué");
+    expect(target.textContent).toContain("débranché");
+
+    click(target, "Cataloguer");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("disk_catalog", { uuid: "U-PHOTOS" });
+    expect(target.textContent).toContain("Mettre à jour");
+    expect(target.textContent).toContain("Catalogue partiel");
+
+    const input = target.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("champ de recherche introuvable");
+    input.value = "projet 2023";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    click(target, "Chercher");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("disk_search", { query: "projet 2023" });
+    expect(target.textContent).toContain("rapport.pdf");
+    expect(target.textContent).toContain("Archives › Projets/Projet 2023");
+    expect(target.textContent).toContain("disque débranché");
+    expect([...target.querySelectorAll("button")].some((b) => b.textContent === "Montrer")).toBe(false);
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="Oublier le catalogue de Archives"]')?.click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("disk_forget", { uuid: "U-ARCH" });
+    expect(target.textContent).not.toContain("rapport.pdf");
   });
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {

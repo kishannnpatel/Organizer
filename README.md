@@ -42,6 +42,10 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
   d'un même fichier (« devis (1).pdf »), vieux
   téléchargements (installeurs, archives, téléchargements inachevés), dossiers oubliés,
   dossiers vides, documents sensibles (RIB, pièces d'identité…), espace disque (en carte).
+- **Sauvegarde** : ce que tu perdrais si le Mac tombait en panne aujourd'hui (ni dans iCloud,
+  ni dans Time Machine), les fichiers restés dans iCloud à télécharger avant un trajet, et
+  **Mes disques** : le catalogue des disques externes, pour savoir ce qu'ils contiennent même
+  débranchés.
 - **Mon Mac** : températures, charge, batterie, ventilateur automatique ou manuel.
 - **Réglages** : apparence (thème, couleur, police, taille), règles apprises, bilan,
   confidentialité (« Effacer mes données »).

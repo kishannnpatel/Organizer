@@ -33,6 +33,7 @@
   import PrivacyTab from "./tabs/PrivacyTab.svelte";
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
+  import Disks from "./tabs/Disks.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
   import Logo from "./lib/Logo.svelte";
   import { loadPlaces } from "./lib/places.svelte";
@@ -66,6 +67,7 @@
     | "bilan"
     | "sauvegardes"
     | "icloud"
+    | "disques"
     | "apparence"
     | "confidentialite"
     | "mac";
@@ -85,6 +87,7 @@
     sensibles: { title: "Documents sensibles", lead: "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.", folder: false },
     disque: { title: "Espace disque", lead: "Quels dossiers prennent de la place : mesuré tout seul dans ton dossier personnel ; clique un dossier pour voir ce qu'il contient, ou choisis-en un autre.", folder: false },
     sauvegardes: { title: "Ce que tu perdrais demain", lead: "Les fichiers qui n'existent que sur ce Mac : ni dans iCloud, ni dans une sauvegarde Time Machine. Et ce qu'il faut vérifier avant de vendre, donner ou faire réparer le Mac.", folder: false },
+    disques: { title: "Mes disques", lead: "Ce que contiennent tes disques externes et clés USB, même débranchés : Organizer en garde le catalogue (noms seulement) et y cherche.", folder: false },
     icloud: { title: "iCloud sur ce Mac", lead: "Ce qui n'est que dans iCloud et ne s'ouvre pas sans réseau. Coche ce dont tu auras besoin, Organizer le télécharge sur ce Mac.", folder: false },
     regles: { title: "Règles et apprentissage", lead: "Tes règles « si … alors ranger dans … » et ce qu'Organizer a appris de tes corrections.", folder: false },
     bilan: { title: "Bilan", lead: "Ce qui a été rangé, archivé, mis à la corbeille ou annulé, mois par mois.", folder: false },
@@ -98,7 +101,7 @@
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"]] },
     { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
-    { label: "Sauvegarde", pages: [["sauvegardes", "Ce que tu perdrais"], ["icloud", "iCloud sur ce Mac"]] },
+    { label: "Sauvegarde", pages: [["sauvegardes", "Ce que tu perdrais"], ["icloud", "iCloud sur ce Mac"], ["disques", "Mes disques"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
 
@@ -419,6 +422,8 @@
         <Backup ongo={(p) => (tab = p as PageId)} />
       {:else if tab === "icloud"}
         <CloudOffline />
+      {:else if tab === "disques"}
+        <Disks />
       {:else if tab === "regles"}
         <Rules />
       {:else if tab === "bilan"}

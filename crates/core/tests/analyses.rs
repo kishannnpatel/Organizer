@@ -622,3 +622,37 @@ fn files_left_in_the_cloud_are_listed_without_reading_them() -> TestResult {
     assert_eq!(found[0].1, 6);
     Ok(())
 }
+
+#[test]
+fn a_disk_catalogue_notes_names_only_and_says_when_it_stopped() -> TestResult {
+    use organizer_core::disks::{catalog, search};
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let disk = dir.path().canonicalize()?;
+    fs::create_dir_all(disk.join("Photos/2023"))?;
+    fs::write(disk.join("Photos/2023/plage.jpg"), "jpg")?;
+    fs::create_dir_all(disk.join("Montage.fcpbundle/Media"))?;
+    fs::write(disk.join("Montage.fcpbundle/Media/clip.mov"), "mov")?;
+    fs::create_dir_all(disk.join(".Spotlight-V100"))?;
+    fs::write(disk.join(".Spotlight-V100/store"), "index")?;
+    let before = fs::read(disk.join("Photos/2023/plage.jpg"))?;
+
+    let full = catalog(&disk, "Archives", "U", SystemTime::now(), None, 100);
+    let paths: Vec<&str> = full.files.iter().map(|f| f.path.as_str()).collect();
+    // Un paquet compte pour un seul élément ; les dossiers cachés du système sont ignorés.
+    assert_eq!(paths, ["Montage.fcpbundle", "Photos/2023/plage.jpg"]);
+    assert!(full.complete);
+    assert_eq!(fs::read(disk.join("Photos/2023/plage.jpg"))?, before);
+
+    let partial = catalog(&disk, "Archives", "U", SystemTime::now(), None, 1);
+    assert_eq!(partial.files.len(), 1);
+    assert!(!partial.complete, "arrêté avant la fin : catalogue partiel");
+
+    let catalogs = [full];
+    let hits = search(&catalogs, "photos 2023", 10);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].catalog.name, "Archives");
+    assert!(search(&catalogs, "", 10).is_empty());
+    Ok(())
+}

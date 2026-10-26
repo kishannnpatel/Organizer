@@ -9,6 +9,7 @@ pub mod assistant;
 pub mod backup;
 pub mod cloud;
 pub mod demo;
+pub mod disks;
 pub mod exec;
 pub mod forbidden;
 pub mod identity;

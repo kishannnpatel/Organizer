@@ -256,6 +256,7 @@ pub fn ask(
         history,
         left: state.left_items(),
         spotlight: &spotlight,
+        disks: crate::disks::known(&state),
     };
     let settings = state.settings();
     let (key, _) = state.api_key();

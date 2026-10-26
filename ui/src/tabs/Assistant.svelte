@@ -26,6 +26,7 @@
     "Où sont mes applications ?",
     "Où est passé contrat.docx ?",
     "Le PDF téléchargé sur le site de la CAF",
+    "Sur quel disque est mon projet 2023 ?",
   ];
   const SOURCES: Record<string, string> = {
     folder: "dossier choisi",
@@ -33,6 +34,7 @@
     history: "historique",
     left_in_place: "laissé en place",
     spotlight: "Spotlight",
+    disk: "disque externe",
   };
 
   /** Un échange : la question, puis la réponse (ou l'erreur) quand elle arrive. */
@@ -142,10 +144,10 @@
                 <li>
                   <div class="what">
                     <span class="strong">{f.name}</span>
-                    <span class="mono muted"><PathLink path={f.path} /></span>
+                    <span class="mono muted">{#if f.path.startsWith("/")}<PathLink path={f.path} />{:else}{f.path}{/if}</span>
                     <span class="small">{tb(f.detail)} <span class="pill">{t(SOURCES[f.source] ?? f.source)}</span></span>
                   </div>
-                  {#if !f.detail.includes("à la corbeille")}
+                  {#if !f.detail.includes("à la corbeille") && f.path.startsWith("/")}
                     <button class="ghost" onclick={() => show(f.path)}>{t("Montrer")}</button>
                   {/if}
                 </li>

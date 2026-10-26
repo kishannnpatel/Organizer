@@ -325,9 +325,9 @@ OR MIT, liaisons des frameworks Apple), dans `crates/media` seulement, sous macO
 `objc2-av-foundation` et `objc2-core-media` 0.3.2 dans `crates/media`.
 
 2026-10-26 (accord du 2026-10-26 : « ajoute tous », après la liste des besoins non couverts) :
-nouveau crate `organizer-native` (seul autre crate autorisé à appeler le système en FFI, comme
-le helper des ventilateurs) avec `objc2` 0.6.5 et `objc2-foundation` 0.3.2, déjà présents ;
-état iCloud d'un élément (`NSURLIsUbiquitousItemKey`).
+état iCloud et téléchargement à la demande par `NSFileManager` (`isUbiquitousItemAtURL`,
+`startDownloadingUbiquitousItemAtURL`), avec `objc2-foundation` déjà présent dans
+`organizer-os` ; aucune nouvelle dépendance.
 
 Aucune dépendance n'est ajoutée sans ligne dans ce tableau et sans ton accord.
 

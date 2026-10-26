@@ -24,6 +24,7 @@ use tauri::Manager;
 mod assistant;
 mod backup;
 mod fans;
+mod icloud;
 mod kits;
 mod privacy;
 mod sha256;
@@ -1747,6 +1748,8 @@ pub fn run() {
             assistant::reveal,
             assistant::open_path,
             backup::backup_status,
+            icloud::icloud_status,
+            icloud::icloud_download,
             kits::kit_find,
             kits::kit_build,
             privacy::privacy_overview,

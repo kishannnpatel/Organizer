@@ -521,6 +521,59 @@ pub fn versions_in(
     (groups, complete)
 }
 
+/// Fichiers restés dans le cloud (« à la demande », sans données sur ce Mac) sous `roots`,
+/// avec leur taille. Seules les métadonnées sont consultées : rien n'est lu ni téléchargé. Les
+/// éléments cachés sont ignorés ; un paquet (document Pages, bibliothèque…) compte pour un.
+pub fn cloud_only(
+    roots: &[PathBuf],
+    cloud: &dyn crate::cloud::CloudSync,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<(PathBuf, u64)>, bool) {
+    let not_here = |path: &Path| cloud.state(path) == crate::cloud::CloudState::NotDownloaded;
+    let mut out = Vec::new();
+    let mut complete = true;
+    for root in roots {
+        let mut walker = walkdir::WalkDir::new(root)
+            .follow_links(false)
+            .min_depth(1)
+            .into_iter();
+        while let Some(entry) = walker.next() {
+            if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+                complete = false;
+                break;
+            }
+            let Ok(entry) = entry else {
+                continue;
+            };
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                if entry.file_type().is_dir() {
+                    walker.skip_current_dir();
+                }
+                continue;
+            }
+            let path = entry.path();
+            let package = entry.file_type().is_dir()
+                && path
+                    .extension()
+                    .and_then(|e| {
+                        crate::forbidden::package_reason(&e.to_string_lossy().to_lowercase())
+                    })
+                    .is_some();
+            if package {
+                walker.skip_current_dir();
+            } else if !entry.file_type().is_file() {
+                continue;
+            }
+            if not_here(path) {
+                let size = entry.metadata().map_or(0, |m| m.len());
+                out.push((path.to_path_buf(), size));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    (out, complete)
+}
+
 /// Une séance de travail : des fichiers modifiés les uns à la suite des autres, sans pause
 /// plus longue que l'écart choisi.
 #[derive(Debug, Clone, PartialEq, Eq)]

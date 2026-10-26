@@ -48,9 +48,11 @@ pub struct BackupDto {
 /// État de la sauvegarde et ce qui serait perdu aujourd'hui.
 #[tauri::command(async)]
 pub fn backup_status(state: tauri::State<'_, AppState>) -> Result<BackupDto, String> {
-    status(&state, organizer_os::backup::time_machine(), &|p: &Path| {
-        organizer_native::in_icloud(p) == Some(true)
-    })
+    status(
+        &state,
+        organizer_os::backup::time_machine(),
+        &organizer_os::icloud::in_icloud,
+    )
 }
 
 pub(crate) fn status(

@@ -579,3 +579,46 @@ fn what_would_be_lost_is_what_is_neither_in_icloud_nor_backed_up() -> TestResult
     );
     Ok(())
 }
+
+/// État cloud factice : tout fichier dont le nom commence par « nuage » est resté dans le cloud.
+struct FakeCloud;
+
+impl organizer_core::cloud::CloudSync for FakeCloud {
+    fn state(&self, path: &Path) -> organizer_core::cloud::CloudState {
+        if path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("nuage"))
+        {
+            organizer_core::cloud::CloudState::NotDownloaded
+        } else {
+            organizer_core::cloud::CloudState::Local
+        }
+    }
+}
+
+// iCloud sur ce Mac : les fichiers restés dans le cloud sont listés (sans être lus), cachés
+// exclus ; un paquet compte pour un seul élément.
+#[test]
+fn files_left_in_the_cloud_are_listed_without_reading_them() -> TestResult {
+    use organizer_core::analysis::cloud_only;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let drive = dir.path().canonicalize()?.join("iCloud Drive");
+    fs::create_dir_all(drive.join("Cours"))?;
+    fs::create_dir_all(drive.join("nuage-rapport.pages/Data"))?;
+    fs::write(drive.join("nuage-rapport.pages/Data/x"), "x")?;
+    fs::write(drive.join("Cours/nuage-chapitre1.pdf"), "123456")?;
+    fs::write(drive.join("Cours/local.pdf"), "x")?;
+    fs::write(drive.join(".nuage-cache"), "x")?;
+
+    let (found, complete) = cloud_only(std::slice::from_ref(&drive), &FakeCloud, None);
+
+    assert!(complete);
+    assert_eq!(
+        names(found.iter().map(|(p, _)| p.clone())),
+        vec!["nuage-chapitre1.pdf", "nuage-rapport.pages"]
+    );
+    assert_eq!(found[0].1, 6);
+    Ok(())
+}

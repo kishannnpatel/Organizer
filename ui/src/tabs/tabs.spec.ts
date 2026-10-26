@@ -28,6 +28,7 @@ import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
 import OldDownloads from "./OldDownloads.svelte";
 import Backup from "./Backup.svelte";
+import CloudOffline from "./CloudOffline.svelte";
 import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
@@ -537,6 +538,36 @@ describe("onglets", () => {
     expect(target.textContent).toContain("Effacer contenu et réglages");
     click(target, "Les voir");
     expect(went).toBe("sensibles");
+  });
+
+  it("icloud sur ce Mac : ce qui n'est que dans le cloud, rien de coché d'office ; téléchargement des fichiers choisis", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "icloud_status"
+        ? {
+            places: ["iCloud Drive", "Documents"],
+            files: [
+              { path: "/k/L/iCloud/Cours/chapitre1.pdf", shown: "iCloud Drive/Cours/chapitre1.pdf", size: 2048 },
+              { path: "/k/Documents/these.pdf", shown: "Documents/these.pdf", size: 1024 },
+            ],
+            bytes: 3072,
+            complete: true,
+          }
+        : command === "icloud_download"
+          ? { started: [{ path: "Documents/these.pdf", detail: "téléchargement demandé" }], failed: [] }
+          : null,
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(CloudOffline, { target });
+    await settle();
+    expect(target.textContent).toContain("2 fichiers (3,0 Ko) ne sont que dans iCloud");
+    expect(target.textContent).toContain("0 sélectionné(s) sur 2");
+    target.querySelector<HTMLInputElement>('input[aria-label="Télécharger Documents/these.pdf"]')?.click();
+    await settle();
+    click(target, "Télécharger sur ce Mac (1");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("icloud_download", { paths: ["/k/Documents/these.pdf"] });
+    expect(target.textContent).toContain("Téléchargement demandé pour 1 fichier");
   });
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {

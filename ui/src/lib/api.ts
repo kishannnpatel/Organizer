@@ -260,6 +260,25 @@ export interface BackupStatus {
 /** Ce que tu perdrais si ton Mac tombait en panne aujourd'hui. */
 export const backupStatus = () => call<BackupStatus>("backup_status");
 
+/** Fichiers restés dans iCloud (sans données sur ce Mac). */
+export interface CloudStatus {
+  places: string[];
+  files: { path: string; shown: string; size: number }[];
+  bytes: number;
+  complete: boolean;
+}
+
+/** Téléchargements demandés à iCloud, et refus. */
+export interface DownloadResult {
+  started: Item[];
+  failed: Item[];
+}
+
+/** Ce qui n'est que dans iCloud. */
+export const icloudStatus = () => call<CloudStatus>("icloud_status");
+/** Demande à iCloud de télécharger ces fichiers sur ce Mac. */
+export const icloudDownload = (paths: string[]) => call<DownloadResult>("icloud_download", { paths });
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

@@ -5,6 +5,7 @@ mod claude;
 mod cloud;
 mod command;
 pub mod health;
+pub mod icloud;
 pub mod secret;
 mod spotlight;
 mod trash;

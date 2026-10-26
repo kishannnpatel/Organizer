@@ -26,6 +26,7 @@ import DiskUsage from "./DiskUsage.svelte";
 import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
+import OldDownloads from "./OldDownloads.svelte";
 import Rules from "./Rules.svelte";
 import Search from "./Search.svelte";
 import Sensitive from "./Sensitive.svelte";
@@ -197,6 +198,45 @@ describe("onglets", () => {
     click(target, "Tout sélectionner");
     await settle();
     expect(target.textContent).toContain("3 sélectionné(s) sur 3");
+  });
+
+  it("vieux téléchargements : installeurs et inachevés cochés d'office, dossiers à choisir, photo gardée par les politiques", async () => {
+    const rows = [
+      { path: "film.mp4.crdownload", kind: "unfinished", bytes: 700, last_used: "2025-01-02", source: "dernière ouverture", refused: null },
+      { path: "installeur.dmg", kind: "installer", bytes: 5000, last_used: "2024-03-01", source: "dernière ouverture", refused: null },
+      { path: "Projet", kind: "folder", bytes: 900, last_used: "2024-05-01", source: "dernière ouverture", refused: null },
+      { path: "IMG_1.jpg", kind: "other", bytes: 300, last_used: "2024-05-01", source: "dernière ouverture", refused: "photos ou vidéos personnelles, jamais à la corbeille" },
+    ];
+    invoke.mockImplementation(async (command: string) =>
+      command === "old_downloads" ? { root: "/Users/k/Downloads", scope: ["Downloads"], complete: true, rows } : DONE,
+    );
+    const view = await render(OldDownloads as never);
+    expect(invoke).toHaveBeenCalledWith("old_downloads", { months: 3 });
+    expect(view.textContent).toContain("Dans Téléchargements.");
+    expect(view.textContent).toContain("2 sélectionné(s) sur 3");
+    expect(view.textContent).toContain("5,6 Ko récupérables");
+    expect(view.querySelector<HTMLInputElement>('input[aria-label="Mettre Projet à la corbeille"]')?.checked).toBe(false);
+    expect(view.querySelector<HTMLInputElement>('input[aria-label="Mettre IMG_1.jpg à la corbeille"]')?.disabled).toBe(true);
+    expect(view.textContent).toContain("gardé : photos ou vidéos personnelles");
+    click(view, "Mettre à la corbeille (2)");
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("act", expect.anything());
+    click(view, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", {
+      root: "/Users/k/Downloads",
+      actions: [
+        { kind: "trash", path: "film.mp4.crdownload" },
+        { kind: "trash", path: "installeur.dmg" },
+      ],
+      twice: false,
+    });
+    const select = view.querySelector<HTMLSelectElement>("select");
+    if (!select) throw new Error("seuil introuvable");
+    select.value = "12";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("old_downloads", { months: 12 });
   });
 
   it("documents sensibles : RIB et autres trouvés seuls, mis à l'abri dans Documents", async () => {

@@ -61,6 +61,69 @@ fn an_old_folder_is_forgotten_but_git_and_dependencies_never_are() -> TestResult
     Ok(())
 }
 
+/// Écrit `bytes` octets dans `path` et le date (accès et modification) de `days` jours.
+fn old_file(path: &Path, bytes: usize, days: u64) -> std::io::Result<()> {
+    fs::write(path, vec![b'x'; bytes])?;
+    let then = SystemTime::now() - Duration::from_secs(days * 86_400);
+    fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_times(fs::FileTimes::new().set_accessed(then).set_modified(then))
+}
+
+// Vieux téléchargements : installeurs, archives, téléchargements inachevés et dossiers qui
+// n'ont pas servi depuis le seuil ; jamais ce qui est récent, caché, une application ou un
+// dépôt git.
+#[test]
+fn old_downloads_are_found_but_never_recent_hidden_or_protected_items() -> TestResult {
+    use organizer_core::analysis::{DownloadKind, old_downloads};
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let downloads = dir.path().canonicalize()?.join("Downloads");
+    for sub in ["Projet décompressé", "Appli.app/Contents", "depot/.git"] {
+        fs::create_dir_all(downloads.join(sub))?;
+    }
+    old_file(&downloads.join("installeur.dmg"), 300, 400)?;
+    old_file(&downloads.join("archive.zip"), 200, 400)?;
+    old_file(&downloads.join("Projet décompressé/index.html"), 100, 400)?;
+    old_file(&downloads.join("film.mp4.crdownload"), 50, 400)?;
+    old_file(&downloads.join("Appli.app/Contents/Info.plist"), 10, 400)?;
+    old_file(&downloads.join("depot/README.md"), 10, 400)?;
+    old_file(&downloads.join(".cache"), 10, 400)?;
+    old_file(&downloads.join("facture-recente.pdf"), 500, 3)?;
+    let rules = rules_for(dir.path())?;
+
+    let found = old_downloads(
+        &downloads,
+        &rules,
+        Duration::from_secs(90 * 86_400),
+        SystemTime::now(),
+    )?;
+
+    let mut expected = vec![
+        ("installeur.dmg", DownloadKind::Installer),
+        ("archive.zip", DownloadKind::Archive),
+        ("Projet décompressé", DownloadKind::Folder),
+        ("film.mp4.crdownload", DownloadKind::Unfinished),
+    ];
+    if !cfg!(target_os = "macos") {
+        // Hors macOS, « Appli.app » n'est qu'un dossier ordinaire.
+        expected.push(("Appli.app", DownloadKind::Folder));
+    }
+    let got: Vec<(String, DownloadKind)> = found
+        .iter()
+        .filter_map(|f| Some((f.path.file_name()?.to_string_lossy().into_owned(), f.kind)))
+        .collect();
+    let expected: Vec<(String, DownloadKind)> = expected
+        .into_iter()
+        .map(|(n, k)| (n.to_owned(), k))
+        .collect();
+    assert_eq!(got, expected);
+    assert_eq!(found[0].bytes, 300);
+    Ok(())
+}
+
 // Scenario: Un vieux dossier encore utilisé n'est pas oublié
 #[test]
 fn a_folder_used_recently_is_not_forgotten() -> TestResult {

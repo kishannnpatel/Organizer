@@ -38,6 +38,7 @@
   import Forgotten from "./tabs/Forgotten.svelte";
   import MacControl from "./tabs/MacControl.svelte";
   import NewFiles from "./tabs/NewFiles.svelte";
+  import OldDownloads from "./tabs/OldDownloads.svelte";
   import Rules from "./tabs/Rules.svelte";
   import Summary from "./tabs/Summary.svelte";
   import Search from "./tabs/Search.svelte";
@@ -50,6 +51,7 @@
     | "historique"
     | "recherche"
     | "doublons"
+    | "telechargements"
     | "oublies"
     | "vides"
     | "sensibles"
@@ -68,6 +70,7 @@
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers de tes dossiers habituels ou d'un dossier choisi.", folder: false },
     doublons: { title: "Doublons", lead: "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.", folder: false },
+    telechargements: { title: "Vieux téléchargements", lead: "Ce qui traîne dans tes téléchargements sans avoir servi depuis longtemps : installeurs déjà passés, archives déjà ouvertes, téléchargements jamais terminés.", folder: false },
     oublies: { title: "Dossiers oubliés", lead: "Les dossiers que tu n'as pas ouverts depuis longtemps, trouvés tout seuls : garder, archiver en .zip ou mettre à la corbeille.", folder: false },
     vides: { title: "Dossiers vides", lead: "Organizer trouve tout seul, dans tout ton dossier personnel, les dossiers qui ont un nom mais rien dedans.", folder: false },
     sensibles: { title: "Documents sensibles", lead: "RIB, pièces d'identité, impôts, fiches de paie, mots de passe qui traînent, trouvés tout seuls et mis à l'abri d'un clic.", folder: false },
@@ -83,7 +86,7 @@
   const MENU: { label: string; pages: [PageId, string][] }[] = [
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
     { label: "Retrouver", pages: [["demander", "Demander à l'IA"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
-    { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
+    { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
 
@@ -365,6 +368,8 @@
         <NewFiles {root} />
       {:else if tab === "oublies"}
         <Forgotten />
+      {:else if tab === "telechargements"}
+        <OldDownloads />
       {:else if tab === "vides"}
         <EmptyFolders />
       {:else if tab === "doublons"}

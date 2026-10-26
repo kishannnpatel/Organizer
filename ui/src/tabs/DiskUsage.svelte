@@ -119,6 +119,7 @@
             class="tile"
             class:folder={tile.item.entry?.is_dir}
             class:rest={!tile.item.entry}
+            class:alt={i % 2 === 1}
             style:left="{(tile.x / MAP_W) * 100}%"
             style:top="{(tile.y / MAP_H) * 100}%"
             style:width="{(tile.w / MAP_W) * 100}%"
@@ -312,8 +313,15 @@
     cursor: pointer;
   }
   .tile.folder {
-    background: color-mix(in oklch, var(--color-accent) 72%, var(--color-paper));
+    background: color-mix(in oklch, var(--color-accent) 78%, var(--color-paper));
     color: var(--color-accent-ink);
+  }
+  /* Une case sur deux un peu plus claire : deux dossiers voisins se distinguent. */
+  .tile.folder.alt {
+    background: color-mix(in oklch, var(--color-accent) 62%, var(--color-paper));
+  }
+  .tile.alt:not(.folder):not(.rest) {
+    background: var(--color-rule);
   }
   .tile.rest {
     background: repeating-linear-gradient(135deg, var(--color-paper-3) 0 6px, var(--color-rule) 6px 12px);

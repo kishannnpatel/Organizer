@@ -146,6 +146,20 @@ export interface Found<T> {
 export const forgotten = (root: string | null, months: number) =>
   call<Found<ForgottenRow>>("forgotten", { root, months });
 
+/** Un vieil élément des téléchargements. */
+export interface OldDownloadRow {
+  path: string;
+  kind: "installer" | "archive" | "unfinished" | "folder" | "other";
+  bytes: number;
+  last_used: string;
+  source: string;
+  /** Raison pour laquelle les politiques le garderaient, s'il y en a une. */
+  refused: string | null;
+}
+
+/** Ce qui traîne dans les téléchargements sans avoir servi depuis `months` mois. */
+export const oldDownloads = (months: number) => call<Found<OldDownloadRow>>("old_downloads", { months });
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

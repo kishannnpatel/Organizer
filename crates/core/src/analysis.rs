@@ -75,30 +75,16 @@ pub fn forgotten_folders(
         }) {
             continue;
         }
-        let mut last_used: Option<(SystemTime, DateSource)> = None;
-        let mut bytes = 0u64;
-        let mut protected = protected_folder(&path).is_some();
-        for file in &inner.files {
-            bytes = bytes.saturating_add(file.identity.size);
-            protected |= protected_category(&file.path).is_some();
-            let Ok(file_meta) = fs::metadata(&file.path) else {
-                continue;
-            };
-            let modified = file_meta.modified().ok();
-            let accessed = file_meta.accessed().ok();
-            let candidate = match (accessed, modified) {
-                (Some(a), Some(m)) if a > m => Some((a, DateSource::LastAccess)),
-                (_, Some(m)) => Some((m, DateSource::Modification)),
-                (Some(a), None) => Some((a, DateSource::LastAccess)),
-                (None, None) => None,
-            };
-            if let Some((time, source)) = candidate
-                && last_used.is_none_or(|(t, _)| time > t)
-            {
-                last_used = Some((time, source));
-            }
-        }
-        let Some((last, source)) = last_used else {
+        let bytes = inner
+            .files
+            .iter()
+            .fold(0u64, |sum, f| sum.saturating_add(f.identity.size));
+        let protected = protected_folder(&path).is_some()
+            || inner
+                .files
+                .iter()
+                .any(|f| protected_category(&f.path).is_some());
+        let Some((last, source)) = last_use(inner.files.iter().map(|f| f.path.as_path())) else {
             continue;
         };
         if now.duration_since(last).unwrap_or(Duration::ZERO) >= threshold {
@@ -113,6 +99,145 @@ pub fn forgotten_folders(
         }
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.bytes));
+    Ok(out)
+}
+
+/// Dernière utilisation d'un ensemble de fichiers : la date d'accès quand le système l'a
+/// notée (plus récente que la modification), sinon la date de modification.
+fn last_use<'a>(files: impl Iterator<Item = &'a Path>) -> Option<(SystemTime, DateSource)> {
+    let mut last_used: Option<(SystemTime, DateSource)> = None;
+    for file in files {
+        let Ok(meta) = fs::metadata(file) else {
+            continue;
+        };
+        let candidate = match (meta.accessed().ok(), meta.modified().ok()) {
+            (Some(a), Some(m)) if a > m => Some((a, DateSource::LastAccess)),
+            (_, Some(m)) => Some((m, DateSource::Modification)),
+            (Some(a), None) => Some((a, DateSource::LastAccess)),
+            (None, None) => None,
+        };
+        if let Some((time, source)) = candidate
+            && last_used.is_none_or(|(t, _)| time > t)
+        {
+            last_used = Some((time, source));
+        }
+    }
+    last_used
+}
+
+/// Ce qu'est un vieil élément des téléchargements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadKind {
+    /// Image disque ou paquet d'installation (.dmg, .pkg, .exe…) : en général déjà installé.
+    Installer,
+    /// Archive (.zip, .rar, .7z…) : en général déjà décompressée.
+    Archive,
+    /// Téléchargement jamais terminé (.crdownload, .part…).
+    Unfinished,
+    /// Dossier (souvent une archive décompressée).
+    Folder,
+    Other,
+}
+
+impl DownloadKind {
+    fn of(path: &Path, is_dir: bool) -> Self {
+        let extension = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        match extension.as_str() {
+            "crdownload" | "part" | "partial" | "download" | "opdownload" => {
+                DownloadKind::Unfinished
+            }
+            _ if is_dir => DownloadKind::Folder,
+            "dmg" | "pkg" | "mpkg" | "iso" | "exe" | "msi" | "deb" | "rpm" | "appimage" => {
+                DownloadKind::Installer
+            }
+            "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" => {
+                DownloadKind::Archive
+            }
+            _ => DownloadKind::Other,
+        }
+    }
+}
+
+/// Un élément des téléchargements dont rien n'a servi depuis le seuil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OldDownload {
+    pub path: PathBuf,
+    pub kind: DownloadKind,
+    pub bytes: u64,
+    pub last_used: SystemTime,
+    pub source: DateSource,
+}
+
+/// Éléments posés directement dans `downloads` (fichiers et dossiers) dont rien n'a servi
+/// depuis `threshold` : installeurs déjà passés, archives déjà ouvertes, téléchargements
+/// jamais terminés… Du plus gros au plus petit. Lecture seule ; ce qui est caché, interdit
+/// (application, dépôt git…) ou contient une zone interdite n'est jamais proposé.
+pub fn old_downloads(
+    downloads: &Path,
+    rules: &ForbiddenRules,
+    threshold: Duration,
+    now: SystemTime,
+) -> Result<Vec<OldDownload>, ScanError> {
+    let report = scan(downloads, rules, Depth::TopLevel)?;
+    let entries = fs::read_dir(&report.root).map_err(|e| ScanError::RootUnreadable {
+        root: report.root.clone(),
+        message: e.to_string(),
+    })?;
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !(meta.is_file() || meta.is_dir())
+            || rules.check(&path.to_string_lossy()).is_some()
+            || content_rule(&path, rules.platform())
+                .ok()
+                .flatten()
+                .is_some()
+        {
+            continue;
+        }
+        let (bytes, last) = if meta.is_dir() {
+            let Ok(inner) = scan(&path, rules, Depth::Recursive) else {
+                continue;
+            };
+            if inner.skipped.iter().any(|s| {
+                matches!(
+                    s.reason,
+                    SkipReason::Forbidden(_) | SkipReason::Unreadable(_)
+                ) && fs::symlink_metadata(&s.path).is_ok_and(|m| m.is_dir())
+            }) {
+                continue;
+            }
+            let bytes = inner
+                .files
+                .iter()
+                .fold(0u64, |sum, f| sum.saturating_add(f.identity.size));
+            // Un dossier vide a l'âge du dossier lui-même.
+            let last = last_use(inner.files.iter().map(|f| f.path.as_path()))
+                .or_else(|| last_use(std::iter::once(path.as_path())));
+            (bytes, last)
+        } else {
+            (meta.len(), last_use(std::iter::once(path.as_path())))
+        };
+        let Some((last_used, source)) = last else {
+            continue;
+        };
+        if now.duration_since(last_used).unwrap_or(Duration::ZERO) >= threshold {
+            out.push(OldDownload {
+                kind: DownloadKind::of(&path, meta.is_dir()),
+                path,
+                bytes,
+                last_used,
+                source,
+            });
+        }
+    }
+    out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
     Ok(out)
 }
 

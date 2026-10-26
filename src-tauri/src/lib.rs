@@ -686,6 +686,103 @@ fn forgotten(
 }
 
 #[derive(Debug, Serialize)]
+struct OldDownloadRow {
+    path: String,
+    /// « installer », « archive », « unfinished », « folder » ou « other ».
+    kind: &'static str,
+    bytes: u64,
+    last_used: String,
+    source: String,
+    /// Raison pour laquelle les politiques le garderaient (photo, papier, code…), s'il y en a.
+    refused: Option<String>,
+}
+
+/// Le dossier des téléchargements du compte (« Downloads », ou « Téléchargements »).
+fn downloads_dir(home: &Path) -> Option<PathBuf> {
+    ["Downloads", "Téléchargements"]
+        .iter()
+        .map(|n| home.join(n))
+        .find(|p| p.is_dir())
+}
+
+/// Vieux téléchargements (à la CleanMyMac) : ce qui traîne dans les téléchargements sans
+/// avoir servi depuis `months` mois. Lecture seule ; la corbeille passe ensuite par `act`.
+#[tauri::command(async)]
+fn old_downloads(
+    state: tauri::State<'_, AppState>,
+    months: u32,
+) -> Result<Found<OldDownloadRow>, String> {
+    find_old_downloads(&state, months, std::time::SystemTime::now())
+}
+
+fn find_old_downloads(
+    state: &AppState,
+    months: u32,
+    now: std::time::SystemTime,
+) -> Result<Found<OldDownloadRow>, String> {
+    if !(1..=120).contains(&months) {
+        return Err("Le seuil doit être compris entre 1 mois et 10 ans.".into());
+    }
+    let home = resolve_root(state, "~")?;
+    let root = downloads_dir(&home).ok_or("Aucun dossier Téléchargements trouvé.")?;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let rules = state.rules()?;
+    let threshold = std::time::Duration::from_secs(u64::from(months) * 2_629_800);
+    let found =
+        analysis::old_downloads(&root, &rules, threshold, now).map_err(|e| e.to_string())?;
+    // Revue anticipée : ce que les politiques refuseraient de jeter est dit tout de suite.
+    let cloud = NativeCloud;
+    let proposals = found
+        .iter()
+        .map(|f| Proposal {
+            action: Action::Trash {
+                path: f.path.clone(),
+                identity: None,
+            },
+            origin: Origin::User,
+        })
+        .collect();
+    let checked = review(
+        &root,
+        proposals,
+        &policy_context(&rules, &cloud),
+        Consent::ValidatedTwice,
+    );
+    let refusals: HashMap<PathBuf, String> = checked
+        .refused
+        .iter()
+        .map(|r| (r.proposal.action.path().to_path_buf(), r.reason.short()))
+        .collect();
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: vec![relative(&home, &root)],
+        complete: true,
+        rows: found
+            .into_iter()
+            .map(|f| OldDownloadRow {
+                refused: refusals.get(&f.path).cloned(),
+                path: relative(&root, &f.path),
+                kind: match f.kind {
+                    analysis::DownloadKind::Installer => "installer",
+                    analysis::DownloadKind::Archive => "archive",
+                    analysis::DownloadKind::Unfinished => "unfinished",
+                    analysis::DownloadKind::Folder => "folder",
+                    analysis::DownloadKind::Other => "other",
+                },
+                bytes: f.bytes,
+                last_used: day(f.last_used),
+                source: match f.source {
+                    analysis::DateSource::LastAccess => "dernière ouverture".into(),
+                    analysis::DateSource::Modification => {
+                        "date de modification (dernière ouverture indisponible)".into()
+                    }
+                },
+            })
+            .collect(),
+    })
+}
+
+#[derive(Debug, Serialize)]
 struct EmptyRow {
     path: String,
     modified: String,
@@ -1006,11 +1103,7 @@ struct PlacesDto {
 fn places(state: tauri::State<'_, AppState>) -> PlacesDto {
     let home = PathBuf::from(&state.home);
     PlacesDto {
-        downloads: ["Downloads", "Téléchargements"]
-            .iter()
-            .map(|n| home.join(n))
-            .find(|p| p.is_dir())
-            .map(|p| p.to_string_lossy().into_owned()),
+        downloads: downloads_dir(&home).map(|p| p.to_string_lossy().into_owned()),
         home: state.home.clone(),
     }
 }
@@ -1410,6 +1503,7 @@ pub fn run() {
             undo,
             create_demo,
             forgotten,
+            old_downloads,
             empty_folders,
             duplicates,
             tidy_suggestions,
@@ -1583,6 +1677,31 @@ mod tests {
         assert_eq!(row.refused[0].path, row.copies[0]);
         assert!(row.refused[0].detail.contains("jamais à la corbeille"));
         assert!(!row.refused[0].detail.contains(&*home.to_string_lossy()));
+        Ok(())
+    }
+
+    // Vieux téléchargements : trouvés seuls, et ce que les politiques garderont (une photo)
+    // est annoncé avant tout clic.
+    #[test]
+    fn old_downloads_say_upfront_what_the_policies_keep() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (_dir, home) = temp_home()?;
+        let downloads = home.join("Downloads");
+        std::fs::create_dir(&downloads)?;
+        std::fs::write(downloads.join("installeur.dmg"), "dmg")?;
+        std::fs::write(downloads.join("IMG_0001.jpg"), "photo")?;
+        let state = test_state(&home)?;
+        // « Maintenant » = dans deux ans : les deux fichiers sont vieux.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(730 * 86_400);
+        let found = find_old_downloads(&state, 3, later)?;
+        let row = |name: &str| found.rows.iter().find(|r| r.path == name);
+        assert_eq!(row("installeur.dmg").map(|r| r.kind), Some("installer"));
+        assert!(
+            row("IMG_0001.jpg")
+                .and_then(|r| r.refused.as_deref())
+                .is_some_and(|why| why.contains("jamais à la corbeille"))
+        );
+        assert!(find_old_downloads(&state, 0, later).is_err());
         Ok(())
     }
 

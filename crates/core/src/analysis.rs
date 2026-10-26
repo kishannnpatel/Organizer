@@ -1047,6 +1047,36 @@ fn measure_entry(
     entry
 }
 
+/// Place occupée par tout le contenu de `dir` (blocs alloués), nombre de fichiers, et `true`
+/// si la mesure est allée au bout. Lecture seule, aucun lien suivi, aucun autre volume
+/// traversé. Erreur si `dir` lui-même ne peut pas être lu (accès refusé par macOS…).
+pub fn measure_tree(
+    dir: &Path,
+    deadline: Option<std::time::Instant>,
+) -> io::Result<(u64, u64, bool)> {
+    fs::read_dir(dir)?;
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    for item in walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .same_file_system(true)
+        .min_depth(1)
+        .into_iter()
+        .flatten()
+    {
+        if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+            return Ok((bytes, files, false));
+        }
+        if let Ok(meta) = item.metadata() {
+            bytes = bytes.saturating_add(occupied(&meta));
+            if !meta.is_dir() {
+                files += 1;
+            }
+        }
+    }
+    Ok((bytes, files, true))
+}
+
 /// Place occupée par chaque élément direct de `dir`, du plus gros au plus petit. Les dossiers
 /// sont mesurés en entier, plusieurs à la fois. Lecture seule : rien n'est modifié, aucun
 /// lien n'est suivi, les zones protégées par macOS ne sont pas parcourues ; ce qui est

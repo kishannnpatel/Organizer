@@ -466,6 +466,33 @@ describe("onglets", () => {
     expect(invoke).toHaveBeenLastCalledWith("space", { path: "/Users/k/Movies" });
   });
 
+  it("espace disque : « Données système » mesurées à la demande, avec ce que macOS refuse et comment réduire", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "space") return { path: "/Users/k", parent: "/Users", home: "/Users/k", total: 0, complete: true, entries: [] };
+      if (command === "system_data")
+        return {
+          places: [
+            { id: "caches", label: "Caches des applications", path: "~/Library/Caches", bytes: 5 * 1024 * 1024, files: 300, complete: true, advice: "Les applications et macOS les recréent et les vident d'eux-mêmes quand la place manque." },
+            { id: "ios", label: "Sauvegardes d'iPhone et d'iPad", path: "~/Library/Application Support/MobileSync/Backup", bytes: null, files: null, complete: true, advice: "Finder › ton appareil › Gérer les sauvegardes : celles des anciens appareils peuvent partir." },
+          ],
+          snapshots: 2,
+        };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(DiskUsage, { target });
+    await settle();
+    expect(invoke).not.toHaveBeenCalledWith("system_data", undefined);
+    click(target, "Mesurer");
+    await settle();
+    expect(target.textContent).toContain("Caches des applications");
+    expect(target.textContent).toContain("5,0 Mo");
+    expect(target.textContent).toContain("accès refusé par macOS");
+    expect(target.textContent).toContain("Accès complet au disque");
+    expect(target.textContent).toContain("2 instantanés");
+  });
+
   it("recherche : dans les dossiers habituels par défaut ; erreur affichée si le cœur refuse", async () => {
     invoke.mockResolvedValueOnce({ root: "/Users/k", scope: ["Documents"], complete: true, rows: [{ path: "Documents/Facture EDF.pdf", detail: "pertinence 5" }] });
     const view = document.createElement("div");

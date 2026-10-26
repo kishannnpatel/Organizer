@@ -28,6 +28,7 @@ mod icloud;
 mod kits;
 mod privacy;
 mod sha256;
+mod storage;
 mod watch;
 
 /// Identité du cœur telle que l'interface la reçoit.
@@ -1748,6 +1749,7 @@ pub fn run() {
             assistant::reveal,
             assistant::open_path,
             backup::backup_status,
+            storage::system_data,
             icloud::icloud_status,
             icloud::icloud_download,
             kits::kit_find,

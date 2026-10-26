@@ -66,6 +66,15 @@ pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_secs(secs))
 }
 
+/// Nombre d'instantanés locaux dans la sortie de `tmutil listlocalsnapshots /`
+/// (« com.apple.TimeMachine.2026-10-25-101200.local »).
+pub fn local_snapshots(tmutil: &str) -> usize {
+    tmutil
+        .lines()
+        .filter(|l| l.trim_start().starts_with("com.apple.TimeMachine."))
+        .count()
+}
+
 /// Un fichier qui n'existe qu'ici.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtRisk {
@@ -185,6 +194,14 @@ mod tests {
             last_snapshot("<dict><key>PreferencesVersion</key></dict>"),
             None
         );
+    }
+
+    #[test]
+    fn local_snapshots_are_counted() {
+        let out = "Snapshots for disk /:\ncom.apple.TimeMachine.2026-10-25-101200.local\n\
+                   com.apple.TimeMachine.2026-10-25-111200.local\n";
+        assert_eq!(local_snapshots(out), 2);
+        assert_eq!(local_snapshots("Snapshots for disk /:\n"), 0);
     }
 
     #[test]

@@ -3,7 +3,7 @@
      Espace disque : dès l'ouverture, ce qui prend de la place dans le dossier personnel.
      Un clic sur un dossier descend dedans ; « Choisir un dossier… » mesure n'importe lequel.
      En bas, le détail par type et les plus gros fichiers du dossier affiché. Lecture seule. */
-  import { disk, pickFolder, reveal, space, type Disk, type Space, type SpaceRow } from "../lib/api";
+  import { disk, pickFolder, reveal, space, systemData, type Disk, type Space, type SpaceRow, type SystemPlace } from "../lib/api";
   import { formatSize } from "../lib/format";
   import { pl, t, tb } from "../lib/i18n.svelte";
   import PathLink from "../lib/PathLink.svelte";
@@ -74,6 +74,19 @@
     else if (rest.length > 1) shown.push({ entry: null, label: pl(rest.length, "autre élément", "autres éléments"), bytes: rest.reduce((s, e) => s + e.bytes, 0) });
     return squarify(shown, (m) => m.bytes, MAP_W, MAP_H);
   });
+
+  /* « Données système » : mesurées à la demande (plusieurs secondes), en lecture seule. */
+  let system = $state<{ places: SystemPlace[]; snapshots: number | null } | null>(null);
+  let systemBusy = $state(false);
+  async function measureSystem() {
+    error = "";
+    systemBusy = true;
+    const r = await systemData();
+    systemBusy = false;
+    if (r.ok) system = r.value;
+    else error = r.error;
+  }
+  const systemMax = $derived(system ? Math.max(1, ...system.places.map((p) => p.bytes ?? 0)) : 1);
 
   async function openTile(item: MapItem) {
     if (!item.entry) return;
@@ -161,6 +174,44 @@
       <span class="muted small">{t("Lecture seule : rien n'est déplacé ni supprimé ici.")}</span>
     </div>
   {/if}
+
+  <section class="system" aria-label={t("Données système")}>
+    <h3>{t("« Données système » : ce que macOS ne détaille pas")}</h3>
+    <p class="muted small">{t("Réglages › Stockage range sous ce nom des caches, des sauvegardes d'iPhone, des fichiers de développement… Organizer les mesure dans ton dossier personnel et dit comment les réduire. Il n'y touche pas : c'est la Bibliothèque.")}</p>
+    {#if !system}
+      <button class="ghost" onclick={measureSystem} disabled={systemBusy}>{systemBusy ? t("Mesure en cours…") : t("Mesurer")}</button>
+    {:else}
+      <ul class="system-list">
+        {#each system.places as place (place.id)}
+          <li>
+            <div class="what">
+              <span class="strong">{t(place.label)}</span>
+              <span class="mono muted small">{place.path}</span>
+              <span class="small">{t(place.advice)}</span>
+            </div>
+            <span class="bar"><span style:width="{place.bytes === null ? 0 : Math.max(0.5, (place.bytes / systemMax) * 100)}%"></span></span>
+            <span class="mono small size">
+              {place.bytes === null ? t("accès refusé par macOS") : `${place.complete ? "" : "≥ "}${formatSize(place.bytes)}`}
+            </span>
+          </li>
+        {/each}
+        {#if system.snapshots !== null}
+          <li>
+            <div class="what">
+              <span class="strong">{t("Instantanés locaux de Time Machine")}</span>
+              <span class="small">{t("macOS les supprime seul quand la place manque ; il n'en donne pas la taille sans droits administrateur.")}</span>
+            </div>
+            <span></span>
+            <span class="mono small size">{pl(system.snapshots, "instantané", "instantanés")}</span>
+          </li>
+        {/if}
+      </ul>
+      {#if system.places.some((p) => p.bytes === null)}
+        <p class="muted small">{t("« Accès refusé » : macOS protège ces dossiers ; Réglages Système › Confidentialité et sécurité › Accès complet au disque permet à Organizer de les mesurer.")}</p>
+      {/if}
+      <button class="ghost" onclick={measureSystem} disabled={systemBusy}>{systemBusy ? t("Mesure en cours…") : t("Mesurer à nouveau")}</button>
+    {/if}
+  </section>
 
   {#if details}
     <p class="muted">{t("{s} mesurés", { s: formatSize(details.total) })} · {pl(details.files, "fichier")}</p>
@@ -348,7 +399,36 @@
     font-family: var(--font-mono);
     font-size: 0.6875rem;
   }
+  .system {
+    margin-top: 1.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-rule);
+  }
+  .system-list {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .system-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) 9rem;
+    gap: 0.75rem;
+    align-items: center;
+  }
+  .system-list .what {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+  }
   @media (max-width: 760px) {
+    .system-list li {
+      grid-template-columns: minmax(0, 1fr) 7rem;
+    }
+    .system-list .bar {
+      display: none;
+    }
     .space-list li {
       grid-template-columns: minmax(0, 1fr) 5.5rem;
     }

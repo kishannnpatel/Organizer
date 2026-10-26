@@ -279,6 +279,20 @@ export const icloudStatus = () => call<CloudStatus>("icloud_status");
 /** Demande à iCloud de télécharger ces fichiers sur ce Mac. */
 export const icloudDownload = (paths: string[]) => call<DownloadResult>("icloud_download", { paths });
 
+/** Un emplacement connu des « Données système », mesuré si macOS le permet. */
+export interface SystemPlace {
+  id: string;
+  label: string;
+  path: string;
+  bytes: number | null;
+  files: number | null;
+  complete: boolean;
+  advice: string;
+}
+
+/** Ce que macOS range dans « Données système », mesuré dans le dossier personnel. */
+export const systemData = () => call<{ places: SystemPlace[]; snapshots: number | null }>("system_data");
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

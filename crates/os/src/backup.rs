@@ -33,3 +33,17 @@ pub fn time_machine() -> TimeMachine {
         TimeMachine::default()
     }
 }
+
+/// Nombre d'instantanés locaux de Time Machine sur le disque de démarrage (`None` si macOS ne
+/// répond pas, ou ailleurs que sur macOS).
+pub fn local_snapshots() -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::command::run("/usr/bin/tmutil", &["listlocalsnapshots", "/"])
+            .map(|out| organizer_core::backup::local_snapshots(&out))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}

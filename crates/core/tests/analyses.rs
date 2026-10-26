@@ -124,6 +124,42 @@ fn old_downloads_are_found_but_never_recent_hidden_or_protected_items() -> TestR
     Ok(())
 }
 
+// Versions d'un même fichier (« devis.pdf », « devis (1).pdf ») au contenu différent : la plus
+// récente est gardée ; une copie identique est un doublon exact, pas une version ; « cours
+// 1 » et « cours 2 » sont deux fichiers différents ; deux dossiers différents ne se mêlent pas.
+#[test]
+fn versions_of_a_file_are_grouped_and_the_newest_is_kept() -> TestResult {
+    use organizer_core::analysis::versions_in;
+    use organizer_core::cloud::NoCloud;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let downloads = home.join("Downloads");
+    let documents = home.join("Documents");
+    fs::create_dir_all(&downloads)?;
+    fs::create_dir_all(&documents)?;
+    old_file(&downloads.join("devis.pdf"), 10, 10)?;
+    old_file(&downloads.join("devis (1).pdf"), 12, 5)?;
+    old_file(&downloads.join("devis (2).pdf"), 10, 20)?;
+    old_file(&downloads.join("cours 1.pdf"), 7, 9)?;
+    old_file(&downloads.join("cours 2.pdf"), 8, 8)?;
+    old_file(&downloads.join("notes.txt"), 3, 9)?;
+    old_file(&documents.join("notes copie.txt"), 4, 8)?;
+    let rules = rules_for(&home)?;
+
+    let (groups, complete) = versions_in(&[downloads.clone(), documents], &rules, &NoCloud, None);
+
+    assert!(complete);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].newest, downloads.join("devis (1).pdf"));
+    assert_eq!(
+        names(groups[0].older.iter().map(|(p, _)| p.clone())),
+        vec!["devis.pdf"]
+    );
+    Ok(())
+}
+
 // Scenario: Un vieux dossier encore utilisé n'est pas oublié
 #[test]
 fn a_folder_used_recently_is_not_forgotten() -> TestResult {

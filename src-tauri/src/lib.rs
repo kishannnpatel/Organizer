@@ -898,6 +898,102 @@ fn find_duplicates(state: &AppState, root: Option<&str>) -> Result<Found<Duplica
     })
 }
 
+/// Une version d'un fichier, datée et mesurée.
+#[derive(Debug, Serialize)]
+struct VersionItem {
+    path: String,
+    modified: String,
+    size: u64,
+    /// Raison pour laquelle les politiques la garderaient, s'il y en a une.
+    refused: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct VersionRow {
+    newest: VersionItem,
+    older: Vec<VersionItem>,
+}
+
+/// Versions d'un même fichier (« devis.pdf », « devis (1).pdf »…) au contenu différent : dans
+/// le dossier choisi ou dans tous les dossiers habituels. Lecture seule.
+#[tauri::command(async)]
+fn versions(
+    state: tauri::State<'_, AppState>,
+    root: Option<String>,
+) -> Result<Found<VersionRow>, String> {
+    find_versions(&state, root.as_deref())
+}
+
+fn find_versions(state: &AppState, root: Option<&str>) -> Result<Found<VersionRow>, String> {
+    let (root, roots) = scope(state, root)?;
+    let rules = state.rules()?;
+    let cloud = NativeCloud;
+    let (groups, complete) = analysis::versions_in(
+        &roots,
+        &rules,
+        &cloud,
+        Some(std::time::Instant::now() + SUGGESTION_BUDGET),
+    );
+    let proposals = groups
+        .iter()
+        .flat_map(|g| &g.older)
+        .map(|(path, _)| Proposal {
+            action: Action::Trash {
+                path: path.clone(),
+                identity: None,
+            },
+            origin: Origin::User,
+        })
+        .collect();
+    let checked = review(
+        &root,
+        proposals,
+        &policy_context(&rules, &cloud),
+        Consent::ValidatedTwice,
+    );
+    let refusals: HashMap<PathBuf, String> = checked
+        .refused
+        .iter()
+        .map(|r| (r.proposal.action.path().to_path_buf(), r.reason.short()))
+        .collect();
+    let item = |path: &Path, identity: &FileIdentity| VersionItem {
+        path: relative(&root, path),
+        modified: identity.modified.map_or_else(
+            || "-".into(),
+            |(secs, _)| day(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+        ),
+        size: identity.size,
+        refused: refusals.get(path).cloned(),
+    };
+    let rows = groups
+        .iter()
+        .map(|g| {
+            let newest = std::fs::symlink_metadata(&g.newest)
+                .map(|m| FileIdentity::of(&m))
+                .map(|identity| item(&g.newest, &identity))
+                .unwrap_or_else(|_| VersionItem {
+                    path: relative(&root, &g.newest),
+                    modified: "-".into(),
+                    size: 0,
+                    refused: None,
+                });
+            VersionRow {
+                newest: VersionItem {
+                    refused: None,
+                    ..newest
+                },
+                older: g.older.iter().map(|(p, id)| item(p, id)).collect(),
+            }
+        })
+        .collect();
+    Ok(Found {
+        root: root.to_string_lossy().into_owned(),
+        scope: scope_names(&root, &roots),
+        complete,
+        rows,
+    })
+}
+
 /// Documents sensibles qui traînent (RIB, pièces d'identité, impôts, mots de passe…) : dans
 /// le dossier choisi, ou sinon dans tous les dossiers habituels.
 #[tauri::command(async)]
@@ -1506,6 +1602,7 @@ pub fn run() {
             old_downloads,
             empty_folders,
             duplicates,
+            versions,
             tidy_suggestions,
             sensitive,
             disk,
@@ -1702,6 +1799,35 @@ mod tests {
                 .is_some_and(|why| why.contains("jamais à la corbeille"))
         );
         assert!(find_old_downloads(&state, 0, later).is_err());
+        Ok(())
+    }
+
+    // Versions d'un même fichier : la plus récente est gardée, l'autre est proposée avec ce
+    // que les politiques en disent (ici : trop récente pour la corbeille).
+    #[test]
+    fn versions_keep_the_newest_and_say_what_the_policies_keep()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, home) = temp_home()?;
+        let downloads = home.join("Downloads");
+        std::fs::create_dir(&downloads)?;
+        let write = |name: &str, text: &str, days: u64| -> std::io::Result<()> {
+            let path = downloads.join(name);
+            std::fs::write(&path, text)?;
+            let then = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(then)
+        };
+        write("devis.pdf", "première version", 3)?;
+        write("devis (1).pdf", "version corrigée", 1)?;
+        let state = test_state(&home)?;
+        let found = find_versions(&state, None)?;
+        assert_eq!(found.rows.len(), 1);
+        assert_eq!(found.rows[0].newest.path, "Downloads/devis (1).pdf");
+        assert_eq!(found.rows[0].older.len(), 1);
+        assert_eq!(found.rows[0].older[0].path, "Downloads/devis.pdf");
+        assert!(found.rows[0].older[0].refused.is_some());
         Ok(())
     }
 

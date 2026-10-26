@@ -57,6 +57,9 @@ function click(view: HTMLElement, text: string) {
   found.click();
 }
 
+/** Aucune version d'un même fichier (la page Doublons la demande aussi). */
+const NO_VERSIONS = { root: "/Users/k", scope: ["Desktop"], complete: true, rows: [] };
+
 const DONE = { done: [{ path: "x", detail: "mis à la corbeille" }], failed: [], refused: [], needs_second_confirmation: false };
 
 afterEach(() => {
@@ -112,6 +115,7 @@ describe("onglets", () => {
 
   it("doublons : trouvés seuls dans tous les dossiers habituels ; seules les copies cochées partent ; seconde confirmation", async () => {
     invoke.mockImplementation(async (command: string, args: { twice?: boolean }) => {
+      if (command === "versions") return NO_VERSIONS;
       if (command === "duplicates")
         return { root: "/Users/k", scope: ["Desktop", "Downloads"], complete: true, rows: [{ keep: "Downloads/a.pdf", copies: ["Desktop/a (copie).pdf", "Desktop/a (2).pdf"], size: 10 }] };
       return args.twice ? DONE : { ...DONE, done: [], needs_second_confirmation: true };
@@ -137,7 +141,9 @@ describe("onglets", () => {
   // cochées d'office, et « Mettre à la corbeille » finissait en « 0 action effectuée ».
   it("doublons : une copie protégée par les politiques est montrée avec la raison, jamais cochée", async () => {
     invoke.mockImplementation(async (command: string) =>
-      command === "duplicates"
+      command === "versions"
+        ? NO_VERSIONS
+        : command === "duplicates"
         ? {
             root: "/Users/k",
             scope: ["Desktop", "Downloads"],
@@ -164,8 +170,46 @@ describe("onglets", () => {
     expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).txt" }], twice: false });
   });
 
+  it("doublons : les versions d'un même fichier sont montrées, rien n'est coché d'office, la plus récente est gardée", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "duplicates") return { root: "/Users/k", scope: ["Downloads"], complete: true, rows: [] };
+      if (command === "versions")
+        return {
+          root: "/Users/k",
+          scope: ["Downloads"],
+          complete: true,
+          rows: [
+            {
+              newest: { path: "Downloads/devis (1).pdf", modified: "2026-10-01", size: 2048, refused: null },
+              older: [
+                { path: "Downloads/devis.pdf", modified: "2026-01-02", size: 1024, refused: null },
+                { path: "Downloads/devis (2).pdf", modified: "2026-09-30", size: 1024, refused: "modifié il y a moins de 30 jours, jamais à la corbeille" },
+              ],
+            },
+          ],
+        };
+      return DONE;
+    });
+    const view = await render(Duplicates as never);
+    expect(invoke).toHaveBeenCalledWith("versions", { root: null });
+    expect(view.textContent).toContain("Aucun doublon exact.");
+    expect(view.textContent).toContain("Versions d'un même fichier : 1 fichier");
+    expect(view.textContent).toContain("(la plus récente, 2026-10-01)");
+    const trash = [...view.querySelectorAll("button")].find((b) => b.textContent?.includes("Mettre les anciennes versions à la corbeille"));
+    expect(trash?.disabled).toBe(true);
+    expect(view.querySelector<HTMLInputElement>('input[aria-label="Mettre Downloads/devis (2).pdf à la corbeille"]')?.disabled).toBe(true);
+    view.querySelector<HTMLInputElement>('input[aria-label="Mettre Downloads/devis.pdf à la corbeille"]')?.click();
+    await settle();
+    click(view, "Mettre les anciennes versions à la corbeille (1)");
+    await settle();
+    click(view, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Downloads/devis.pdf" }], twice: false });
+  });
+
   it("doublons : « Tout désélectionner » puis je coche moi-même la copie à jeter ; « Tout sélectionner » recoche tout", async () => {
     invoke.mockImplementation(async (command: string) => {
+      if (command === "versions") return NO_VERSIONS;
       if (command === "duplicates")
         return {
           root: "/Users/k",

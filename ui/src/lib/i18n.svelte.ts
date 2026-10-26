@@ -503,6 +503,13 @@ const EN: Record<string, string> = {
     "Trash only, never a permanent deletion: everything comes back with “Undo”. Policies apply: nothing recent, no photos, no administrative papers.",
   "Le seuil doit être compris entre 1 mois et 10 ans.": "The threshold must be between 1 month and 10 years.",
   "Aucun dossier Téléchargements trouvé.": "No Downloads folder found.",
+  "Versions d'un même fichier": "Versions of the same file",
+  "Versions d'un même fichier : {n}": "Versions of the same file: {n}",
+  "Même nom à une marque de copie près (« (1) », « copie »), mais contenu différent : on garde la plus récente. Rien n'est coché d'office : coche les anciennes versions dont tu n'as plus besoin.":
+    "Same name up to a copy mark (“(1)”, “copy”), but different content: the newest is kept. Nothing is ticked for you: tick the old versions you no longer need.",
+  "(la plus récente, {d})": "(the newest, {d})",
+  "ancienne :": "old:",
+  "Mettre les anciennes versions à la corbeille": "Move the old versions to the Trash",
   "Ce dossier est vide.": "This folder is empty.",
   "Voir ce qui prend de la place dans {p}": "See what takes up space in {p}",
   caché: "hidden",

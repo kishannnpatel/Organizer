@@ -107,6 +107,24 @@ export interface DuplicateRow {
   refused: Item[];
 }
 
+/** Une version d'un fichier, datée et mesurée. */
+export interface VersionItem {
+  path: string;
+  modified: string;
+  size: number;
+  /** Raison pour laquelle les politiques la garderaient, s'il y en a une. */
+  refused: string | null;
+}
+
+/** Versions d'un même fichier au contenu différent : la plus récente et les autres. */
+export interface VersionRow {
+  newest: VersionItem;
+  older: VersionItem[];
+}
+
+/** Versions d'un même fichier (`root` absent : tous les dossiers habituels). */
+export const versions = (root: string | null) => call<Found<VersionRow>>("versions", { root });
+
 /** Espace disque mesuré. */
 export interface Disk {
   total: number;

@@ -33,7 +33,8 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
   annulation) et surveiller les **nouveaux fichiers**.
 - **Retrouver** : « Demander à l'IA » (où est un fichier, quel fichier contient une phrase),
   l'historique « Où sont mes fichiers », la recherche par mots et par sens.
-- **Faire le ménage**, avec des suggestions trouvées toutes seules : doublons, vieux
+- **Faire le ménage**, avec des suggestions trouvées toutes seules : doublons et versions
+  d'un même fichier (« devis (1).pdf »), vieux
   téléchargements (installeurs, archives, téléchargements inachevés), dossiers oubliés,
   dossiers vides, documents sensibles (RIB, pièces d'identité…), espace disque (en carte).
 - **Mon Mac** : températures, charge, batterie, ventilateur automatique ou manuel.

@@ -398,6 +398,127 @@ fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
     }
 }
 
+/// Plusieurs versions d'un même fichier, au contenu différent : on garde la plus récente.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionGroup {
+    /// La version la plus récente (date de modification).
+    pub newest: PathBuf,
+    /// Les autres, de la plus récente à la plus ancienne.
+    pub older: Vec<(PathBuf, FileIdentity)>,
+}
+
+/// Nom de base d'un fichier sans ses marques de copie, et s'il en portait une :
+/// « rapport (2) » → (« rapport », vrai), « Copie de rapport » et « rapport - copie 3 » aussi.
+/// Un simple numéro (« cours 2 ») n'est pas une marque : ce sont souvent des fichiers
+/// différents (chapitres, épisodes).
+pub fn version_base(stem: &str) -> (String, bool) {
+    let mut name = fold(stem).trim().to_owned();
+    let mut marked = false;
+    loop {
+        let before = name.clone();
+        for prefix in ["copie de ", "copy of "] {
+            if let Some(rest) = name.strip_prefix(prefix) {
+                name = rest.trim().to_owned();
+            }
+        }
+        // « (2) » à la fin.
+        if name.ends_with(')')
+            && let Some(open) = name.rfind('(')
+            && name[open + 1..name.len() - 1]
+                .chars()
+                .all(|c| c.is_ascii_digit())
+            && open > 0
+            && open + 2 < name.len()
+        {
+            name = name[..open].trim_end().to_owned();
+        }
+        // « copie », « copy », « copie 2 », précédés d'un espace, d'un tiret ou d'un « _ ».
+        let without_number = name
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .trim_end()
+            .to_owned();
+        for mark in ["copie", "copy"] {
+            if let Some(rest) = without_number.strip_suffix(mark)
+                && rest.ends_with([' ', '-'])
+            {
+                name = rest.trim_end_matches([' ', '-']).to_owned();
+            }
+        }
+        if name == before {
+            break;
+        }
+        marked = true;
+    }
+    (name, marked)
+}
+
+/// Versions d'un même fichier dans plusieurs dossiers : même dossier, même extension, et des
+/// noms qui ne diffèrent que par une marque de copie (« facture (1).pdf », « facture -
+/// copie.pdf »), au contenu différent (une copie identique est un doublon exact, proposé à
+/// part). Un fichier resté dans le cloud n'est jamais lu. `true` si la recherche est allée
+/// au bout.
+pub fn versions_in(
+    roots: &[PathBuf],
+    rules: &ForbiddenRules,
+    cloud: &dyn crate::cloud::CloudSync,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<VersionGroup>, bool) {
+    // Clé : (dossier, nom de base replié, extension) ; valeur : (chemin, identité, marqué).
+    type Key = (PathBuf, String, String);
+    let mut by_base: BTreeMap<Key, Vec<(PathBuf, FileIdentity, bool)>> = BTreeMap::new();
+    for file in local_files(roots, rules, cloud) {
+        let (Some(parent), Some(stem)) = (file.path.parent(), file.path.file_stem()) else {
+            continue;
+        };
+        let extension = file
+            .path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let (base, marked) = version_base(&stem.to_string_lossy());
+        if base.is_empty() {
+            continue;
+        }
+        by_base
+            .entry((parent.to_path_buf(), base, extension))
+            .or_default()
+            .push((file.path, file.identity, marked));
+    }
+    let late = || deadline.is_some_and(|d| std::time::Instant::now() > d);
+    let mut complete = true;
+    let mut groups = Vec::new();
+    for (_, mut members) in by_base {
+        if members.len() < 2 || !members.iter().any(|(_, _, marked)| *marked) {
+            continue;
+        }
+        if late() {
+            complete = false;
+            break;
+        }
+        // Plus récente d'abord ; une copie identique à une version déjà gardée est un
+        // doublon exact, pas une version : elle est écartée ici.
+        members.sort_by(|a, b| b.1.modified.cmp(&a.1.modified).then_with(|| a.0.cmp(&b.0)));
+        let mut distinct: Vec<(PathBuf, FileIdentity)> = Vec::new();
+        for (path, identity, _) in members {
+            let duplicate = distinct.iter().any(|(kept, kept_identity)| {
+                kept_identity.size == identity.size && same_bytes(kept, &path).unwrap_or(true)
+            });
+            if !duplicate {
+                distinct.push((path, identity));
+            }
+        }
+        if distinct.len() < 2 {
+            continue;
+        }
+        let (newest, _) = distinct.remove(0);
+        groups.push(VersionGroup {
+            newest,
+            older: distinct,
+        });
+    }
+    (groups, complete)
+}
+
 /// Ce qui rend un document sensible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sensitive {
@@ -1086,6 +1207,19 @@ pub fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_marks_are_recognised_but_plain_numbers_are_not() {
+        assert_eq!(version_base("rapport (2)"), ("rapport".into(), true));
+        assert_eq!(version_base("Rapport - Copie"), ("rapport".into(), true));
+        assert_eq!(version_base("rapport copie 3"), ("rapport".into(), true));
+        assert_eq!(version_base("Copie de rapport"), ("rapport".into(), true));
+        assert_eq!(version_base("Copy of report (1)"), ("report".into(), true));
+        assert_eq!(version_base("rapport"), ("rapport".into(), false));
+        assert_eq!(version_base("cours 2"), ("cours 2".into(), false));
+        assert_eq!(version_base("photocopie"), ("photocopie".into(), false));
+        assert_eq!(version_base("(1)"), ("(1)".into(), false));
+    }
 
     #[test]
     fn iban_needs_a_valid_check_key() {

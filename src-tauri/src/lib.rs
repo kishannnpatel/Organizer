@@ -1270,6 +1270,40 @@ fn search(
     })
 }
 
+/// Fichiers téléchargés depuis un site, d'après l'adresse que macOS note au téléchargement
+/// (index Spotlight, tout le Mac), du plus récent au plus ancien. Lecture seule.
+#[tauri::command(async)]
+fn search_origin(state: tauri::State<'_, AppState>, site: String) -> Result<Found<Item>, String> {
+    let site = site.trim();
+    if site.chars().count() < 2 {
+        return Err(
+            "Tape le nom ou l'adresse du site, par exemple « caf » ou « impots.gouv.fr ».".into(),
+        );
+    }
+    let home = resolve_root(&state, "~")?;
+    let rules = state.rules()?;
+    let tools = organizer_core::assistant::Toolbox {
+        root: None,
+        rules: &rules,
+        history: Vec::new(),
+        left: Vec::new(),
+        spotlight: &organizer_os::SystemSpotlight,
+    };
+    Ok(Found {
+        root: home.to_string_lossy().into_owned(),
+        scope: Vec::new(),
+        complete: true,
+        rows: tools
+            .find_by_origin(site)
+            .into_iter()
+            .map(|f| Item {
+                path: f.path.to_string_lossy().into_owned(),
+                detail: f.detail,
+            })
+            .collect(),
+    })
+}
+
 /// Dossier personnel (pour afficher « ~ » au lieu du chemin complet) et dossier des
 /// téléchargements (suggéré pour la surveillance des nouveaux fichiers).
 #[derive(Debug, Serialize)]
@@ -1693,6 +1727,7 @@ pub fn run() {
             disk,
             space,
             search,
+            search_origin,
             places,
             act,
             health,

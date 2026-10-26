@@ -25,6 +25,7 @@
     "Quel fichier contient « code wifi » ?",
     "Où sont mes applications ?",
     "Où est passé contrat.docx ?",
+    "Le PDF téléchargé sur le site de la CAF",
   ];
   const SOURCES: Record<string, string> = {
     folder: "dossier choisi",

@@ -216,6 +216,7 @@ fn claude_uses_the_read_only_tools_then_answers_with_real_paths() -> TestResult 
         [
             "chercher_par_nom",
             "chercher_dans_le_contenu",
+            "chercher_par_origine",
             "historique_des_rangements",
             "applications"
         ]
@@ -322,5 +323,70 @@ fn the_excerpt_of_a_sensitive_document_never_reaches_claude() -> TestResult {
         "{sent}"
     );
     assert!(sent.contains("documents_sensibles_non_transmis"));
+    Ok(())
+}
+
+/// Index factice : deux fichiers téléchargés, l'un depuis la CAF, l'autre depuis un dépôt git.
+struct Origins(Vec<(PathBuf, String)>);
+
+impl Spotlight for Origins {
+    fn by_name(&self, _: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    fn by_content(&self, _: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    fn by_origin(&self, site: &str) -> Vec<(PathBuf, String)> {
+        self.0
+            .iter()
+            .filter(|(_, url)| url.contains(site))
+            .cloned()
+            .collect()
+    }
+}
+
+// « Le PDF téléchargé sur le site de la CAF » : le site d'où vient un fichier, noté par
+// macOS au téléchargement, suffit à le retrouver ; une zone interdite reste exclue.
+#[test]
+fn a_file_is_found_by_the_site_it_was_downloaded_from() -> TestResult {
+    use organizer_core::assistant::{Intent, understand};
+    assert_eq!(
+        understand("Où est le PDF téléchargé sur le site de la CAF le mois dernier ?"),
+        Intent::Origin("caf".into())
+    );
+    assert_eq!(
+        understand("les fichiers téléchargés depuis https://www.impots.gouv.fr"),
+        Intent::Origin("impots.gouv.fr".into())
+    );
+    assert_eq!(
+        understand("files downloaded from ameli.fr"),
+        Intent::Origin("ameli.fr".into())
+    );
+
+    let (_dir, root) = sandbox()?;
+    let rules = rules(&root)?;
+    fs::create_dir_all(root.join("Downloads"))?;
+    fs::create_dir_all(root.join("projet/.git"))?;
+    fs::write(root.join("Downloads/attestation.pdf"), "x")?;
+    fs::write(root.join("projet/attestation.pdf"), "x")?;
+    let spotlight = Origins(vec![
+        (
+            root.join("Downloads/attestation.pdf"),
+            "https://wwwd.caf.fr/attestation".into(),
+        ),
+        (
+            root.join("projet/attestation.pdf"),
+            "https://caf.fr/x".into(),
+        ),
+    ]);
+    let tools = toolbox(&root, &rules, &spotlight);
+    let answer = answer_locally("le pdf téléchargé sur le site de la caf", &tools);
+    assert_eq!(answer.findings.len(), 1, "le dépôt git reste exclu");
+    assert_eq!(
+        answer.findings[0].path,
+        root.join("Downloads/attestation.pdf")
+    );
+    assert!(answer.findings[0].detail.contains("wwwd.caf.fr"));
+    assert!(answer.text.contains("1 fichier téléchargé depuis « caf »"));
     Ok(())
 }

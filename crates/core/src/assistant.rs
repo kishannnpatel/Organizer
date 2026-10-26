@@ -76,6 +76,11 @@ pub trait Spotlight {
     fn by_name(&self, query: &str) -> Vec<PathBuf>;
     /// Fichiers dont le contenu indexé contient `text` (PDF, images avec texte…).
     fn by_content(&self, text: &str) -> Vec<PathBuf>;
+    /// Fichiers téléchargés depuis un site dont l'adresse contient `site`, avec l'adresse
+    /// notée par le système au téléchargement (sur macOS : `kMDItemWhereFroms`).
+    fn by_origin(&self, _site: &str) -> Vec<(PathBuf, String)> {
+        Vec::new()
+    }
 }
 
 /// Pas d'index système.
@@ -111,6 +116,8 @@ pub enum Intent {
     Applications,
     /// Où est (ou est passé) un fichier.
     Find(String),
+    /// Les fichiers téléchargés depuis ce site (« le PDF téléchargé sur le site de la CAF »).
+    Origin(String),
 }
 
 /// Réponse de l'assistant.
@@ -367,6 +374,64 @@ const CONTENT_MARKERS: &[&str] = &[
 ];
 
 /// Devine ce que demande une question en français.
+/// Expressions qui annoncent le site d'où vient un fichier (texte replié).
+const ORIGIN_MARKERS: &[&str] = &[
+    "telecharge sur",
+    "telecharge depuis",
+    "telecharges sur",
+    "telecharges depuis",
+    "telechargee sur",
+    "telechargee depuis",
+    "telechargees sur",
+    "telechargees depuis",
+    "recupere sur",
+    "venant du site",
+    "venu du site",
+    "downloaded from",
+    "from the website",
+    "from the site",
+];
+
+/// Le site nommé après une expression d'origine : « … téléchargé sur le site de la CAF » →
+/// « caf » ; « … depuis impots.gouv.fr » → « impots.gouv.fr ».
+fn origin_site(folded: &str) -> Option<String> {
+    let marker = ORIGIN_MARKERS.iter().find(|m| folded.contains(*m))?;
+    let start = folded.find(marker)? + marker.len();
+    let mut tail = folded[start..].trim_start();
+    while let Some(rest) = [
+        "le site web de ",
+        "le site de ",
+        "le site d'",
+        "le site ",
+        "site de ",
+        "site ",
+        "the website of ",
+        "the site of ",
+        "the ",
+        "la ",
+        "le ",
+        "les ",
+        "l'",
+        "de ",
+        "d'",
+        "du ",
+        "https://",
+        "http://",
+        "www.",
+    ]
+    .iter()
+    .find_map(|p| tail.strip_prefix(p))
+    {
+        tail = rest.trim_start();
+    }
+    let site: String = tail
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, '.' | '-'))
+        .collect();
+    let site = site.trim_matches(['.', '-']);
+    (site.chars().count() >= 2).then(|| site.to_owned())
+}
+
 pub fn understand(question: &str) -> Intent {
     if let Some(text) = quoted_text(question) {
         return Intent::Content(text);
@@ -410,6 +475,9 @@ pub fn understand(question: &str) -> Intent {
         if !tail.is_empty() {
             return Intent::Content(tail.to_owned());
         }
+    }
+    if let Some(site) = origin_site(&folded) {
+        return Intent::Origin(site);
     }
     let words: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).collect();
     if words.iter().any(|w| {
@@ -608,6 +676,32 @@ impl Toolbox<'_> {
         dedup(out)
     }
 
+    /// Fichiers téléchargés depuis un site, du plus récent au plus ancien (Spotlight).
+    pub fn find_by_origin(&self, site: &str) -> Vec<Finding> {
+        let mut found: Vec<(PathBuf, String, Option<std::time::SystemTime>)> = self
+            .spotlight
+            .by_origin(site)
+            .into_iter()
+            .filter(|(p, _)| self.allowed(p))
+            .map(|(path, url)| {
+                let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
+                (path, url, modified)
+            })
+            .collect();
+        found.sort_by_key(|a| std::cmp::Reverse(a.2));
+        dedup(
+            found
+                .into_iter()
+                .map(|(path, url, _)| Finding {
+                    path,
+                    detail: format!("téléchargé depuis {url}"),
+                    source: Source::Spotlight,
+                    sensitive: false,
+                })
+                .collect(),
+        )
+    }
+
     /// Applications (.app) du dossier choisi et de celles laissées en place lors des rangements.
     pub fn applications(&self) -> Vec<Finding> {
         let mut out: Vec<Finding> = self
@@ -659,6 +753,7 @@ impl Toolbox<'_> {
         match name {
             "chercher_par_nom" => Ok(self.find_by_name(text("requete")?)),
             "chercher_dans_le_contenu" => Ok(self.find_by_content(text("texte")?)),
+            "chercher_par_origine" => Ok(self.find_by_origin(text("site")?)),
             "historique_des_rangements" => Ok(self.history(text("requete").ok())),
             "applications" => Ok(self.applications()),
             other => Err(format!("outil inconnu : {other}")),
@@ -719,6 +814,20 @@ pub fn answer_locally(question: &str, tools: &Toolbox) -> Answer {
                 format!(
                     "{} : Organizer ne déplace jamais une application, elle reste là où elle était. Les applications installées sont dans /Applications.",
                     count(found.len(), "application trouvée", "applications trouvées")
+                )
+            };
+            (text, found)
+        }
+        Intent::Origin(site) => {
+            let found = tools.find_by_origin(&site);
+            let text = if found.is_empty() {
+                format!(
+                    "Aucun fichier téléchargé depuis « {site} » d'après Spotlight. Le système note le site d'origine des fichiers téléchargés avec un navigateur ; un fichier copié ou reçu autrement n'en a pas."
+                )
+            } else {
+                format!(
+                    "{} depuis « {site} », du plus récent au plus ancien :",
+                    count(found.len(), "fichier téléchargé", "fichiers téléchargés")
                 )
             };
             (text, found)
@@ -789,6 +898,11 @@ fn tool_definitions() -> Value {
             "name": "chercher_dans_le_contenu",
             "description": "Cherche les fichiers dont le CONTENU contient un texte (textes, Word, Excel, PowerPoint, OpenDocument ; PDF et images via Spotlight). Lecture seule.",
             "input_schema": text_param("texte", "texte exact à retrouver dans le fichier")
+        },
+        {
+            "name": "chercher_par_origine",
+            "description": "Cherche les fichiers téléchargés depuis un site (adresse notée par le système au téléchargement), ex. « caf », « impots.gouv.fr ». Lecture seule.",
+            "input_schema": text_param("site", "nom ou adresse du site, ex. « ameli » ou « impots.gouv.fr »")
         },
         {
             "name": "historique_des_rangements",

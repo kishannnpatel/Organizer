@@ -485,6 +485,29 @@ describe("onglets", () => {
     expect(view.querySelector('[role="alert"]')?.textContent).toContain("introuvable");
   });
 
+  it("recherche par site d'origine : le fichier téléchargé sur le site de la CAF", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "search_origin"
+        ? { root: "/Users/k", scope: [], complete: true, rows: [{ path: "/Users/k/Downloads/attestation.pdf", detail: "téléchargé depuis https://wwwd.caf.fr/attestation" }] }
+        : null,
+    );
+    const view = document.createElement("div");
+    document.body.append(view);
+    app = mount(Search, { target: view });
+    await settle();
+    click(view, "Par site d'origine");
+    await settle();
+    const input = view.querySelector<HTMLInputElement>('input[aria-label="Site d\'origine"]');
+    if (!input) throw new Error("champ absent");
+    input.value = "caf";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    click(view, "Chercher");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("search_origin", { site: "caf" });
+    expect(view.textContent).toContain("téléchargé depuis https://wwwd.caf.fr/attestation");
+  });
+
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {
     invoke.mockResolvedValue({
       sensors: [["CPU die", 95.2], ["CPU die", 94], ["SSD", 40]],

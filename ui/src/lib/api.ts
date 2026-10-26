@@ -271,6 +271,9 @@ export const disk = (root: string) => call<Disk>("disk", { root });
 /** Recherche par mots (`root` absent : dossiers habituels). */
 export const search = (root: string | null, query: string) => call<Found<Item>>("search", { root, query });
 
+/** Fichiers téléchargés depuis un site (adresse notée par macOS au téléchargement). */
+export const searchOrigin = (site: string) => call<Found<Item>>("search_origin", { site });
+
 /** Dossier personnel et téléchargements. */
 export interface Places {
   home: string;

@@ -516,6 +516,35 @@ describe("onglets", () => {
     expect(undone).toBe(true);
   });
 
+  // Bug : après « Annuler », l'action suivante affichait « Annulé » et perdait son bouton
+  // « Annuler » (l'état restait attaché au composant, pas au résultat).
+  it("après une annulation, l'action suivante garde son propre « Annuler »", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "empty_folders"
+        ? { root: "/Users/k", complete: true, folders: [{ path: "Desktop/vide", modified: "2024-01" }] }
+        : command === "undo"
+          ? { root: "", moved: [{ path: "/Users/k/Desktop/vide", detail: "" }], failed: [], refused: [], left: [], kept_dirs: [] }
+          : DONE,
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(EmptyFolders, { target });
+    await settle();
+    const trashAll = async () => {
+      click(target, "Mettre à la corbeille (1)");
+      await settle();
+      click(target, "Oui, à la corbeille");
+      await settle();
+    };
+    await trashAll();
+    click(target, "Annuler");
+    await settle();
+    expect(target.textContent).toContain("Annulé : 1 élément revenu à sa place.");
+    await trashAll();
+    expect(target.textContent).not.toContain("Annulé");
+    expect([...target.querySelectorAll("button")].some((b) => b.textContent === "Annuler")).toBe(true);
+  });
+
   it("corbeille à la main : un dossier choisi, une confirmation, puis la corbeille (annulable)", async () => {
     vi.mocked(pickDialog).mockResolvedValue("/Users/k/Desktop/Vieux projet");
     invoke.mockResolvedValue(DONE);

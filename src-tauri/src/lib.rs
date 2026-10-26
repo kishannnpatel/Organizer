@@ -270,6 +270,10 @@ fn preview(
     root: String,
     recursive: bool,
 ) -> Result<PreviewDto, String> {
+    preview_folder(&state, root, recursive)
+}
+
+fn preview_folder(state: &AppState, root: String, recursive: bool) -> Result<PreviewDto, String> {
     let root = root.trim();
     if root.is_empty() {
         return Err("Choisis d'abord un dossier.".into());
@@ -372,9 +376,28 @@ fn apply(
     keep: Vec<usize>,
     overrides: Option<Vec<(usize, String)>>,
 ) -> Result<ResultDto, String> {
+    apply_preview(&state, id, keep, overrides.unwrap_or_default())
+}
+
+fn apply_preview(
+    state: &AppState,
+    id: u64,
+    keep: Vec<usize>,
+    overrides: Vec<(usize, String)>,
+) -> Result<ResultDto, String> {
     if keep.is_empty() {
         return Err("Aucun fichier sélectionné.".into());
     }
+    // Destinations corrigées vérifiées avant de consommer l'aperçu : une faute de frappe
+    // ne doit pas obliger à tout recommencer (décochages et corrections compris).
+    let overrides = overrides
+        .into_iter()
+        .map(|(index, folder)| {
+            organizer_core::learn::valid_folder(&folder)
+                .map(|folder| (index, folder))
+                .map_err(|error| format!("« {} » : {error}", folder.trim()))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     // L'aperçu ne sert qu'une fois : l'approbation porte sur la liste affichée.
     let mut plan = state
         .previews
@@ -384,8 +407,7 @@ fn apply(
         .ok_or("Cet aperçu n'est plus valable : relance l'analyse.")?;
     // Destinations corrigées par l'utilisateur : appliquées et retenues comme exemples.
     let mut learning = state.learning()?;
-    for (index, folder) in overrides.unwrap_or_default() {
-        let folder = organizer_core::learn::valid_folder(&folder)?;
+    for (index, folder) in overrides {
         if let Some(m) = plan.moves.get_mut(index)
             && let Some(name) = m.from.file_name().map(|n| n.to_os_string())
         {
@@ -970,16 +992,27 @@ fn act(
     actions: Vec<ActRequest>,
     twice: bool,
 ) -> Result<ActDto, String> {
+    act_on(&state, &root, actions, twice)
+}
+
+fn act_on(
+    state: &AppState,
+    root: &str,
+    actions: Vec<ActRequest>,
+    twice: bool,
+) -> Result<ActDto, String> {
     if actions.is_empty() {
         return Err("Aucun élément sélectionné.".into());
     }
-    let root = resolve_root(&state, &root)?;
+    let root = resolve_root(state, root)?;
     // Le dossier personnel et ses dossiers principaux (Bureau, Documents…) ne partent jamais
     // à la corbeille ni en archive, même choisis à la main.
-    let home = resolve_root(&state, "~")?;
+    let home = resolve_root(state, "~")?;
     let mut main_folders = analysis::usual_folders(&home);
     main_folders.push(home.clone());
     let mut kept_out: Vec<Item> = Vec::new();
+    // Disparus entre l'affichage et le clic : signalés un par un, le reste du lot continue.
+    let mut vanished: Vec<Item> = Vec::new();
     let mut proposals = Vec::new();
     for request in actions {
         let path = root.join(&request.path);
@@ -1002,9 +1035,17 @@ fn act(
             "archive" => Action::Archive { folder: path },
             "move" => {
                 let to = root.join(request.to.as_deref().ok_or("Destination manquante.")?);
-                let identity = std::fs::symlink_metadata(&path)
-                    .map(|m| FileIdentity::of(&m))
-                    .map_err(|e| format!("{} : {e}", request.path))?;
+                let identity = match std::fs::symlink_metadata(&path) {
+                    Ok(meta) => FileIdentity::of(&meta),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        vanished.push(Item {
+                            path: request.path.clone(),
+                            detail: "introuvable : déplacé, renommé ou supprimé entre-temps".into(),
+                        });
+                        continue;
+                    }
+                    Err(error) => return Err(format!("{} : {error}", request.path)),
+                };
                 Action::Move {
                     from: path,
                     to,
@@ -1021,7 +1062,7 @@ fn act(
     if proposals.is_empty() {
         return Ok(ActDto {
             done: Vec::new(),
-            failed: Vec::new(),
+            failed: vanished,
             refused: kept_out,
             needs_second_confirmation: false,
         });
@@ -1068,7 +1109,7 @@ fn act(
         )
     };
     let mut done = Vec::new();
-    let mut failed = Vec::new();
+    let mut failed = vanished;
     if let Some(report) = report {
         done.extend(report.moved.iter().map(|m| Item {
             path: relative(&root, &m.from),
@@ -1394,6 +1435,84 @@ mod tests {
             PathBuf::from("~autre/x")
         );
         assert!(!expand_home("Documents", "/Users/k").is_absolute());
+    }
+
+    /// État de l'app sur un dossier temporaire : `home` sert de dossier personnel, les
+    /// données de l'app vont dans `home/.donnees` (caché, donc jamais proposé).
+    pub(crate) fn test_state(home: &Path) -> Result<AppState, Box<dyn std::error::Error>> {
+        let data_dir = home.join(".donnees");
+        std::fs::create_dir_all(&data_dir)?;
+        Ok(AppState {
+            journal: Mutex::new(
+                Journal::open(&data_dir.join("journal.jsonl")).map_err(|e| e.to_string()),
+            ),
+            learning_path: data_dir.join("apprentissage.json"),
+            data_dir,
+            watcher: Mutex::new(None),
+            previews: Mutex::new(HashMap::new()),
+            next_preview: AtomicU64::new(1),
+            home: home.to_string_lossy().into_owned(),
+        })
+    }
+
+    fn temp_home() -> Result<(tempfile::TempDir, PathBuf), Box<dyn std::error::Error>> {
+        let dir = tempfile::Builder::new()
+            .prefix("organizer-test-")
+            .tempdir()?;
+        let home = dir.path().canonicalize()?;
+        Ok((dir, home))
+    }
+
+    // Bug : une destination corrigée invalide (« ../dehors ») consommait l'aperçu ; il fallait
+    // relancer l'analyse et refaire tous les décochages.
+    #[test]
+    fn an_invalid_corrected_folder_keeps_the_preview() -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, home) = temp_home()?;
+        let root = home.join("Bureau");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("facture-octobre.pdf"), "x")?;
+        let state = test_state(&home)?;
+        let dto = preview_folder(&state, root.to_string_lossy().into_owned(), false)?;
+        assert_eq!(dto.moves.len(), 1);
+
+        let refused = apply_preview(&state, dto.id, vec![0], vec![(0, "../dehors".into())]);
+        assert!(refused.is_err_and(|e| e.contains("../dehors")));
+        assert!(root.join("facture-octobre.pdf").exists(), "rien n'a bougé");
+
+        // Le même aperçu s'applique ensuite avec une destination valide.
+        let done = apply_preview(&state, dto.id, vec![0], vec![(0, "Cours IUT".into())])?;
+        assert_eq!(done.moved.len(), 1);
+        assert!(root.join("Cours IUT/facture-octobre.pdf").exists());
+        Ok(())
+    }
+
+    // Bug : « Tout ranger » (nouveaux fichiers) échouait en bloc, avec le message anglais de
+    // l'OS, si un seul fichier avait été renommé ou supprimé entre-temps.
+    #[test]
+    fn a_vanished_file_does_not_block_the_rest_of_the_batch()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, home) = temp_home()?;
+        let root = home.join("Downloads");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("facture.pdf"), "x")?;
+        let state = test_state(&home)?;
+        let request = |name: &str| ActRequest {
+            kind: "move".into(),
+            path: name.into(),
+            to: Some(format!("Factures/{name}")),
+        };
+        let dto = act_on(
+            &state,
+            &root.to_string_lossy(),
+            vec![request("disparu.pdf"), request("facture.pdf")],
+            false,
+        )?;
+        assert_eq!(dto.done.len(), 1);
+        assert!(root.join("Factures/facture.pdf").exists());
+        assert_eq!(dto.failed.len(), 1);
+        assert_eq!(dto.failed[0].path, "disparu.pdf");
+        assert!(dto.failed[0].detail.contains("introuvable"));
+        Ok(())
     }
 
     #[test]

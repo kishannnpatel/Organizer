@@ -4,19 +4,24 @@
   import { pl, t, tb } from "../lib/i18n.svelte";
 
   let { result, onconfirm, onundone }: { result: ActResult; onconfirm?: () => void; onundone?: () => void } = $props();
-  let undone = $state<Outcome | null>(null);
-  let error = $state("");
+  // L'annulation et son erreur valent pour le résultat affiché à ce moment-là : une nouvelle
+  // action (nouveau résultat) retrouve son propre bouton « Annuler ».
+  let cancelled = $state.raw<{ of: ActResult; outcome: Outcome } | null>(null);
+  let failure = $state.raw<{ of: ActResult; message: string } | null>(null);
+  const undone = $derived(cancelled?.of === result ? cancelled.outcome : null);
+  const error = $derived(failure?.of === result ? failure.message : "");
   let busy = $state(false);
 
   async function cancel() {
-    error = "";
+    const of = result;
+    failure = null;
     busy = true;
     const r = await undo();
     busy = false;
     if (r.ok) {
-      undone = r.value;
+      cancelled = { of, outcome: r.value };
       onundone?.();
-    } else error = r.error;
+    } else failure = { of, message: r.error };
   }
 </script>
 
@@ -36,7 +41,7 @@
   {/if}
   {#if result.done.length > 0}
     {#if undone}
-      <p class="small ok">{t("Annulé : {n} à leur place.", { n: pl(undone.moved.length, "élément revenu", "éléments revenus") })}</p>
+      <p class="small ok">{t(undone.moved.length === 1 ? "Annulé : {n} à sa place." : "Annulé : {n} à leur place.", { n: pl(undone.moved.length, "élément revenu", "éléments revenus") })}</p>
     {:else}
       <div class="row">
         <button class="ghost" onclick={cancel} disabled={busy}>{busy ? t("Annulation…") : t("Annuler")}</button>

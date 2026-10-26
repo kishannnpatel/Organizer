@@ -480,7 +480,7 @@
       <h2>
         {outcome.kind === "apply"
           ? pl(outcome.data.moved.length, "fichier rangé", "fichiers rangés")
-          : t("{n} à leur place", { n: pl(outcome.data.moved.length, "élément revenu", "éléments revenus") })}
+          : t(outcome.data.moved.length === 1 ? "{n} à sa place" : "{n} à leur place", { n: pl(outcome.data.moved.length, "élément revenu", "éléments revenus") })}
       </h2>
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">

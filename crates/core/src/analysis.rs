@@ -312,6 +312,19 @@ pub fn sensitive_in(
     find_sensitive(local_files(roots, rules, cloud), deadline)
 }
 
+/// Dossier où « Documents sensibles » met les documents à l'abri. Ce qui s'y trouve déjà
+/// n'est plus proposé (sinon chaque clic le déplacerait sur lui-même).
+pub const SAFE_FOLDER: &str = "Documents sensibles";
+
+/// Le fichier est-il déjà rangé dans un dossier « Documents sensibles » ?
+pub fn already_put_away(path: &Path) -> bool {
+    let safe = fold(SAFE_FOLDER);
+    path.parent().is_some_and(|dir| {
+        dir.components()
+            .any(|c| fold(&c.as_os_str().to_string_lossy()) == safe)
+    })
+}
+
 /// Noms qui trahissent un document sensible (repliés : sans accents ni majuscules).
 const SENSITIVE_NAMES: [(&str, &str); 22] = [
     ("rib", "RIB"),
@@ -367,6 +380,9 @@ fn find_sensitive(
         if deadline.is_some_and(|d| std::time::Instant::now() > d) {
             complete = false;
             break;
+        }
+        if already_put_away(&file.path) {
+            continue;
         }
         // Le contenu d'abord (IBAN vérifié, carte valide, secret), Word et Excel compris ;
         // sinon le nom (« RIB.pdf », un scan de passeport…).
@@ -484,19 +500,44 @@ fn luhn(digits: &[u32]) -> bool {
 
 fn contains_secret(text: &str) -> bool {
     let lower = text.to_lowercase();
-    ["-----begin", "sk-ant-", "sk-proj-", "akia", "ghp_", "xoxb-"]
+    ["sk-ant-", "sk-proj-", "ghp_", "xoxb-"]
         .iter()
         .any(|m| lower.contains(m))
-        || [
-            "password=",
-            "password:",
-            "mot de passe",
-            "api_key",
-            "apikey",
-            "secret=",
-        ]
-        .iter()
-        .any(|m| lower.contains(m))
+        || ["password=", "password:", "api_key", "apikey", "secret="]
+            .iter()
+            .any(|m| lower.contains(m))
+        // Une clé privée, pas un certificat (public) : « -----BEGIN … PRIVATE KEY ».
+        || lower
+            .lines()
+            .any(|l| l.contains("-----begin") && l.contains("private key"))
+        // Un mot de passe noté, pas une phrase qui en parle : « mot de passe : … ».
+        || followed_by_a_value(&lower, "mot de passe")
+        || aws_access_key(text)
+}
+
+/// `label` suivi (espaces permis) de « : » ou « = », comme dans « mot de passe : 1234 ».
+fn followed_by_a_value(lower: &str, label: &str) -> bool {
+    lower.match_indices(label).any(|(at, _)| {
+        lower[at + label.len()..]
+            .chars()
+            .find(|c| !c.is_whitespace())
+            .is_some_and(|c| c == ':' || c == '=')
+    })
+}
+
+/// Identifiant de clé AWS : « AKIA » en majuscules suivi de 16 majuscules ou chiffres, et
+/// non un mot qui le contient (« Slovakia »).
+fn aws_access_key(text: &str) -> bool {
+    text.match_indices("AKIA").any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let rest: Vec<char> = text[at + 4..].chars().take(17).collect();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric())
+            && rest.len() >= 16
+            && rest[..16]
+                .iter()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && !rest.get(16).is_some_and(|c| c.is_ascii_alphanumeric())
+    })
 }
 
 /// Ce qui prend de la place.
@@ -952,5 +993,24 @@ mod tests {
             Some(Sensitive::Secret)
         );
         assert_eq!(detect("liste de courses"), None);
+        assert_eq!(
+            detect("wifi\nmot de passe : 8f3k2"),
+            Some(Sensitive::Secret)
+        );
+        assert_eq!(detect("Mot de passe= x"), Some(Sensitive::Secret));
+        assert_eq!(detect("cle AKIAIOSFODNN7EXAMPLE"), Some(Sensitive::Secret));
+    }
+
+    // Bug : « Slovakia » contient « akia » et une phrase qui parle d'un mot de passe n'en
+    // contient pas ; les deux étaient signalés « mot de passe ou clé d'API ».
+    #[test]
+    fn words_that_only_look_like_secrets_are_not_flagged() {
+        assert_eq!(detect("Prague, Bratislava (Slovakia), Vienne."), None);
+        assert_eq!(
+            detect("Cours réseau : changez votre mot de passe tous les 3 mois."),
+            None
+        );
+        assert_eq!(detect("-----BEGIN CERTIFICATE-----"), None);
+        assert_eq!(detect("XAKIAIOSFODNN7EXAMPLE"), None);
     }
 }

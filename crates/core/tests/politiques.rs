@@ -85,6 +85,33 @@ fn the_ai_cannot_trash_a_file_modified_three_days_ago() -> TestResult {
     Ok(())
 }
 
+// Bug : « Documents sensibles » redemandait de ranger des documents déjà rangés ; le
+// déplacement d'un fichier sur sa propre place le renommait « (2) » à chaque clic.
+#[test]
+fn a_move_onto_its_own_place_is_refused() -> TestResult {
+    let (_dir, root, rules) = sandbox()?;
+    let file = root.join("RIB.pdf");
+    fs::write(&file, "x")?;
+    let identity = FileIdentity::of(&fs::symlink_metadata(&file)?);
+
+    let review = judge(
+        &root,
+        &rules,
+        &NoCloud,
+        Action::Move {
+            from: file.clone(),
+            to: file.clone(),
+            identity,
+        },
+        Origin::User,
+        Consent::Validated,
+    );
+
+    assert!(review.approved.actions().is_empty());
+    assert_eq!(review.refused[0].reason, PolicyReason::AlreadyThere(file));
+    Ok(())
+}
+
 // Scenario: La CLI respecte les politiques
 #[test]
 fn a_hand_edited_plan_cannot_move_a_file_out_of_a_git_repository() -> TestResult {

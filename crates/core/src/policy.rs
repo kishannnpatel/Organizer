@@ -304,6 +304,8 @@ pub enum PolicyReason {
     /// Une autre action du même lot touche ce qui serait jeté ou archivé : refusé, pour
     /// qu'un déplacement ne fasse pas entrer un fichier dans un dossier à jeter.
     OverlapsAnotherAction(PathBuf),
+    /// Déplacement vers l'endroit où le fichier est déjà : il serait renommé « (2) ».
+    AlreadyThere(PathBuf),
 }
 
 impl PolicyReason {
@@ -335,6 +337,7 @@ impl PolicyReason {
             PolicyReason::OverlapsAnotherAction(_) => {
                 "une autre action du même lot touche cet élément".into()
             }
+            PolicyReason::AlreadyThere(_) => "déjà à cet endroit".into(),
         }
     }
 }
@@ -349,7 +352,8 @@ impl fmt::Display for PolicyReason {
             | PolicyReason::Protected(path, _)
             | PolicyReason::Cloud(path, _)
             | PolicyReason::UserPolicy(path)
-            | PolicyReason::OverlapsAnotherAction(path) => {
+            | PolicyReason::OverlapsAnotherAction(path)
+            | PolicyReason::AlreadyThere(path) => {
                 write!(f, "{} : {}", self.short(), path.display())
             }
             PolicyReason::NotValidated
@@ -482,6 +486,20 @@ pub fn review_at(
 
 type Judgement = Result<(Action, Option<ContentSummary>), (PolicyReason, Option<Action>)>;
 
+/// Deux chemins désignent-ils la même place ? Comparés comme le système de fichiers les
+/// compare : forme Unicode, et casse sauf sous Linux.
+fn same_place(a: &Path, b: &Path, platform: crate::forbidden::Platform) -> bool {
+    let key = |p: &Path| {
+        let text: String = p.to_string_lossy().nfc().collect();
+        if platform == crate::forbidden::Platform::Linux {
+            text
+        } else {
+            text.to_lowercase()
+        }
+    };
+    a == b || key(a) == key(b)
+}
+
 /// Toutes les politiques pour une proposition. Rend l'action à approuver — pour une mise à
 /// la corbeille, avec l'identité **observée** — et, si elle est destructrice, le contenu vu.
 fn judge(
@@ -510,6 +528,11 @@ fn judge(
     }
     match &proposal.action {
         Action::Move { from, to, .. } => {
+            // Déjà à destination : l'exécuteur trouverait la place prise par le fichier
+            // lui-même et le renommerait « (2) » à chaque fois.
+            if same_place(from, to, ctx.rules.platform()) {
+                return refuse(PolicyReason::AlreadyThere(from.clone()));
+            }
             // On ne déplace que des fichiers ordinaires ; un dossier passe par l'archivage.
             if !fs::symlink_metadata(from).is_ok_and(|meta| meta.is_file()) {
                 return refuse(PolicyReason::Unavailable(

@@ -117,6 +117,25 @@ fn a_valid_iban_is_flagged_and_a_luhn_failure_is_not() -> TestResult {
     Ok(())
 }
 
+// Bug : après « Ranger dans Documents sensibles », les mêmes documents étaient proposés de
+// nouveau ; un second clic les renommait « (2) ».
+#[test]
+fn documents_already_put_away_are_not_suggested_again() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let rules = rules_for(&root)?;
+    fs::create_dir_all(root.join("Documents sensibles"))?;
+    fs::write(root.join("RIB.pdf"), "x")?;
+    fs::write(root.join("Documents sensibles/Passeport.pdf"), "x")?;
+
+    let found = sensitive_files(&root, &rules)?;
+
+    assert_eq!(names(found.into_iter().map(|f| f.path)), vec!["RIB.pdf"]);
+    Ok(())
+}
+
 #[test]
 fn disk_usage_is_measured_not_estimated() -> TestResult {
     let (_dir, root, rules) = demo()?;

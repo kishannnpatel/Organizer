@@ -638,6 +638,7 @@ const EN_FRAGMENTS: [string, string][] = [
   [", jamais à la corbeille : ", ", never to the Trash: "],
   [", jamais à la corbeille", ", never to the Trash"],
   ["aperçu non validé", "preview not validated"],
+  ["déjà à cet endroit", "already there"],
   ["un client MCP ne peut pas faire exécuter", "an MCP client cannot execute anything"],
   ["protégé par une de tes politiques : ", "protected by one of your policies: "],
   ["une autre action du même lot touche cet élément : ", "another action in the same batch touches this item: "],

@@ -46,6 +46,20 @@ export function pl(count: number, singular: string, plural = `${singular}s`): st
   return `${count} ${t(count === 1 ? singular : plural)}`;
 }
 
+/** Nom affiché par le Finder français pour les dossiers principaux du compte. */
+const FINDER_FR: Record<string, string> = {
+  Desktop: "Bureau",
+  Downloads: "Téléchargements",
+  Pictures: "Images",
+  Movies: "Vidéos",
+  Music: "Musique",
+};
+
+/** « Desktop » s'appelle « Bureau » dans le Finder en français : même nom ici. */
+export function folderLabel(name: string): string {
+  return i18n.lang === "fr" ? (FINDER_FR[name] ?? name) : name;
+}
+
 /** Message du cœur Rust dans la langue courante. */
 export function tb(text: string): string {
   if (i18n.lang === "fr" || !text) return text;
@@ -187,8 +201,8 @@ const EN: Record<string, string> = {
   Demander: "Ask",
   "Exemples de questions": "Example questions",
   "Moteur :": "Engine:",
-  "- ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.":
-    "- your question, paths and short excerpts are sent to Anthropic. It cannot move or delete anything.",
+  "- ta question et des chemins de fichiers sont envoyés à Anthropic, jamais leur contenu. Il ne peut rien déplacer ni supprimer.":
+    "- your question and file paths are sent to Anthropic, never their content. It cannot move or delete anything.",
   local: "local",
   "- rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.":
     "- nothing leaves your computer. Connect Claude with your own key for freer questions.",
@@ -202,8 +216,8 @@ const EN: Record<string, string> = {
   "lue dans ANTHROPIC_API_KEY": "read from ANTHROPIC_API_KEY",
   "Clé d'API Anthropic": "Anthropic API key",
   Modèle: "Model",
-  "J'accepte que ma question, les chemins des fichiers trouvés et de courts extraits soient envoyés à Anthropic pour répondre.":
-    "I agree that my question, the paths of the files found and short excerpts are sent to Anthropic to answer.",
+  "J'accepte que ma question et les chemins des fichiers trouvés soient envoyés à Anthropic pour répondre (jamais leur contenu).":
+    "I agree that my question and the paths of the files found are sent to Anthropic to answer (never their content).",
   Enregistrer: "Save",
   "Oublier la clé": "Forget the key",
   "moteur local": "local engine",
@@ -440,6 +454,7 @@ const EN: Record<string, string> = {
   enregistrée: "saved",
   vide: "empty",
   "Tout est effacé. Tes fichiers rangés n'ont pas bougé.": "Everything is erased. Your organized files did not move.",
+  "Tes fichiers rangés n'ont pas bougé.": "Your organized files did not move.",
   "Effacer l'historique, les rapports, les règles, les réglages de l'IA et la clé ? Les rangements passés ne pourront plus être annulés. Tes fichiers ne bougent pas.":
     "Erase the history, reports, rules, AI settings and key? Past organizing can no longer be undone. Your files do not move.",
   "Oui, tout effacer": "Yes, erase everything",
@@ -600,6 +615,10 @@ const EN_PATTERNS: [RegExp, string][] = [
   [/^modifié il y a moins de (\d+) jours, jamais à la corbeille : /, "modified less than $1 days ago, never to the Trash: "],
   [/^modifié il y a moins de (\d+) jours, jamais à la corbeille$/, "modified less than $1 days ago, never to the Trash"],
   [/^introuvable : déplacé, renommé ou supprimé entre-temps$/, "not found: moved, renamed or deleted in the meantime"],
+  [
+    /^Tout est effacé sauf la clé Claude, que le trousseau n'a pas laissé retirer \((.+)\)\. Plus rien ne part chez Claude \(accord retiré\)\. Pour retirer la clé : Trousseaux d'accès, élément « fr\.kishanpatel\.organizer »\.$/,
+    "Everything is erased except the Claude key, which the keychain did not let us remove ($1). Nothing goes to Claude any more (consent withdrawn). To remove the key: Keychain Access, item “fr.kishanpatel.organizer”.",
+  ],
 ];
 
 /** Fragments récurrents (raisons des politiques, zones interdites…). */

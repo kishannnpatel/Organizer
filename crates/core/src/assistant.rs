@@ -5,7 +5,7 @@
 //! ne déplace, ne renomme ni ne supprime. Deux moteurs, mêmes outils :
 //! - local (toujours disponible) : la question est comprise par quelques règles du français ;
 //! - Claude (si l'utilisateur branche sa propre clé) : le modèle choisit les outils et rédige
-//!   la réponse. Seuls la question, des chemins et de courts extraits lui sont envoyés.
+//!   la réponse. Seuls la question et des chemins lui sont envoyés, jamais d'extrait de contenu.
 
 use std::collections::BTreeSet;
 use std::fs;

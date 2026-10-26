@@ -115,7 +115,11 @@
   </section>
 
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
-  {#if done}<p class="ok" role="status">{t("Tout est effacé. Tes fichiers rangés n'ont pas bougé.")}</p>{/if}
+  {#if done && data?.warning}
+    <p class="notice danger" role="alert">{tb(data.warning)} {t("Tes fichiers rangés n'ont pas bougé.")}</p>
+  {:else if done}
+    <p class="ok" role="status">{t("Tout est effacé. Tes fichiers rangés n'ont pas bougé.")}</p>
+  {/if}
 
   {#if asking}
     <div class="confirm" role="alertdialog" aria-label={t("Confirmation")}>

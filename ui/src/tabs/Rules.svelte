@@ -47,7 +47,7 @@
     <ul class="cards">
       {#each learning.rules as [w, e, f], i (i)}
         <li class="card">
-          <span class="mono">{w ? t("nom contient « {w} »", { w }) : ""}{w && e ? t(" et ") : ""}{e ? t("extension .{e}", { e }) : ""} → <span class="strong">{f}/</span></span>
+          <span class="mono">{w ? t("nom contient « {w} »", { w }) : ""}{w && e ? t(" et ") : ""}{e ? t("extension .{e}", { e: e.replace(/^\.+/, "") }) : ""} → <span class="strong">{f}/</span></span>
           <button onclick={() => update(ruleRemove(i))}>{t("Retirer")}</button>
         </li>
       {/each}

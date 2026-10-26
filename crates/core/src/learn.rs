@@ -119,8 +119,15 @@ impl Learning {
     /// Ajoute une règle (le dossier est vérifié).
     pub fn add_rule(&mut self, mut rule: UserRule) -> Result<(), String> {
         rule.folder = valid_folder(&rule.folder)?;
-        rule.name_contains = rule.name_contains.filter(|w| !w.trim().is_empty());
-        rule.extension = rule.extension.filter(|e| !e.trim().is_empty());
+        rule.name_contains = rule
+            .name_contains
+            .map(|w| w.trim().to_owned())
+            .filter(|w| !w.is_empty());
+        // « .PDF », « pdf » et « Pdf » sont la même extension : rangée sans point, en minuscules.
+        rule.extension = rule
+            .extension
+            .map(|e| e.trim().trim_start_matches('.').to_lowercase())
+            .filter(|e| !e.is_empty());
         if rule.name_contains.is_none() && rule.extension.is_none() {
             return Err("Une règle demande un mot du nom ou une extension.".into());
         }
@@ -234,6 +241,21 @@ mod tests {
                 })
                 .is_err()
         );
+        Ok(())
+    }
+
+    // Bug : une règle saisie avec « .PDF » s'affichait « extension ..PDF » dans Règles.
+    #[test]
+    fn an_extension_is_kept_without_dot_and_in_lowercase() -> Result<(), String> {
+        let mut learning = Learning::default();
+        learning.add_rule(UserRule {
+            name_contains: Some("  cours ".into()),
+            extension: Some(" .PDF".into()),
+            folder: "Cours IUT".into(),
+        })?;
+        assert_eq!(learning.rules[0].extension.as_deref(), Some("pdf"));
+        assert_eq!(learning.rules[0].name_contains.as_deref(), Some("cours"));
+        assert!(learning.rules[0].matches(Path::new("/r/Cours-Reseau.pdf")));
         Ok(())
     }
 }

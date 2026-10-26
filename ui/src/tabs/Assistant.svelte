@@ -112,7 +112,7 @@
   </div>
   <p class="muted small">
     {#if claudeReady}
-      {t("Moteur :")} <strong>Claude ({settings?.model})</strong> {t("- ta question, des chemins et de courts extraits sont envoyés à Anthropic. Il ne peut rien déplacer ni supprimer.")}
+      {t("Moteur :")} <strong>Claude ({settings?.model})</strong> {t("- ta question et des chemins de fichiers sont envoyés à Anthropic, jamais leur contenu. Il ne peut rien déplacer ni supprimer.")}
     {:else}
       {t("Moteur :")} <strong>{t("local")}</strong> {t("- rien ne sort de ton ordinateur. Branche Claude avec ta propre clé pour des questions plus libres.")}
     {/if}
@@ -136,7 +136,7 @@
       </div>
       <label class="check consent">
         <input type="checkbox" bind:checked={consent} />
-        {t("J'accepte que ma question, les chemins des fichiers trouvés et de courts extraits soient envoyés à Anthropic pour répondre.")}
+        {t("J'accepte que ma question et les chemins des fichiers trouvés soient envoyés à Anthropic pour répondre (jamais leur contenu).")}
       </label>
       <div class="row">
         <button class="primary" onclick={save}>{t("Enregistrer")}</button>

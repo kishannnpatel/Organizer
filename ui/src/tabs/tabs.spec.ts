@@ -84,7 +84,7 @@ describe("onglets", () => {
     app = mount(Forgotten, { target });
     await settle();
     expect(invoke).toHaveBeenCalledWith("forgotten", { root: null, months: 24 });
-    expect(target.textContent).toContain("Desktop, Documents");
+    expect(target.textContent).toContain("Bureau, Documents");
     const radios = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"][value="trash"]')];
     expect(radios[0]?.disabled).toBe(true);
     radios[1]?.click();
@@ -390,6 +390,22 @@ describe("onglets", () => {
     expect(invoke).toHaveBeenLastCalledWith("reveal", { path: "/tmp/demo/Notes/maison.txt" });
   });
 
+  // Bug : l'accord annonçait l'envoi de « courts extraits » à Anthropic ; aucun extrait
+  // ne part (la page Confidentialité dit « jamais le contenu d'un fichier »).
+  it("assistant : l'accord d'envoi dit exactement ce qui part chez Claude", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "assistant_settings"
+        ? { model: "claude-sonnet-5-5", models: ["claude-sonnet-5-5"], consent: false, key_hint: null, key_from_env: false, key_location: "Trousseau macOS" }
+        : null,
+    );
+    const view = await render(Assistant);
+    click(view, "Réglages de l'IA");
+    await settle();
+    expect(view.textContent).toContain("ma question et les chemins des fichiers trouvés");
+    expect(view.textContent).toContain("jamais leur contenu");
+    expect(view.textContent).not.toContain("extraits");
+  });
+
   it("assistant : sans accord coché, la clé enregistrée n'active pas Claude", async () => {
     invoke.mockImplementation(async (command: string, args: { consent?: boolean; key?: string | null }) => {
       if (command === "assistant_configure")
@@ -641,5 +657,21 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("erase_my_data", undefined);
     expect(target.textContent).toContain("Tout est effacé");
+  });
+
+  it("confidentialité : si le trousseau refuse, le reste est effacé et on dit quoi faire pour la clé", async () => {
+    const full = { folder: "/Users/k/Library/Application Support/fr.kishanpatel.organizer", items: [] };
+    const warning =
+      "Tout est effacé sauf la clé Claude, que le trousseau n'a pas laissé retirer (trousseau : accès refusé). Plus rien ne part chez Claude (accord retiré). Pour retirer la clé : Trousseaux d'accès, élément « fr.kishanpatel.organizer ».";
+    invoke.mockImplementation(async (command: string) => (command === "erase_my_data" ? { ...full, warning } : full));
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(PrivacyTab, { target });
+    await settle();
+    click(target, "Effacer mes données");
+    await settle();
+    click(target, "Oui, tout effacer");
+    await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain("Trousseaux d'accès");
   });
 });

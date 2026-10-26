@@ -82,14 +82,16 @@ pub fn snapshot() -> Health {
         })
         .unwrap_or_default();
 
-    let disks = Disks::new_with_refreshed_list()
-        .iter()
-        .map(|d| DiskSpace {
-            name: d.name().to_string_lossy().into_owned(),
-            available: d.available_space(),
-            total: d.total_space(),
-        })
-        .collect();
+    let disks = distinct_disks(
+        Disks::new_with_refreshed_list()
+            .iter()
+            .map(|d| DiskSpace {
+                name: d.name().to_string_lossy().into_owned(),
+                available: d.available_space(),
+                total: d.total_space(),
+            })
+            .collect(),
+    );
 
     Health {
         sensors,
@@ -100,6 +102,21 @@ pub fn snapshot() -> Health {
         batteries,
         disks,
     }
+}
+
+/// Un disque par espace : sous macOS, le volume système et le volume de données (APFS)
+/// partagent le même espace et le même nom (« Macintosh HD ») ; on n'en montre qu'un.
+pub fn distinct_disks(disks: Vec<DiskSpace>) -> Vec<DiskSpace> {
+    let mut out: Vec<DiskSpace> = Vec::new();
+    for disk in disks {
+        if !out
+            .iter()
+            .any(|d| d.name == disk.name && d.total == disk.total)
+        {
+            out.push(disk);
+        }
+    }
+    out
 }
 
 /// Température la plus haute exposée par le système (garde-fou du ventilateur manuel).
@@ -163,5 +180,25 @@ mod tests {
                 .all(|s| s.celsius > 0.0 && s.celsius < 150.0)
         );
         assert!(health.disks.iter().all(|d| d.available <= d.total));
+    }
+
+    // Bug : « Macintosh HD » apparaissait deux fois dans Mon Mac (volumes système et
+    // données d'APFS, même espace).
+    #[test]
+    fn the_two_apfs_volumes_of_one_disk_are_shown_once() {
+        let disk = |name: &str, available: u64, total: u64| DiskSpace {
+            name: name.into(),
+            available,
+            total,
+        };
+        let shown = distinct_disks(vec![
+            disk("Macintosh HD", 500, 1000),
+            disk("Macintosh HD", 501, 1000),
+            disk("Clé USB", 10, 64),
+        ]);
+        assert_eq!(
+            shown,
+            vec![disk("Macintosh HD", 500, 1000), disk("Clé USB", 10, 64)]
+        );
     }
 }

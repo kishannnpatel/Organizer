@@ -160,10 +160,11 @@ impl KeyStore {
         Ok(())
     }
 
-    /// Oublie la clé partout.
+    /// Oublie la clé partout : l'ancien fichier est vidé même si le trousseau refuse.
     pub fn forget(&self) -> Result<(), String> {
-        self.main.delete()?;
-        self.legacy.delete()
+        let main = self.main.delete();
+        let legacy = self.legacy.delete();
+        main.and(legacy)
     }
 
     /// Où la clé est rangée, pour le dire à l'utilisateur.

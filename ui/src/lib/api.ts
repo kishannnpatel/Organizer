@@ -391,6 +391,8 @@ export interface StoredItem {
 export interface Privacy {
   folder: string;
   items: StoredItem[];
+  /** Ce qui n'a pas pu être effacé, et pourquoi (le reste l'a été). */
+  warning?: string | null;
 }
 
 /** Ce que l'application garde sur cet ordinateur. */

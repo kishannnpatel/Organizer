@@ -5,7 +5,7 @@
      Deux espaces bien séparés : les fichiers (menu à gauche, rangé par intention) et le Mac
      (coin en haut à droite, toujours visible, avec la température et le ventilateur en direct). */
   import { onDestroy } from "svelte";
-  import { i18n, pl, setLang, t, tb } from "./lib/i18n.svelte";
+  import { folderLabel, i18n, pl, setLang, t, tb } from "./lib/i18n.svelte";
   import {
     apply,
     createDemo,
@@ -344,7 +344,7 @@
           <div class="chips">
             {#each tidy as s (s.path)}
               <button class="chip" onclick={() => tidyUp(s.path)} disabled={busy !== ""}>
-                {t("Ranger {d}", { d: s.name })} <span class="muted">· {pl(s.files, "fichier en vrac", "fichiers en vrac")}</span>
+                {t("Ranger {d}", { d: folderLabel(s.name) })} <span class="muted">· {pl(s.files, "fichier en vrac", "fichiers en vrac")}</span>
               </button>
             {/each}
           </div>

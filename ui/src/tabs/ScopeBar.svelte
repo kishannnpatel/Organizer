@@ -2,7 +2,7 @@
   /* Où une analyse de ménage cherche : les dossiers habituels (par défaut, l'app cherche
      toute seule) ou un dossier choisi. */
   import { pickFolder } from "../lib/api";
-  import { t } from "../lib/i18n.svelte";
+  import { folderLabel, t } from "../lib/i18n.svelte";
 
   let {
     scope,
@@ -25,7 +25,7 @@
     {#if chosen}
       {t("Recherche dans {d}.", { d: chosen })}
     {:else}
-      {t("Suggestions trouvées toutes seules dans tes dossiers habituels : {d}.", { d: scope.join(", ") || "…" })}
+      {t("Suggestions trouvées toutes seules dans tes dossiers habituels : {d}.", { d: scope.map(folderLabel).join(", ") || "…" })}
     {/if}
   </p>
   <div class="row">

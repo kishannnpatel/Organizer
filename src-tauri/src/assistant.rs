@@ -3,7 +3,7 @@
 //!
 //! Les outils de l'assistant sont en lecture seule (`organizer_core::assistant`). Claude
 //! n'est utilisé que si l'utilisateur a enregistré **sa** clé et accepté l'envoi de la
-//! question, des chemins et de courts extraits à Anthropic ; sinon, moteur local.
+//! question et des chemins à Anthropic (jamais d'extrait de contenu) ; sinon, moteur local.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

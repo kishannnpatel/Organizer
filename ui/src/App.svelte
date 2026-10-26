@@ -37,6 +37,7 @@
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import Disks from "./tabs/Disks.svelte";
   import Papers from "./tabs/Papers.svelte";
+  import Traces from "./tabs/Traces.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
   import Logo from "./lib/Logo.svelte";
   import { loadPlaces } from "./lib/places.svelte";
@@ -72,6 +73,7 @@
     | "icloud"
     | "disques"
     | "papiers"
+    | "traces"
     | "apparence"
     | "confidentialite"
     | "mac";
@@ -80,6 +82,7 @@
   const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
     ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
     papiers: { title: "Mes papiers", lead: "Carte d'identité, passeport, titre de séjour, permis de conduire : retrouvés sur ton Mac, avec leur date d'expiration, pour ne pas découvrir trop tard qu'ils sont périmés.", folder: false },
+    traces: { title: "Envoyer sans traces", lead: "Avant d'envoyer une photo ou un document : ce qu'il dit de toi sans qu'on le voie (lieu de la photo, appareil, auteur, société), puis des copies qui ne le disent plus.", folder: false },
     constituer: { title: "Constituer un dossier", lead: "Les pièces d'une démarche (dossier de location…) retrouvées sur ton Mac, puis copiées dans un dossier prêt à envoyer. Tes fichiers ne bougent pas.", folder: false },
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
     travail: { title: "Reprendre mon travail", lead: "Ce sur quoi tu as travaillé ces derniers jours, séance par séance. Un clic rouvre tous les documents d'une séance.", folder: false },
@@ -103,7 +106,7 @@
 
   /** Menu des fichiers, rangé par intention. */
   const MENU: { label: string; pages: [PageId, string][] }[] = [
-    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"], ["papiers", "Mes papiers"]] },
+    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"], ["papiers", "Mes papiers"], ["traces", "Envoyer sans traces"]] },
     { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Sauvegarde", pages: [["sauvegardes", "Ce que tu perdrais"], ["icloud", "iCloud sur ce Mac"], ["disques", "Mes disques"]] },
@@ -438,6 +441,8 @@
         <CloudOffline />
       {:else if tab === "disques"}
         <Disks />
+      {:else if tab === "traces"}
+        <Traces />
       {:else if tab === "papiers"}
         <Papers onupdate={(n) => (papersDue = n)} />
       {:else if tab === "regles"}

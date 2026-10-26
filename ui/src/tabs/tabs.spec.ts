@@ -31,6 +31,7 @@ import Backup from "./Backup.svelte";
 import CloudOffline from "./CloudOffline.svelte";
 import Disks from "./Disks.svelte";
 import Papers from "./Papers.svelte";
+import Traces from "./Traces.svelte";
 import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
@@ -693,6 +694,37 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("paper_reminder", { path: "/k/Documents/CNI.pdf" });
     expect(target.textContent).toContain("Rappel ouvert dans Calendrier");
+  });
+
+  it("envoyer sans traces : la position GPS est montrée, seuls les fichiers pris en charge sont copiés", async () => {
+    vi.mocked(pickDialog).mockResolvedValueOnce(["/k/Pictures/plage.jpg", "/k/Documents/cv.docx", "/k/Documents/notes.txt"]);
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "traces_inspect")
+        return [
+          { path: "/k/Pictures/plage.jpg", shown: "Pictures/plage.jpg", found: ["position GPS où la photo a été prise (48.85660, 2.35220)", "appareil : Apple iPhone 15"], error: null },
+          { path: "/k/Documents/cv.docx", shown: "Documents/cv.docx", found: ["auteur : Kishan Patel", "société : IUT"], error: null },
+          { path: "/k/Documents/notes.txt", shown: "Documents/notes.txt", found: [], error: "format non pris en charge : photos JPEG, PNG et HEIC, PDF, Word, Excel et PowerPoint" },
+        ];
+      if (command === "traces_clean")
+        return { folder: "/k/Desktop/Sans traces - 2026-10-26", result: { done: [{ path: "Pictures/plage.jpg", detail: "copie sans traces : Desktop/Sans traces - 2026-10-26/plage.jpg" }], failed: [], refused: [], needs_second_confirmation: false } };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Traces, { target });
+    await settle();
+    click(target, "Choisir des fichiers");
+    await settle();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("traces_inspect", { paths: ["/k/Pictures/plage.jpg", "/k/Documents/cv.docx", "/k/Documents/notes.txt"] });
+    expect(target.querySelector(".gps")?.textContent).toContain("48.85660, 2.35220");
+    expect(target.textContent).toContain("société : IUT");
+    expect(target.textContent).toContain("1 fichier non pris en charge");
+    click(target, "Créer les copies sans traces sur le Bureau (2)");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("traces_clean", { paths: ["/k/Pictures/plage.jpg", "/k/Documents/cv.docx"] });
+    expect(target.textContent).toContain("copie sans traces");
+    expect(target.textContent).toContain("Montrer le dossier");
   });
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {

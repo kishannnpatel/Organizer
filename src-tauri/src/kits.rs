@@ -105,7 +105,7 @@ pub struct BuiltDto {
 }
 
 /// Où poser le dossier : le Bureau s'il existe, sinon le dossier personnel.
-fn desk(home: &Path) -> PathBuf {
+pub(crate) fn desk(home: &Path) -> PathBuf {
     ["Desktop", "Bureau"]
         .iter()
         .map(|n| home.join(n))

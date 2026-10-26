@@ -21,6 +21,7 @@ pub mod pdf;
 pub mod plan;
 pub mod policy;
 pub mod scan;
+pub mod traces;
 pub mod trash;
 
 /// Nom et version du cœur, affichés dans l'interface pour savoir quel binaire tourne.

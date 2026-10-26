@@ -81,6 +81,16 @@ export const undo = () => call<Outcome>("undo");
 export const createDemo = () => call<string>("create_demo");
 
 /** Ouvre le sélecteur de dossier du système ; `null` si l'utilisateur annule. */
+/** Choisir des fichiers (plusieurs à la fois). */
+export async function pickFiles(title: string): Promise<Result<string[]>> {
+  try {
+    const chosen = await open({ directory: false, multiple: true, title });
+    return { ok: true, value: Array.isArray(chosen) ? chosen : typeof chosen === "string" ? [chosen] : [] };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+}
+
 export async function pickFolder(title = "Dossier à ranger"): Promise<Result<string | null>> {
   try {
     const chosen = await open({ directory: true, multiple: false, title });
@@ -354,6 +364,25 @@ export const papersScan = () => call<Papers>("papers_scan");
 export const paperSetDate = (path: string, date: string | null) => call<Papers>("paper_set_date", { path, date });
 /** Ouvre dans Calendrier un rappel quatre mois avant l'expiration. */
 export const paperReminder = (path: string) => call<null>("paper_reminder", { path });
+
+/** Ce qu'un fichier dit de son auteur sans qu'on le voie. */
+export interface Trace {
+  path: string;
+  shown: string;
+  found: string[];
+  /** Pourquoi il ne peut pas être nettoyé. */
+  error: string | null;
+}
+
+export interface Cleaned {
+  folder: string;
+  result: ActResult;
+}
+
+/** Ce que ces fichiers disent de leur auteur. Lecture seule. */
+export const tracesInspect = (paths: string[]) => call<Trace[]>("traces_inspect", { paths });
+/** Copies sans traces de ces fichiers, dans un dossier neuf sur le Bureau. */
+export const tracesClean = (paths: string[]) => call<Cleaned>("traces_clean", { paths });
 
 /** Un emplacement connu des « Données système », mesuré si macOS le permet. */
 export interface SystemPlace {

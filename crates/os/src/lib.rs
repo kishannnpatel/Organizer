@@ -11,6 +11,7 @@ pub mod ocr;
 pub mod secret;
 mod spotlight;
 pub mod stamp;
+pub mod traces;
 mod trash;
 
 pub use claude::{ANTHROPIC_URL, ClaudeHttp};

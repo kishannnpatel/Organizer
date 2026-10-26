@@ -35,6 +35,8 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
   le Mac, les manquantes signalées, et les documents choisis copiés dans un dossier prêt à
   envoyer sur le Bureau, avec un filigrane incrusté (« pour l'agence Martin ») ; les
   originaux ne bougent pas.
+- **Envoyer sans traces** : la position GPS, l'appareil, l'auteur ou la société cachés dans
+  des photos et des documents, montrés puis retirés dans des copies sur le Bureau.
 - **Mes papiers** : carte d'identité, passeport, titre de séjour, permis retrouvés sur le Mac,
   avec leur date d'expiration lue sur place (reconnaissance de texte d'Apple, sans réseau) et
   un rappel dans Calendrier quatre mois avant.

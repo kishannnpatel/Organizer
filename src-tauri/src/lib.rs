@@ -31,6 +31,7 @@ mod papers;
 mod privacy;
 mod sha256;
 mod storage;
+mod traces;
 mod watch;
 
 /// Identité du cœur telle que l'interface la reçoit.
@@ -1763,6 +1764,8 @@ pub fn run() {
             papers::papers_scan,
             papers::paper_set_date,
             papers::paper_reminder,
+            traces::traces_inspect,
+            traces::traces_clean,
             kits::kit_find,
             kits::kit_build,
             privacy::privacy_overview,

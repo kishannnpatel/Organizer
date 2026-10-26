@@ -153,6 +153,20 @@ pub fn usual_folders(home: &Path) -> Vec<PathBuf> {
     .collect()
 }
 
+/// Les dossiers principaux du compte, sous `home` : les dossiers habituels, plus Public et
+/// sa « Drop Box » (partage de fichiers, créés par macOS), Applications et Sites. Jamais
+/// proposés à la corbeille ni en archive, même vides.
+pub fn account_folders(home: &Path) -> Vec<PathBuf> {
+    let mut folders = usual_folders(home);
+    folders.extend(
+        ["Public", "Public/Drop Box", "Applications", "Sites"]
+            .iter()
+            .map(|name| home.join(name))
+            .filter(|path| path.is_dir()),
+    );
+    folders
+}
+
 /// Fichiers candidats de plusieurs dossiers ; un dossier illisible est simplement sauté, un
 /// fichier resté dans le cloud n'est jamais lu (le lire le téléchargerait).
 fn local_files(
@@ -667,8 +681,9 @@ pub struct EmptyFolder {
 }
 
 /// Dossiers vides de `root`, les plus hauts seulement (« A/B/ » vides → « A » seul). Jamais
-/// la racine, jamais dans une zone interdite (dépôt git, dépendances, dossier caché…) : un
-/// dossier qui en contient une n'est pas vide.
+/// la racine ni ses dossiers principaux (Bureau, Documents, Musique…, voir
+/// [`account_folders`]), jamais dans une zone interdite (dépôt git, dépendances, dossier
+/// caché…) : un dossier qui en contient une n'est pas vide.
 pub fn empty_folders(root: &Path, rules: &ForbiddenRules) -> Result<Vec<EmptyFolder>, ScanError> {
     Ok(empty_folders_until(root, rules, None)?.0)
 }
@@ -682,6 +697,7 @@ pub fn empty_folders_until(
     deadline: Option<std::time::Instant>,
 ) -> Result<(Vec<EmptyFolder>, bool), ScanError> {
     let root = scan(root, rules, Depth::TopLevel)?.root;
+    let main = account_folders(&root);
     let mut complete = true;
     let mut dirs: Vec<PathBuf> = Vec::new();
     // Dossiers qui contiennent quelque chose (directement ou plus bas).
@@ -725,7 +741,7 @@ pub fn empty_folders_until(
             if forbidden {
                 mark(path, &mut busy);
                 walker.skip_current_dir();
-            } else {
+            } else if !main.iter().any(|m| m == path) {
                 dirs.push(path.to_path_buf());
             }
         } else {

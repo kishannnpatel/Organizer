@@ -93,6 +93,9 @@ describe("onglets", () => {
     await settle();
     // La corbeille demande une confirmation avant d'agir.
     expect(invoke).not.toHaveBeenCalledWith("act", expect.anything());
+    // Bug : la confirmation annonçait « 2 élément(s) à la corbeille » alors qu'un des deux
+    // est seulement archivé.
+    expect(target.textContent).toContain("Mettre 1 élément(s) à la corbeille et en archiver 1 ?");
     click(target, "Oui, à la corbeille");
     await settle();
     expect(invoke).toHaveBeenCalledWith("act", {
@@ -127,6 +130,37 @@ describe("onglets", () => {
     click(target, "Je confirme une seconde fois");
     await settle();
     expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).pdf" }], twice: true });
+  });
+
+  // Bug : les copies que les politiques refusent (photo, papier, code, récent) étaient
+  // cochées d'office, et « Mettre à la corbeille » finissait en « 0 action effectuée ».
+  it("doublons : une copie protégée par les politiques est montrée avec la raison, jamais cochée", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "duplicates"
+        ? {
+            root: "/Users/k",
+            scope: ["Desktop", "Downloads"],
+            complete: true,
+            rows: [
+              {
+                keep: "Documents/a.txt",
+                copies: ["Desktop/a (copie).txt", "Downloads/IMG_1.jpg"],
+                size: 10,
+                refused: [{ path: "Downloads/IMG_1.jpg", detail: "photos ou vidéos personnelles, jamais à la corbeille" }],
+              },
+            ],
+          }
+        : DONE,
+    );
+    const view = await render(Duplicates as never);
+    expect(view.textContent).toContain("1 sélectionné(s) sur 1");
+    expect(view.textContent).toContain("photos ou vidéos personnelles, jamais à la corbeille");
+    expect(view.querySelector<HTMLInputElement>('input[aria-label="Copie protégée : Downloads/IMG_1.jpg"]')?.disabled).toBe(true);
+    click(view, "Mettre les copies à la corbeille (1)");
+    await settle();
+    click(view, "Oui, à la corbeille");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("act", { root: "/Users/k", actions: [{ kind: "trash", path: "Desktop/a (copie).txt" }], twice: false });
   });
 
   it("doublons : « Tout désélectionner » puis je coche moi-même la copie à jeter ; « Tout sélectionner » recoche tout", async () => {

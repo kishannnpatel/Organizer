@@ -17,9 +17,14 @@
   let error = $state("");
   let busy = $state(false);
   let result = $state<ActResult | null>(null);
-  const copies = $derived(found ? found.rows.flatMap((g) => g.copies.filter((c) => !kept.has(c))) : []);
-  const allCopies = $derived(found ? found.rows.flatMap((g) => g.copies) : []);
-  const wasted = $derived(found ? found.rows.reduce((s, g) => s + g.size * g.copies.filter((c) => !kept.has(c)).length, 0) : 0);
+  /** Copies que les politiques garderont (photo, papier, code, récent…), avec la raison. */
+  const protectedCopies = $derived<Record<string, string>>(
+    Object.fromEntries(found ? found.rows.flatMap((g) => (g.refused ?? []).map((r) => [r.path, r.detail])) : []),
+  );
+  const eligible = (g: DuplicateRow) => g.copies.filter((c) => !Object.hasOwn(protectedCopies, c));
+  const copies = $derived(found ? found.rows.flatMap((g) => eligible(g).filter((c) => !kept.has(c))) : []);
+  const allCopies = $derived(found ? found.rows.flatMap(eligible) : []);
+  const wasted = $derived(found ? found.rows.reduce((s, g) => s + g.size * eligible(g).filter((c) => !kept.has(c)).length, 0) : 0);
 
   async function analyse(root: string | null = chosen) {
     chosen = root;
@@ -74,10 +79,17 @@
             <div class="what">
               <p class="small">{t("On garde")} <span class="mono strong"><PathLink path={g.keep} root={found.root} /></span> {t("(le plus ancien)")}</p>
               {#each g.copies as c (c)}
-                <label class="small mono copy">
-                  <input type="checkbox" checked={!kept.has(c)} onchange={() => flip(c)} aria-label={t("Mettre {p} à la corbeille", { p: c })} />
-                  <span class:danger-text={!kept.has(c)}>{t("corbeille :")}</span> <PathLink path={c} root={found.root} />
-                </label>
+                {#if Object.hasOwn(protectedCopies, c)}
+                  <label class="small mono copy">
+                    <input type="checkbox" checked={false} disabled aria-label={t("Copie protégée : {p}", { p: c })} />
+                    <span class="muted">{t("gardé :")}</span> <PathLink path={c} root={found.root} /> <span class="muted">- {tb(protectedCopies[c] ?? "")}</span>
+                  </label>
+                {:else}
+                  <label class="small mono copy">
+                    <input type="checkbox" checked={!kept.has(c)} onchange={() => flip(c)} aria-label={t("Mettre {p} à la corbeille", { p: c })} />
+                    <span class:danger-text={!kept.has(c)}>{t("corbeille :")}</span> <PathLink path={c} root={found.root} />
+                  </label>
+                {/if}
               {/each}
             </div>
             <span class="muted small">{formatSize(g.size)}</span>

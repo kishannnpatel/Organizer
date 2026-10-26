@@ -306,47 +306,55 @@ pub enum PolicyReason {
     OverlapsAnotherAction(PathBuf),
 }
 
-impl fmt::Display for PolicyReason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl PolicyReason {
+    /// La raison seule, sans le chemin : pour l'afficher à côté de l'élément concerné.
+    pub fn short(&self) -> String {
         match self {
-            PolicyReason::Forbidden(path, reason) => write!(f, "{reason} : {}", path.display()),
-            PolicyReason::OutsideRoot(path) => {
-                write!(f, "hors du dossier organisé : {}", path.display())
+            PolicyReason::Forbidden(_, reason) => reason.to_string(),
+            PolicyReason::OutsideRoot(_) => "hors du dossier organisé".into(),
+            PolicyReason::RecentlyModified { min_days, .. } => {
+                format!("modifié il y a moins de {min_days} jours, jamais à la corbeille")
             }
-            PolicyReason::RecentlyModified { path, min_days } => write!(
-                f,
-                "modifié il y a moins de {min_days} jours, jamais à la corbeille : {}",
-                path.display()
-            ),
-            PolicyReason::Protected(path, category) => {
-                write!(f, "{category}, jamais à la corbeille : {}", path.display())
-            }
-            PolicyReason::Cloud(path, state) => write!(
-                f,
-                "fichier cloud {} : aucune action pour l'instant : {}",
+            PolicyReason::Protected(_, category) => format!("{category}, jamais à la corbeille"),
+            PolicyReason::Cloud(_, state) => format!(
+                "fichier cloud {} : aucune action pour l'instant",
                 match state {
                     CloudState::NotDownloaded => "non téléchargé",
                     CloudState::Transferring => "en cours de transfert",
                     CloudState::Local => "local",
-                },
-                path.display()
+                }
             ),
-            PolicyReason::NotValidated => f.write_str("aperçu non validé"),
-            PolicyReason::NeedsSecondConfirmation { items, bytes } => write!(
-                f,
+            PolicyReason::NotValidated => "aperçu non validé".into(),
+            PolicyReason::NeedsSecondConfirmation { items, bytes } => format!(
                 "lot important ({items} éléments, {} Mo) : seconde confirmation requise",
                 bytes / (1024 * 1024)
             ),
-            PolicyReason::FromMcp => f.write_str("un client MCP ne peut pas faire exécuter"),
-            PolicyReason::Unavailable(path, why) => write!(f, "{} : {why}", path.display()),
-            PolicyReason::UserPolicy(path) => {
-                write!(f, "protégé par une de tes politiques : {}", path.display())
+            PolicyReason::FromMcp => "un client MCP ne peut pas faire exécuter".into(),
+            PolicyReason::Unavailable(_, why) => why.clone(),
+            PolicyReason::UserPolicy(_) => "protégé par une de tes politiques".into(),
+            PolicyReason::OverlapsAnotherAction(_) => {
+                "une autre action du même lot touche cet élément".into()
             }
-            PolicyReason::OverlapsAnotherAction(path) => write!(
-                f,
-                "une autre action du même lot touche cet élément : {}",
-                path.display()
-            ),
+        }
+    }
+}
+
+impl fmt::Display for PolicyReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PolicyReason::Unavailable(path, why) => write!(f, "{} : {why}", path.display()),
+            PolicyReason::Forbidden(path, _)
+            | PolicyReason::OutsideRoot(path)
+            | PolicyReason::RecentlyModified { path, .. }
+            | PolicyReason::Protected(path, _)
+            | PolicyReason::Cloud(path, _)
+            | PolicyReason::UserPolicy(path)
+            | PolicyReason::OverlapsAnotherAction(path) => {
+                write!(f, "{} : {}", self.short(), path.display())
+            }
+            PolicyReason::NotValidated
+            | PolicyReason::NeedsSecondConfirmation { .. }
+            | PolicyReason::FromMcp => f.write_str(&self.short()),
         }
     }
 }

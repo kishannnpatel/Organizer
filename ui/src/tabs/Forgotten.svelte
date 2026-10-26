@@ -107,7 +107,7 @@
         {/each}
       </ul>
       {#if trashed > 0}
-        <ConfirmTrash label={t("Appliquer mes choix")} count={planned} disabled={busy} onconfirm={() => run(false)} />
+        <ConfirmTrash label={t("Appliquer mes choix")} count={planned} trash={trashed} disabled={busy} onconfirm={() => run(false)} />
       {:else}
         <button class="primary" onclick={() => run(false)} disabled={busy || planned === 0}>{t("Appliquer mes choix")} ({planned})</button>
       {/if}

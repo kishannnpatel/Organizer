@@ -103,6 +103,8 @@ export interface DuplicateRow {
   keep: string;
   copies: string[];
   size: number;
+  /** Copies que les politiques refuseraient de jeter, avec la raison : jamais cochées. */
+  refused: Item[];
 }
 
 /** Espace disque mesuré. */

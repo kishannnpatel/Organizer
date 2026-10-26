@@ -727,6 +727,9 @@ struct DuplicateRow {
     keep: String,
     copies: Vec<String>,
     size: u64,
+    /// Copies que les politiques refuseraient de mettre à la corbeille (photo, papier
+    /// administratif, code, fichier récent…), avec la raison : montrées, jamais cochées.
+    refused: Vec<Item>,
 }
 
 /// Doublons exacts : dans le dossier choisi, ou sinon dans tous les dossiers habituels à
@@ -736,14 +739,43 @@ fn duplicates(
     state: tauri::State<'_, AppState>,
     root: Option<String>,
 ) -> Result<Found<DuplicateRow>, String> {
-    let (root, roots) = scope(&state, root.as_deref())?;
+    find_duplicates(&state, root.as_deref())
+}
+
+fn find_duplicates(state: &AppState, root: Option<&str>) -> Result<Found<DuplicateRow>, String> {
+    let (root, roots) = scope(state, root)?;
     let rules = state.rules()?;
+    let cloud = NativeCloud;
     let (groups, complete) = analysis::duplicates_in(
         &roots,
         &rules,
-        &NativeCloud,
+        &cloud,
         Some(std::time::Instant::now() + SUGGESTION_BUDGET),
     );
+    // Revue anticipée, comme pour l'aperçu du rangement : ce que les politiques refuseraient
+    // est dit tout de suite, au lieu d'un « 0 action effectuée » après coup.
+    let proposals = groups
+        .iter()
+        .flat_map(|g| &g.copies)
+        .map(|(path, _)| Proposal {
+            action: Action::Trash {
+                path: path.clone(),
+                identity: None,
+            },
+            origin: Origin::User,
+        })
+        .collect();
+    let checked = review(
+        &root,
+        proposals,
+        &policy_context(&rules, &cloud),
+        Consent::ValidatedTwice,
+    );
+    let refusals: HashMap<PathBuf, String> = checked
+        .refused
+        .iter()
+        .map(|r| (r.proposal.action.path().to_path_buf(), r.reason.short()))
+        .collect();
     Ok(Found {
         root: root.to_string_lossy().into_owned(),
         scope: scope_names(&root, &roots),
@@ -754,6 +786,16 @@ fn duplicates(
                 keep: relative(&root, &g.keep),
                 copies: g.copies.iter().map(|(p, _)| relative(&root, p)).collect(),
                 size: g.size,
+                refused: g
+                    .copies
+                    .iter()
+                    .filter_map(|(p, _)| {
+                        refusals.get(p).map(|why| Item {
+                            path: relative(&root, p),
+                            detail: why.clone(),
+                        })
+                    })
+                    .collect(),
             })
             .collect(),
     })
@@ -1013,7 +1055,7 @@ fn act_on(
     // Le dossier personnel et ses dossiers principaux (Bureau, Documents…) ne partent jamais
     // à la corbeille ni en archive, même choisis à la main.
     let home = resolve_root(state, "~")?;
-    let mut main_folders = analysis::usual_folders(&home);
+    let mut main_folders = analysis::account_folders(&home);
     main_folders.push(home.clone());
     let mut kept_out: Vec<Item> = Vec::new();
     // Disparus entre l'affichage et le clic : signalés un par un, le reste du lot continue.
@@ -1518,6 +1560,29 @@ mod tests {
         assert_eq!(dto.failed.len(), 1);
         assert_eq!(dto.failed[0].path, "disparu.pdf");
         assert!(dto.failed[0].detail.contains("introuvable"));
+        Ok(())
+    }
+
+    // Bug : les copies que les politiques refusent (photo, papier, code, fichier récent)
+    // étaient cochées d'office ; « Mettre à la corbeille » donnait « 0 action effectuée ».
+    #[test]
+    fn duplicates_say_upfront_which_copies_the_policies_keep()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, home) = temp_home()?;
+        for folder in ["Documents", "Downloads"] {
+            std::fs::create_dir(home.join(folder))?;
+        }
+        std::fs::write(home.join("Documents/IMG_1000.jpg"), "photo")?;
+        std::fs::write(home.join("Downloads/IMG_1000.jpg"), "photo")?;
+        let state = test_state(&home)?;
+        let found = find_duplicates(&state, None)?;
+        assert_eq!(found.rows.len(), 1);
+        let row = &found.rows[0];
+        assert_eq!(row.copies.len(), 1);
+        assert_eq!(row.refused.len(), 1);
+        assert_eq!(row.refused[0].path, row.copies[0]);
+        assert!(row.refused[0].detail.contains("jamais à la corbeille"));
+        assert!(!row.refused[0].detail.contains(&*home.to_string_lossy()));
         Ok(())
     }
 

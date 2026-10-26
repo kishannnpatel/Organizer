@@ -172,6 +172,38 @@ fn empty_folders_are_found_top_most_only_and_never_in_forbidden_zones() -> TestR
     Ok(())
 }
 
+// Bug : dans le dossier personnel, Movies/ et Music/ vides étaient proposés à la corbeille
+// (puis refusés au moment d'agir). Les dossiers principaux ne sont jamais des suggestions ;
+// un dossier vide rangé dedans, si.
+#[test]
+fn the_main_folders_of_the_account_are_never_suggested() -> TestResult {
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let rules = rules_for(&home)?;
+    for sub in [
+        "Movies",
+        "Music",
+        "Public/Drop Box",
+        "Applications",
+        "Desktop",
+        "Documents/Vieux/vide",
+        "Pictures/Projet",
+    ] {
+        fs::create_dir_all(home.join(sub))?;
+    }
+    fs::write(home.join("Documents/note.txt"), "x")?;
+
+    let found = organizer_core::analysis::empty_folders(&home, &rules)?;
+
+    assert_eq!(
+        names(found.into_iter().map(|f| f.path)),
+        vec!["Vieux", "Projet"]
+    );
+    Ok(())
+}
+
 // Parcours interrompu (tout le dossier personnel peut être long) : rien n'est annoncé vide
 // sans avoir été vu en entier.
 #[test]

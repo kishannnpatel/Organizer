@@ -269,6 +269,8 @@ const EN: Record<string, string> = {
   "On garde": "Keeping",
   "(le plus ancien)": "(the oldest)",
   "corbeille :": "trash:",
+  "gardé :": "kept:",
+  "Copie protégée : {p}": "Protected copy: {p}",
   "Mettre les copies à la corbeille": "Move the copies to the Trash",
   "Les politiques s'appliquent : rien de récent, aucune photo, aucun papier administratif.":
     "Policies apply: nothing recent, no photos, no administrative papers.",
@@ -388,6 +390,8 @@ const EN: Record<string, string> = {
   "Tout revient à sa place, la corbeille comprise.": "Everything goes back, the Trash included.",
   Confirmation: "Confirmation",
   "Mettre {n} élément(s) à la corbeille ? Tout reste restaurable avec « Annuler ».": "Move {n} item(s) to the Trash? Everything stays restorable with “Undo”.",
+  "Mettre {n} élément(s) à la corbeille et en archiver {a} ? Tout reste restaurable avec « Annuler ».":
+    "Move {n} item(s) to the Trash and archive {a}? Everything stays restorable with “Undo”.",
   "Oui, à la corbeille": "Yes, to the Trash",
   Non: "No",
   "Mettre à la corbeille": "Move to Trash",
@@ -594,6 +598,8 @@ const EN_PATTERNS: [RegExp, string][] = [
   ],
   [/^lot important \((\d+) éléments, (\d+) Mo\) : seconde confirmation requise$/, "large batch ($1 items, $2 MB): second confirmation required"],
   [/^modifié il y a moins de (\d+) jours, jamais à la corbeille : /, "modified less than $1 days ago, never to the Trash: "],
+  [/^modifié il y a moins de (\d+) jours, jamais à la corbeille$/, "modified less than $1 days ago, never to the Trash"],
+  [/^introuvable : déplacé, renommé ou supprimé entre-temps$/, "not found: moved, renamed or deleted in the meantime"],
 ];
 
 /** Fragments récurrents (raisons des politiques, zones interdites…). */
@@ -630,6 +636,7 @@ const EN_FRAGMENTS: [string, string][] = [
   ["impôts", "taxes"],
   ["santé", "health"],
   [", jamais à la corbeille : ", ", never to the Trash: "],
+  [", jamais à la corbeille", ", never to the Trash"],
   ["aperçu non validé", "preview not validated"],
   ["un client MCP ne peut pas faire exécuter", "an MCP client cannot execute anything"],
   ["protégé par une de tes politiques : ", "protected by one of your policies: "],

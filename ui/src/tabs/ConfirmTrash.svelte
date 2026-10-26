@@ -6,15 +6,28 @@
   let {
     label,
     count,
+    trash = count,
     disabled = false,
     onconfirm,
-  }: { label: string; count: number; disabled?: boolean; onconfirm: () => void } = $props();
+  }: {
+    label: string;
+    /** Éléments concernés par le bouton. */
+    count: number;
+    /** Dont ceux qui vont à la corbeille (les autres sont archivés). */
+    trash?: number;
+    disabled?: boolean;
+    onconfirm: () => void;
+  } = $props();
   let asking = $state(false);
 </script>
 
 {#if asking}
   <div class="confirm" role="alertdialog" aria-label={t("Confirmation")}>
-    <span>{t("Mettre {n} élément(s) à la corbeille ? Tout reste restaurable avec « Annuler ».", { n: count })}</span>
+    <span>
+      {trash === count
+        ? t("Mettre {n} élément(s) à la corbeille ? Tout reste restaurable avec « Annuler ».", { n: count })
+        : t("Mettre {n} élément(s) à la corbeille et en archiver {a} ? Tout reste restaurable avec « Annuler ».", { n: trash, a: count - trash })}
+    </span>
     <button
       class="primary"
       onclick={() => {

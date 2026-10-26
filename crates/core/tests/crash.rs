@@ -223,6 +223,7 @@ fn child_copy_until_crash() -> TestResult {
             from,
             to: root.join("Dossier/RIB.pdf"),
             identity,
+            rendered: None,
         }],
     );
     execute(&mut journal, &rules, &trash, approved)?;

@@ -235,7 +235,8 @@ export interface KitBuilt {
 /** Les pièces de la démarche `kit`, cherchées sur le Mac. */
 export const kitFind = (kit: string) => call<KitFound>("kit_find", { kit });
 /** Copie les documents choisis dans un dossier neuf sur le Bureau. */
-export const kitBuild = (kit: string, picks: [string, string[]][]) => call<KitBuilt>("kit_build", { kit, picks });
+export const kitBuild = (kit: string, picks: [string, string[]][], watermark: string | null = null) =>
+  call<KitBuilt>("kit_build", { kit, picks, watermark });
 
 /** Un fichier qui n'existe que sur ce Mac. */
 export interface RiskFile {

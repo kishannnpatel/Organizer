@@ -10,6 +10,7 @@ pub mod icloud;
 pub mod ocr;
 pub mod secret;
 mod spotlight;
+pub mod stamp;
 mod trash;
 
 pub use claude::{ANTHROPIC_URL, ClaudeHttp};

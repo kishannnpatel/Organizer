@@ -33,7 +33,8 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
   annulation) et surveiller les **nouveaux fichiers**.
 - **Constituer un dossier** (dossier de location…) : les pièces demandées sont retrouvées sur
   le Mac, les manquantes signalées, et les documents choisis copiés dans un dossier prêt à
-  envoyer sur le Bureau ; les originaux ne bougent pas.
+  envoyer sur le Bureau, avec un filigrane incrusté (« pour l'agence Martin ») ; les
+  originaux ne bougent pas.
 - **Mes papiers** : carte d'identité, passeport, titre de séjour, permis retrouvés sur le Mac,
   avec leur date d'expiration lue sur place (reconnaissance de texte d'Apple, sans réseau) et
   un rappel dans Calendrier quatre mois avant.

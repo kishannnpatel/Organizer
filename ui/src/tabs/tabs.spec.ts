@@ -363,6 +363,13 @@ describe("onglets", () => {
     view.querySelector<HTMLInputElement>('input[aria-label="Joindre Downloads/Fiche de paie août.pdf"]')?.click();
     await settle();
     expect(view.textContent).toContain("1 pièce sur 3 complètes · 1 à compléter");
+    // Filigrane proposé d'office, avec la démarche et la date ; le texte se complète.
+    const text = view.querySelector<HTMLInputElement>('input[aria-label="Texte du filigrane"]');
+    if (!text) throw new Error("texte du filigrane introuvable");
+    expect(text.value).toMatch(/^Dossier de location - \d{2}\/\d{2}\/\d{4}$/);
+    text.value = "Pour l'agence Martin";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
     click(view, "Créer le dossier sur le Bureau (2)");
     await settle();
     expect(invoke).toHaveBeenCalledWith("kit_build", {
@@ -372,6 +379,7 @@ describe("onglets", () => {
         ["salaires", ["Downloads/Fiche de paie septembre.pdf"]],
         ["impots", []],
       ],
+      watermark: "Pour l'agence Martin",
     });
     expect(view.textContent).toContain("Dossier créé :");
     expect(view.textContent).toContain("Annuler");

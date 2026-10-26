@@ -49,12 +49,31 @@ pub enum Action {
         folder: PathBuf,
     },
     /// Copier `from` vers `to` (nouveau fichier, jamais par-dessus un autre) ; l'original ne
-    /// bouge pas. Sert à constituer un dossier de documents à envoyer.
+    /// bouge pas. Sert à constituer un dossier de documents à envoyer. Avec `rendered`, le
+    /// nouveau fichier reçoit ce contenu, préparé à partir de `from` (document filigrané) au
+    /// lieu d'une copie à l'identique ; `from` est vérifié de la même façon.
     Copy {
         from: PathBuf,
         to: PathBuf,
         identity: FileIdentity,
+        rendered: Option<Rendered>,
     },
+}
+
+/// Contenu préparé pour une copie (document filigrané…). Affiché par sa taille seulement.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Rendered(pub std::sync::Arc<[u8]>);
+
+impl Rendered {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes.into())
+    }
+}
+
+impl fmt::Debug for Rendered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Rendered({} octets)", self.0.len())
+    }
 }
 
 impl Action {

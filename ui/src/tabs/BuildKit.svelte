@@ -21,6 +21,9 @@
   let error = $state("");
   let busy = $state(false);
   let built = $state<KitBuilt | null>(null);
+  /** Filigrane sur chaque PDF et image copiés, avec ce texte. */
+  let stamp = $state(true);
+  let stampText = $state("");
 
   const key = (piece: KitPiece, path: string) => `${piece.id}|${path}`;
   const chosen = (piece: KitPiece) => piece.candidates.filter((c) => picked.has(key(piece, c.path)));
@@ -41,6 +44,7 @@
       return;
     }
     found = r.value;
+    stampText = `${t(r.value.title)} - ${new Date().toLocaleDateString("fr-FR")}`;
     picked.clear();
     // D'office : les plus récents, autant que la pièce en demande.
     for (const piece of r.value.pieces) for (const c of piece.candidates.slice(0, piece.wanted)) picked.add(key(piece, c.path));
@@ -54,6 +58,7 @@
     const r = await kitBuild(
       found.id,
       found.pieces.map((p) => [p.id, chosen(p).map((c) => c.path)] as [string, string[]]),
+      stamp && stampText.trim() ? stampText.trim() : null,
     );
     busy = false;
     if (r.ok) built = r.value;
@@ -91,6 +96,7 @@
   {/if}
   {#if error}<p class="notice danger" role="alert">{tb(error)}</p>{/if}
   {#if busy && !found}<p class="muted" role="status">{t("Recherche des pièces sur ton Mac…")}</p>{/if}
+  {#if busy && found}<p class="muted" role="status">{t("Je prépare les copies…")}</p>{/if}
 
   {#if built}
     <section class="outcome-head" aria-label={t("Dossier créé")}>
@@ -149,8 +155,15 @@
         </li>
       {/each}
     </ol>
+    <fieldset class="stamp">
+      <label class="check"><input type="checkbox" bind:checked={stamp} disabled={busy} /> {t("Filigrane sur chaque PDF et image")}</label>
+      {#if stamp}
+        <input class="path" type="text" bind:value={stampText} maxlength="120" disabled={busy} aria-label={t("Texte du filigrane")} />
+        <p class="muted small">{t("Comme filigrane.beta.gouv.fr, mais sur ton Mac : le texte est incrusté dans l'image de chaque page, il ne s'enlève pas, et chaque copie devient un PDF. Écris à qui le dossier est destiné (« pour l'agence Martin ») : une copie volée ne servira à rien d'autre.")}</p>
+      {/if}
+    </fieldset>
     <div class="row">
-      <button class="primary" onclick={build} disabled={busy || total === 0}>{t("Créer le dossier sur le Bureau ({n})", { n: total })}</button>
+      <button class="primary" onclick={build} disabled={busy || total === 0 || (stamp && stampText.trim() === "")}>{t("Créer le dossier sur le Bureau ({n})", { n: total })}</button>
       <button class="ghost" onclick={() => load()} disabled={busy}>{t("Chercher à nouveau")}</button>
     </div>
     <p class="muted small">{t("Des copies, numérotées et nommées d'après la pièce : tes fichiers ne bougent pas. Tout reste sur ton Mac ; « Annuler » retire les copies.")}</p>
@@ -158,6 +171,14 @@
 </div>
 
 <style>
+  .stamp {
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius);
+    padding: 0.75rem;
+    margin: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
   .kits {
     display: flex;
     flex-wrap: wrap;

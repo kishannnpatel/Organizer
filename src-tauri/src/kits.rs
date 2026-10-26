@@ -8,7 +8,7 @@ use organizer_core::analysis;
 use organizer_core::exec;
 use organizer_core::identity::FileIdentity;
 use organizer_core::kits::{self, KITS};
-use organizer_core::policy::{Action, Consent, Origin, Proposal, review};
+use organizer_core::policy::{Action, Consent, Origin, Proposal, Rendered, review};
 use organizer_os::{NativeCloud, NativeTrash};
 use serde::Serialize;
 
@@ -113,16 +113,32 @@ fn desk(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.to_path_buf())
 }
 
+/// Rendu d'un document filigrané : (document, texte) → PDF.
+type Stamp = dyn Fn(&Path, &str) -> Result<Vec<u8>, String>;
+
+/// Documents qui peuvent recevoir un filigrane : PDF et images.
+const STAMPABLE: [&str; 8] = ["pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff"];
+
 /// Copie les documents choisis (`picks` : pièce → chemins depuis le dossier personnel) dans un
 /// dossier neuf sur le Bureau, « Dossier de location - 2026-10-26 », une copie par document,
-/// nommée d'après sa pièce. Les originaux ne bougent pas ; « Annuler » retire les copies.
+/// nommée d'après sa pièce. Avec `watermark`, chaque PDF ou image est copié en PDF filigrané de
+/// ce texte (incrusté dans l'image des pages). Les originaux ne bougent pas ; « Annuler »
+/// retire les copies.
 #[tauri::command(async)]
 pub fn kit_build(
     state: tauri::State<'_, AppState>,
     kit: String,
     picks: Vec<(String, Vec<String>)>,
+    watermark: Option<String>,
 ) -> Result<BuiltDto, String> {
-    build(&state, &kit, picks, std::time::SystemTime::now())
+    build(
+        &state,
+        &kit,
+        picks,
+        std::time::SystemTime::now(),
+        watermark.as_deref(),
+        &organizer_os::stamp::watermark,
+    )
 }
 
 pub(crate) fn build(
@@ -130,7 +146,10 @@ pub(crate) fn build(
     kit: &str,
     picks: Vec<(String, Vec<String>)>,
     now: std::time::SystemTime,
+    watermark: Option<&str>,
+    stamp: &Stamp,
 ) -> Result<BuiltDto, String> {
+    let watermark = watermark.map(str::trim).filter(|w| !w.is_empty());
     let kit = kits::kit(kit).ok_or("Démarche inconnue.")?;
     let (home, _) = scope(state, None)?;
     let folder = desk(&home).join(format!("{} - {}", kit.title, day(now)));
@@ -154,11 +173,36 @@ pub(crate) fn build(
                 });
                 continue;
             };
+            let mut to = folder.join(kits::copy_name(position, piece, n + 1, paths.len(), &from));
+            let extension = from
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let rendered = match watermark {
+                Some(text) if STAMPABLE.contains(&extension.as_str()) && meta.is_file() => {
+                    match stamp(&from, text) {
+                        Ok(pdf) => {
+                            to.set_extension("pdf");
+                            Some(Rendered::new(pdf))
+                        }
+                        // Jamais de copie sans filigrane quand on en a demandé un.
+                        Err(error) => {
+                            vanished.push(Item {
+                                path: rel.clone(),
+                                detail: format!("filigrane impossible : {error} ; pas copié"),
+                            });
+                            continue;
+                        }
+                    }
+                }
+                _ => None,
+            };
             proposals.push(Proposal {
                 action: Action::Copy {
-                    to: folder.join(kits::copy_name(position, piece, n + 1, paths.len(), &from)),
+                    to,
                     from,
                     identity: FileIdentity::of(&meta),
+                    rendered,
                 },
                 origin: Origin::User,
             });
@@ -256,6 +300,8 @@ mod tests {
                 ("impots".into(), vec![]),
             ],
             std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_792_972_800),
+            None,
+            &|_, _| Err("pas de filigrane demandé".into()),
         )?;
         let folder = PathBuf::from(&built.folder);
         assert_eq!(
@@ -282,6 +328,79 @@ mod tests {
                 .find(|p| p.id == "identite")
                 .map(|p| p.candidates.len()),
             Some(1)
+        );
+        Ok(())
+    }
+
+    // Filigrane demandé : chaque PDF ou image est copié en PDF filigrané (le texte est passé
+    // tel quel) ; un document qui ne se filigrane pas n'est pas copié du tout ; un document
+    // texte est copié tel quel.
+    #[test]
+    fn a_watermarked_rental_file_never_holds_a_plain_copy() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::Builder::new()
+            .prefix("organizer-test-")
+            .tempdir()?;
+        let home = dir.path().canonicalize()?;
+        for folder in ["Desktop", "Documents"] {
+            std::fs::create_dir_all(home.join(folder))?;
+        }
+        std::fs::write(home.join("Documents/CNI.jpg"), "photo")?;
+        std::fs::write(home.join("Documents/Fiche de paie.pdf"), "abîmé")?;
+        std::fs::write(home.join("Documents/Attestation employeur.docx"), "docx")?;
+        let state = crate::tests::test_state(&home)?;
+        let stamp = |path: &Path, text: &str| {
+            if path.ends_with("CNI.jpg") {
+                Ok(format!("%PDF filigrane « {text} »").into_bytes())
+            } else {
+                Err("document illisible ou format non pris en charge".to_owned())
+            }
+        };
+
+        let built = build(
+            &state,
+            "location",
+            vec![
+                ("identite".into(), vec!["Documents/CNI.jpg".into()]),
+                (
+                    "salaires".into(),
+                    vec!["Documents/Fiche de paie.pdf".into()],
+                ),
+                (
+                    "activite".into(),
+                    vec!["Documents/Attestation employeur.docx".into()],
+                ),
+            ],
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_792_972_800),
+            Some("Pour l'agence Martin - 26/10/2026"),
+            &stamp,
+        )?;
+        let folder = PathBuf::from(&built.folder);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("01 - Pièce d'identité.pdf"))?,
+            "%PDF filigrane « Pour l'agence Martin - 26/10/2026 »"
+        );
+        assert!(!folder.join("01 - Pièce d'identité.jpg").exists());
+        let names: Vec<String> = std::fs::read_dir(&folder)?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !names.iter().any(|n| n.contains("salaire")),
+            "pas de copie sans filigrane : {names:?}"
+        );
+        assert!(names.iter().any(|n| n.ends_with(".docx")), "{names:?}");
+        assert!(
+            built
+                .result
+                .failed
+                .iter()
+                .any(|f| f.detail.starts_with("filigrane impossible"))
+        );
+        assert_eq!(built.result.done.len(), 2, "{:?}", built.result);
+        assert_eq!(
+            std::fs::read_to_string(home.join("Documents/CNI.jpg"))?,
+            "photo"
         );
         Ok(())
     }

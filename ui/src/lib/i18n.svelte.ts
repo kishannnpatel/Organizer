@@ -649,6 +649,11 @@ const EN: Record<string, string> = {
   "Avant un trajet sans réseau, coche ce dont tu auras besoin. Dans {d}.": "Before a trip without network, tick what you will need. In {d}.",
   "Télécharger {p}": "Download {p}",
   "Télécharger sur ce Mac ({n} · {s})": "Download to this Mac ({n} · {s})",
+  "Filigrane sur chaque PDF et image": "Watermark on every PDF and image",
+  "Texte du filigrane": "Watermark text",
+  "Comme filigrane.beta.gouv.fr, mais sur ton Mac : le texte est incrusté dans l'image de chaque page, il ne s'enlève pas, et chaque copie devient un PDF. Écris à qui le dossier est destiné (« pour l'agence Martin ») : une copie volée ne servira à rien d'autre.":
+    "Like filigrane.beta.gouv.fr, but on your Mac: the text is burnt into the image of every page, it cannot be removed, and each copy becomes a PDF. Write who the file is for (“for the Martin agency”): a stolen copy will be useless for anything else.",
+  "Je prépare les copies…": "Preparing the copies…",
   "Mes papiers": "My papers",
   "Carte d'identité, passeport, titre de séjour, permis de conduire : retrouvés sur ton Mac, avec leur date d'expiration, pour ne pas découvrir trop tard qu'ils sont périmés.":
     "ID card, passport, residence permit, driving licence: found on your Mac, with their expiry date, so you do not find out too late that they have expired.",
@@ -964,5 +969,8 @@ const EN_FRAGMENTS: [string, string][] = [
   ["catalogue des disques illisible : ", "disk catalogue unreadable: "],
   ["liste des papiers illisible : ", "papers list unreadable: "],
   ["Impossible d'ouvrir Calendrier : ", "Cannot open Calendar: "],
+  ["filigrane impossible : ", "watermark failed: "],
+  [" ; pas copié", "; not copied"],
+  ["document illisible ou format non pris en charge", "unreadable document or unsupported format"],
   ["illisible : ", "unreadable: "],
 ];

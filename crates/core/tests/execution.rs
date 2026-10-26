@@ -682,6 +682,7 @@ fn a_copy_is_identical_never_overwrites_and_is_undone() -> TestResult {
             from: from.clone(),
             to: sandbox.root.join(to),
             identity: FileIdentity::of(&fs::symlink_metadata(from)?),
+            rendered: None,
         })
     };
     let approved = common::approve(
@@ -735,6 +736,7 @@ fn a_copy_changed_since_is_left_alone_by_undo() -> TestResult {
             from: rib.clone(),
             to: sandbox.root.join("Dossier/RIB.pdf"),
             identity: FileIdentity::of(&fs::symlink_metadata(&rib)?),
+            rendered: None,
         }],
     );
     let mut journal = sandbox.journal()?;
@@ -773,11 +775,13 @@ fn a_copy_onto_itself_or_outside_the_root_is_refused() -> TestResult {
                 from: rib.clone(),
                 to: rib.clone(),
                 identity: identity.clone(),
+                rendered: None,
             },
             Action::Copy {
                 from: rib.clone(),
                 to: PathBuf::from("/tmp/ailleurs/RIB.pdf"),
                 identity,
+                rendered: None,
             },
         ],
         Consent::Validated,
@@ -791,5 +795,54 @@ fn a_copy_onto_itself_or_outside_the_root_is_refused() -> TestResult {
         review.refused[1].reason,
         PolicyReason::OutsideRoot(_)
     ));
+    Ok(())
+}
+
+// Une copie filigranée : le nouveau fichier reçoit le document préparé, l'original ne bouge
+// pas, « Annuler » la met à la corbeille ; un original modifié entre la préparation et
+// l'exécution n'est pas copié (le filigrane viendrait d'une autre version).
+#[test]
+fn a_rendered_copy_gets_the_prepared_content_and_is_undone() -> TestResult {
+    use organizer_core::policy::Rendered;
+    let sandbox = Sandbox::new()?;
+    let id = sandbox.write("Documents/Passeport.jpg", "photo du passeport")?;
+    let identity = FileIdentity::of(&fs::symlink_metadata(&id)?);
+    let stamped = Rendered::new(b"%PDF-1.4 filigrane".to_vec());
+    let approved = common::approve(
+        &sandbox.root,
+        &sandbox.rules,
+        vec![Action::Copy {
+            from: id.clone(),
+            to: sandbox.root.join("Dossier/01 - Pièce d'identité.pdf"),
+            identity: identity.clone(),
+            rendered: Some(stamped.clone()),
+        }],
+    );
+    let mut journal = sandbox.journal()?;
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let copy = sandbox.root.join("Dossier/01 - Pièce d'identité.pdf");
+    assert_eq!(fs::read(&copy)?, b"%PDF-1.4 filigrane");
+    assert_eq!(fs::read_to_string(&id)?, "photo du passeport");
+
+    let undone = undo_last(&mut journal, &sandbox.rules, &sandbox.trash)?;
+    assert_eq!(undone.trashed.len(), 1);
+    assert!(!copy.exists());
+
+    // Original changé après la préparation : refusé à l'exécution.
+    let approved = common::approve(
+        &sandbox.root,
+        &sandbox.rules,
+        vec![Action::Copy {
+            from: id.clone(),
+            to: sandbox.root.join("Dossier/01 - Pièce d'identité.pdf"),
+            identity,
+            rendered: Some(stamped),
+        }],
+    );
+    fs::write(&id, "autre photo, plus longue")?;
+    let report = execute(&mut journal, &sandbox.rules, &sandbox.trash, approved)?;
+    assert_eq!(report.failed.len(), 1);
+    assert!(!copy.exists());
     Ok(())
 }

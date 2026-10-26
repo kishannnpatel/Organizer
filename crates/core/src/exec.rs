@@ -260,19 +260,22 @@ pub fn execute(
                     Err(Failure::Journal(error)) => return Err(error.into()),
                 }
             }
-            Action::Copy { from, to, identity } => {
-                match batch.copy_file(trash, from, to, identity) {
-                    Ok(copy) => report.copied.push(Moved {
-                        from: from.clone(),
-                        to: copy,
-                    }),
-                    Err(Failure::File(error)) => report.failed.push(Failed {
-                        from: from.clone(),
-                        error,
-                    }),
-                    Err(Failure::Journal(error)) => return Err(error.into()),
-                }
-            }
+            Action::Copy {
+                from,
+                to,
+                identity,
+                rendered,
+            } => match batch.copy_file(trash, from, to, identity, rendered.as_ref()) {
+                Ok(copy) => report.copied.push(Moved {
+                    from: from.clone(),
+                    to: copy,
+                }),
+                Err(Failure::File(error)) => report.failed.push(Failed {
+                    from: from.clone(),
+                    error,
+                }),
+                Err(Failure::Journal(error)) => return Err(error.into()),
+            },
             Action::Archive { folder } => {
                 match batch.archive_one(trash, folder, approved_action.summary()) {
                     Ok((archive_path, summary, trashed)) => {
@@ -1143,6 +1146,7 @@ impl<'a> Batch<'a> {
         from: &Path,
         to: &Path,
         expected: &FileIdentity,
+        rendered: Option<&crate::policy::Rendered>,
     ) -> Result<PathBuf, Failure> {
         if from.to_str().is_none() || to.to_str().is_none() {
             return Err(MoveError::NotUtf8.into());
@@ -1205,19 +1209,31 @@ impl<'a> Batch<'a> {
                 identity: created,
             })?;
             crash_point("copy_created");
-            let written = fs::File::open(from)
-                .and_then(|mut source| std::io::copy(&mut source, &mut file))
-                .and_then(|_| file.sync_all())
-                .and_then(|()| crate::analysis::same_bytes(from, &candidate))
-                .and_then(|same| {
-                    if same {
-                        fs::symlink_metadata(&candidate).map(|meta| FileIdentity::of(&meta))
+            // Copie à l'identique, ou contenu préparé ; relue dans les deux cas.
+            let filled = match rendered {
+                None => fs::File::open(from)
+                    .and_then(|mut source| std::io::copy(&mut source, &mut file))
+                    .and_then(|_| file.sync_all())
+                    .and_then(|()| crate::analysis::same_bytes(from, &candidate)),
+                Some(content) => {
+                    use std::io::Write;
+                    file.write_all(&content.0)
+                        .and_then(|()| file.sync_all())
+                        .and_then(|()| fs::read(&candidate))
+                        .map(|written| *written == *content.0)
+                }
+            };
+            let written = filled.and_then(|same| {
+                if same {
+                    fs::symlink_metadata(&candidate).map(|meta| FileIdentity::of(&meta))
+                } else {
+                    Err(std::io::Error::other(if rendered.is_some() {
+                        "le fichier relu diffère du document préparé"
                     } else {
-                        Err(std::io::Error::other(
-                            "la copie relue diffère de l'original",
-                        ))
-                    }
-                });
+                        "la copie relue diffère de l'original"
+                    }))
+                }
+            });
             return match written {
                 Ok(identity) => {
                     self.journal.append(&Record::CopyVerified {

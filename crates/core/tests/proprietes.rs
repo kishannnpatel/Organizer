@@ -59,7 +59,7 @@ proptest! {
             .map(|(from, to)| Action::Move { from: join(from), to: join(to), identity: identity.clone() })
             .collect();
         actions.extend(trashes.iter().map(|p| Action::Trash { path: join(p), identity: None }));
-        actions.extend(copies.iter().map(|(from, to)| Action::Copy { from: join(from), to: join(to), identity: identity.clone() }));
+        actions.extend(copies.iter().map(|(from, to)| Action::Copy { from: join(from), to: join(to), identity: identity.clone(), rendered: None }));
         let origin = if from_mcp { Origin::Mcp } else { Origin::Ai };
         let consent = if validated { Consent::ValidatedTwice } else { Consent::None };
         let ctx = PolicyContext { rules: &rules, cloud: &NoCloud, config: PolicyConfig::default() };

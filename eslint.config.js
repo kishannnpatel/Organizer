@@ -16,4 +16,14 @@ export default ts.config(
     files: ["**/*.svelte", "**/*.svelte.ts"],
     languageOptions: { parserOptions: { parser: ts.parser } },
   },
+  {
+    // Scripts JavaScript for Automation (osascript) : pont ObjC (`ObjC`, `$`) ; une méthode
+    // sans argument s'appelle en lisant la propriété (`$.NSGraphicsContext.saveGraphicsState;`).
+    files: ["crates/os/src/*.js"],
+    languageOptions: { globals: { ObjC: "readonly", $: "readonly" } },
+    rules: {
+      "@typescript-eslint/no-unused-expressions": "off",
+      "@typescript-eslint/no-unused-vars": ["error", { varsIgnorePattern: "^run$" }],
+    },
+  },
 );

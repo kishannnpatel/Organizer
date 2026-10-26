@@ -256,6 +256,37 @@ describe("onglets", () => {
     expect(target.textContent).toContain("2,0 Ko mesurés");
   });
 
+  it("espace disque : la carte donne à chaque élément une case proportionnelle ; un dossier s'ouvre, un fichier se montre", async () => {
+    const home = {
+      path: "/Users/k",
+      parent: "/Users",
+      home: "/Users/k",
+      total: 4000,
+      complete: true,
+      entries: [
+        { name: "Movies", path: "/Users/k/Movies", bytes: 3000, files: 2, is_dir: true, hidden: false, complete: true, protected: false },
+        { name: "photo.jpg", path: "/Users/k/photo.jpg", bytes: 1000, files: 1, is_dir: false, hidden: false, complete: true, protected: false },
+        { name: "Library", path: "/Users/k/Library", bytes: 0, files: 0, is_dir: true, hidden: false, complete: true, protected: true },
+      ],
+    };
+    invoke.mockImplementation(async (command: string) => (command === "space" ? home : null));
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(DiskUsage, { target });
+    await settle();
+    const tiles = [...target.querySelectorAll<HTMLButtonElement>(".map .tile")];
+    // Une case par élément mesuré : la Bibliothèque protégée n'est pas mesurée, donc pas dessinée.
+    expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["Movies/ · 2,9 Ko", "photo.jpg · 1000 o"]);
+    const area = (b: HTMLButtonElement) => parseFloat(b.style.width) * parseFloat(b.style.height);
+    expect(area(tiles[0] as HTMLButtonElement) / area(tiles[1] as HTMLButtonElement)).toBeCloseTo(3, 5);
+    tiles[1]?.click();
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("reveal", { path: "/Users/k/photo.jpg" });
+    tiles[0]?.click();
+    await settle();
+    expect(invoke).toHaveBeenLastCalledWith("space", { path: "/Users/k/Movies" });
+  });
+
   it("recherche : dans les dossiers habituels par défaut ; erreur affichée si le cœur refuse", async () => {
     invoke.mockResolvedValueOnce({ root: "/Users/k", scope: ["Documents"], complete: true, rows: [{ path: "Documents/Facture EDF.pdf", detail: "pertinence 5" }] });
     const view = document.createElement("div");

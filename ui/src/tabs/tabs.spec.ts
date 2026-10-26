@@ -30,6 +30,7 @@ import OldDownloads from "./OldDownloads.svelte";
 import Backup from "./Backup.svelte";
 import CloudOffline from "./CloudOffline.svelte";
 import Disks from "./Disks.svelte";
+import Papers from "./Papers.svelte";
 import BuildKit from "./BuildKit.svelte";
 import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
@@ -641,6 +642,49 @@ describe("onglets", () => {
     await settle();
     expect(invoke).toHaveBeenCalledWith("disk_forget", { uuid: "U-ARCH" });
     expect(target.textContent).not.toContain("rapport.pdf");
+  });
+
+  it("mes papiers : première recherche faite d'office, expirée en tête, date corrigée à la main, rappel", async () => {
+    const passport = { path: "/k/Documents/passeport.jpg", shown: "Documents/passeport.jpg", kind: "Passeport", expires: "2020-01-10", found: "mrz", read: true };
+    const card = { path: "/k/Documents/CNI.pdf", shown: "Documents/CNI.pdf", kind: "Carte d'identité", expires: null, found: null, read: true };
+    let due = -1;
+    invoke.mockImplementation(async (command: string, args?: { path?: string; date?: string | null }) => {
+      if (command === "papers_status") return { at_unix: null, complete: true, papers: [] };
+      if (command === "papers_scan") return { at_unix: 1_792_972_800, complete: false, papers: [passport, card] };
+      if (command === "paper_set_date") return { at_unix: 1_792_972_800, complete: false, papers: [passport, { ...card, expires: args?.date, found: "typed" }] };
+      return null;
+    });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(Papers, { target, props: { onupdate: (n: number) => (due = n) } });
+    await settle();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("papers_scan", undefined);
+    expect(target.textContent).toContain("Expirée depuis le 10 janvier 2020");
+    expect(target.textContent).toContain("chiffres de contrôle vérifiés");
+    expect(target.textContent).toContain("Date d'expiration non lue");
+    expect(target.textContent).toContain("30 par recherche");
+    expect(due).toBe(1);
+
+    click(target, "Indiquer la date");
+    await settle();
+    const input = target.querySelector<HTMLInputElement>('input[type="date"]');
+    if (!input) throw new Error("champ de date introuvable");
+    input.value = "2099-05-04";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    click(target, "Enregistrer");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("paper_set_date", { path: "/k/Documents/CNI.pdf", date: "2099-05-04" });
+    expect(target.textContent).toContain("Expire le 4 mai 2099");
+    expect(target.textContent).toContain("saisie par toi");
+
+    const reminders = [...target.querySelectorAll("button")].filter((b) => b.textContent === "Rappel dans Calendrier");
+    expect(reminders).toHaveLength(2);
+    reminders[1]?.click();
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("paper_reminder", { path: "/k/Documents/CNI.pdf" });
+    expect(target.textContent).toContain("Rappel ouvert dans Calendrier");
   });
 
   it("santé : alerte quand un capteur dépasse le seuil, avec les applications gourmandes", async () => {

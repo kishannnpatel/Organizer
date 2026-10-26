@@ -34,6 +34,9 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
 - **Constituer un dossier** (dossier de location…) : les pièces demandées sont retrouvées sur
   le Mac, les manquantes signalées, et les documents choisis copiés dans un dossier prêt à
   envoyer sur le Bureau ; les originaux ne bougent pas.
+- **Mes papiers** : carte d'identité, passeport, titre de séjour, permis retrouvés sur le Mac,
+  avec leur date d'expiration lue sur place (reconnaissance de texte d'Apple, sans réseau) et
+  un rappel dans Calendrier quatre mois avant.
 - **Retrouver** : « Demander à l'IA », dans une bulle sur toutes les pages (⌘K) : où est un
   fichier, quel fichier contient une phrase ; « Reprendre mon travail » (les séances de
   travail des derniers jours, rouvertes d'un clic) ; l'historique « Où sont mes fichiers » ;

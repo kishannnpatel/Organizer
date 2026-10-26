@@ -16,6 +16,7 @@ pub mod identity;
 pub mod journal;
 pub mod kits;
 pub mod learn;
+pub mod papers;
 pub mod plan;
 pub mod policy;
 pub mod scan;

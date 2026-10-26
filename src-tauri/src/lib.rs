@@ -27,6 +27,7 @@ mod disks;
 mod fans;
 mod icloud;
 mod kits;
+mod papers;
 mod privacy;
 mod sha256;
 mod storage;
@@ -1758,6 +1759,10 @@ pub fn run() {
             disks::disk_catalog,
             disks::disk_forget,
             disks::disk_search,
+            papers::papers_status,
+            papers::papers_scan,
+            papers::paper_set_date,
+            papers::paper_reminder,
             kits::kit_find,
             kits::kit_build,
             privacy::privacy_overview,

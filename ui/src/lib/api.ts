@@ -326,6 +326,34 @@ export const diskForget = (uuid: string) => call<DisksStatus>("disk_forget", { u
 /** Cherche dans les catalogues de tous les disques, branchés ou non. */
 export const diskSearch = (query: string) => call<DiskHit[]>("disk_search", { query });
 
+/** Une pièce d'identité trouvée et sa date d'expiration. */
+export interface Paper {
+  path: string;
+  shown: string;
+  kind: string | null;
+  /** « 2031-03-12 » */
+  expires: string | null;
+  /** D'où vient la date : bande MRZ, mention, date la plus tardive, saisie. */
+  found: "mrz" | "label" | "latest" | "typed" | null;
+  /** Le document a été lu (sinon : à la prochaine recherche). */
+  read: boolean;
+}
+
+export interface Papers {
+  at_unix: number | null;
+  complete: boolean;
+  papers: Paper[];
+}
+
+/** Papiers trouvés lors de la dernière recherche. */
+export const papersStatus = () => call<Papers>("papers_status");
+/** Cherche les pièces d'identité et lit leur date d'expiration sur ce Mac. */
+export const papersScan = () => call<Papers>("papers_scan");
+/** Date d'expiration tapée à la main (`null` : l'effacer). */
+export const paperSetDate = (path: string, date: string | null) => call<Papers>("paper_set_date", { path, date });
+/** Ouvre dans Calendrier un rappel quatre mois avant l'expiration. */
+export const paperReminder = (path: string) => call<null>("paper_reminder", { path });
+
 /** Un emplacement connu des « Données système », mesuré si macOS le permet. */
 export interface SystemPlace {
   id: string;

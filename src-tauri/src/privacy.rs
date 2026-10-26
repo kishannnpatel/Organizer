@@ -61,6 +61,16 @@ fn overview(state: &AppState, store: &KeyStore) -> PrivacyDto {
         ),
         file_item(
             state,
+            "papiers.json",
+            "chemins de tes pièces d'identité, leur type et leur date d'expiration ; jamais leur contenu",
+        ),
+        file_item(
+            state,
+            crate::papers::REMINDER_FILE,
+            "le dernier rappel de renouvellement préparé pour Calendrier",
+        ),
+        file_item(
+            state,
             "disques.json",
             "noms, tailles et dates des fichiers des disques externes que tu as catalogués ; jamais leur contenu",
         ),
@@ -106,6 +116,7 @@ pub fn export_my_data(state: tauri::State<'_, AppState>, folder: String) -> Resu
         "apprentissage": object("apprentissage.json"),
         "assistant": object("assistant.json"),
         "disques": object("disques.json"),
+        "papiers": object("papiers.json"),
         "cle_claude": if state.key_store().load().ok().flatten().is_some() {
             "enregistrée sur cet ordinateur, volontairement non exportée"
         } else {
@@ -144,7 +155,7 @@ pub fn privacy_overview(state: tauri::State<'_, AppState>) -> PrivacyDto {
 }
 
 /// Efface tout ce que l'application garde : historique (l'annulation des rangements passés
-/// n'est plus possible, les fichiers ne bougent pas), rapports, règles, catalogue des disques,
+/// n'est plus possible, les fichiers ne bougent pas), rapports, règles, catalogue des disques, papiers,
 /// réglages de l'IA et clé.
 #[tauri::command(async)]
 pub fn erase_my_data(state: tauri::State<'_, AppState>) -> Result<PrivacyDto, String> {
@@ -169,7 +180,13 @@ fn erase(state: &AppState, store: &KeyStore) -> Result<PrivacyDto, String> {
         exec::forget_history(journal).map_err(|e| e.to_string())?;
     }
     // Fichiers vidés, jamais supprimés (THREATS F7) ; un fichier absent reste absent.
-    for file in ["rapports.jsonl", "apprentissage.json", "disques.json"] {
+    for file in [
+        "rapports.jsonl",
+        "apprentissage.json",
+        "disques.json",
+        "papiers.json",
+        crate::papers::REMINDER_FILE,
+    ] {
         let path = state.data_dir.join(file);
         if path.exists() {
             std::fs::write(&path, "").map_err(|e| format!("{file} : {e}"))?;
@@ -223,6 +240,7 @@ mod tests {
             "rapports.jsonl",
             "assistant.json",
             "disques.json",
+            "papiers.json",
         ] {
             std::fs::write(state.data_dir.join(file), "{\"des\": \"données\"}")?;
         }
@@ -235,6 +253,7 @@ mod tests {
             "rapports.jsonl",
             "assistant.json",
             "disques.json",
+            "papiers.json",
         ] {
             assert_eq!(
                 std::fs::read_to_string(state.data_dir.join(file))?,

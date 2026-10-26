@@ -10,6 +10,7 @@
     apply,
     createDemo,
     macGlance,
+    papersStatus,
     pickFolder,
     preview,
     reveal,
@@ -26,6 +27,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
   import { undoneSummary } from "./lib/outcome";
+  import { dueCount } from "./lib/papers";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
   import Backup from "./tabs/Backup.svelte";
   import BuildKit from "./tabs/BuildKit.svelte";
@@ -34,6 +36,7 @@
   import Assistant from "./tabs/Assistant.svelte";
   import DiskUsage from "./tabs/DiskUsage.svelte";
   import Disks from "./tabs/Disks.svelte";
+  import Papers from "./tabs/Papers.svelte";
   import EmptyFolders from "./tabs/EmptyFolders.svelte";
   import Logo from "./lib/Logo.svelte";
   import { loadPlaces } from "./lib/places.svelte";
@@ -68,6 +71,7 @@
     | "sauvegardes"
     | "icloud"
     | "disques"
+    | "papiers"
     | "apparence"
     | "confidentialite"
     | "mac";
@@ -75,6 +79,7 @@
   /** Chaque page : titre, phrase qui dit à quoi elle sert, et si elle travaille sur le dossier choisi. */
   const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
     ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
+    papiers: { title: "Mes papiers", lead: "Carte d'identité, passeport, titre de séjour, permis de conduire : retrouvés sur ton Mac, avec leur date d'expiration, pour ne pas découvrir trop tard qu'ils sont périmés.", folder: false },
     constituer: { title: "Constituer un dossier", lead: "Les pièces d'une démarche (dossier de location…) retrouvées sur ton Mac, puis copiées dans un dossier prêt à envoyer. Tes fichiers ne bougent pas.", folder: false },
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
     travail: { title: "Reprendre mon travail", lead: "Ce sur quoi tu as travaillé ces derniers jours, séance par séance. Un clic rouvre tous les documents d'une séance.", folder: false },
@@ -98,7 +103,7 @@
 
   /** Menu des fichiers, rangé par intention. */
   const MENU: { label: string; pages: [PageId, string][] }[] = [
-    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"]] },
+    { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"], ["constituer", "Constituer un dossier"], ["papiers", "Mes papiers"]] },
     { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Sauvegarde", pages: [["sauvegardes", "Ce que tu perdrais"], ["icloud", "iCloud sur ce Mac"], ["disques", "Mes disques"]] },
@@ -153,6 +158,13 @@
   }
 
   loadPlaces();
+
+  // Papiers expirés ou qui expirent dans moins de six mois : un nombre à côté de « Mes
+  // papiers », d'après la dernière recherche (rien n'est relu au démarrage).
+  let papersDue = $state(0);
+  papersStatus().then((r) => {
+    if (r.ok && r.value) papersDue = dueCount(r.value.papers);
+  });
 
   startup().then((result) => {
     if (result.ok) boot = result.value;
@@ -326,7 +338,9 @@
         <ul>
           {#each section.pages as [id, label] (id)}
             <li>
-              <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}>{t(label)}</button>
+              <button class:active={tab === id} onclick={() => (tab = id)} aria-current={tab === id ? "page" : undefined}
+                >{t(label)}{#if id === "papiers" && papersDue > 0}<span class="due" title={t("{n} à renouveler", { n: pl(papersDue, "papier") })}>{papersDue}</span>{/if}</button
+              >
             </li>
           {/each}
         </ul>
@@ -424,6 +438,8 @@
         <CloudOffline />
       {:else if tab === "disques"}
         <Disks />
+      {:else if tab === "papiers"}
+        <Papers onupdate={(n) => (papersDue = n)} />
       {:else if tab === "regles"}
         <Rules />
       {:else if tab === "bilan"}
@@ -742,6 +758,18 @@
   .side button:hover {
     color: var(--color-ink);
     background: var(--color-paper-2);
+  }
+  .side .due {
+    display: inline-block;
+    margin-left: 0.4rem;
+    min-width: 1.1rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--color-danger);
+    color: var(--color-paper);
+    font-size: 0.6875rem;
+    line-height: 1.1rem;
+    text-align: center;
   }
   .side button.active {
     color: var(--color-ink);

@@ -11,11 +11,15 @@ sysinfo = "=0.39.6"
 starship-battery = "=0.12.0"
 serde_json = "=1.0.151"
 ureq = "=3.4.2"
+# Dossier temporaire privé pour l'image préparée avant la reconnaissance de texte.
+tempfile = "=3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "=3.6.3", features = ["apple-native"] }
 objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSArray", "NSData", "NSDictionary", "NSEnumerator"] }
+# Reconnaissance de texte locale (Mes papiers) : le framework Vision du Mac, sans réseau.
+objc2-vision = { version = "=0.3.2", default-features = false, features = ["std", "VNRequestHandler", "VNRecognizeTextRequest", "VNRequest", "VNObservation", "VNTypes"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "=3.6.3", features = ["windows-native"] }

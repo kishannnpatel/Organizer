@@ -178,6 +178,26 @@ export interface OldDownloadRow {
 /** Ce qui traîne dans les téléchargements sans avoir servi depuis `months` mois. */
 export const oldDownloads = (months: number) => call<Found<OldDownloadRow>>("old_downloads", { months });
 
+/** Un fichier d'une séance de travail. */
+export interface SessionFile {
+  /** Chemin complet. */
+  path: string;
+  /** Chemin depuis le dossier personnel. */
+  shown: string;
+  /** Date de modification, en secondes depuis 1970. */
+  modified: number;
+}
+
+/** Une séance de travail : des fichiers modifiés à la suite, sans longue pause. */
+export interface WorkSession {
+  start: number;
+  end: number;
+  files: SessionFile[];
+}
+
+/** Séances de travail des `days` derniers jours. */
+export const workSessions = (days: number) => call<Found<WorkSession>>("work_sessions", { days });
+
 /** Dossier vide (chemin relatif au dossier choisi). */
 export interface EmptyRow {
   path: string;

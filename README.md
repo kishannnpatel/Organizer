@@ -31,8 +31,10 @@ Vidéo de démo : [captures/demo.mp4](captures/demo.mp4). Déroulé d'une démo 
 
 - **Ranger** un dossier (aperçu avant → après, raison de chaque déplacement, rapport final,
   annulation) et surveiller les **nouveaux fichiers**.
-- **Retrouver** : « Demander à l'IA » (où est un fichier, quel fichier contient une phrase),
-  l'historique « Où sont mes fichiers », la recherche par mots et par sens.
+- **Retrouver** : « Demander à l'IA », dans une bulle sur toutes les pages (⌘K) : où est un
+  fichier, quel fichier contient une phrase ; « Reprendre mon travail » (les séances de
+  travail des derniers jours, rouvertes d'un clic) ; l'historique « Où sont mes fichiers » ;
+  la recherche par mots et par sens.
 - **Faire le ménage**, avec des suggestions trouvées toutes seules : doublons et versions
   d'un même fichier (« devis (1).pdf »), vieux
   téléchargements (installeurs, archives, téléchargements inachevés), dossiers oubliés,

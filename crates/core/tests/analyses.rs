@@ -160,6 +160,63 @@ fn versions_of_a_file_are_grouped_and_the_newest_is_kept() -> TestResult {
     Ok(())
 }
 
+/// Écrit un fichier modifié à `at` (accès compris).
+fn file_at(path: &Path, at: SystemTime) -> std::io::Result<()> {
+    fs::write(path, "x")?;
+    fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_times(fs::FileTimes::new().set_accessed(at).set_modified(at))
+}
+
+// Reprendre mon travail : les fichiers modifiés à la suite forment une séance ; une pause plus
+// longue que l'écart en ouvre une autre ; avant la période, caché ou dans le futur : ignoré.
+#[test]
+fn work_sessions_group_files_modified_one_after_the_other() -> TestResult {
+    use organizer_core::analysis::work_sessions;
+    let dir = tempfile::Builder::new()
+        .prefix("organizer-test-")
+        .tempdir()?;
+    let home = dir.path().canonicalize()?;
+    let docs = home.join("Documents");
+    fs::create_dir_all(docs.join("Stage"))?;
+    let now = SystemTime::now();
+    let minutes = |m: u64| now - Duration::from_secs(m * 60);
+    // Séance d'hier : 3 fichiers en 40 minutes.
+    file_at(&docs.join("Stage/rapport.docx"), minutes(24 * 60))?;
+    file_at(&docs.join("Stage/annexes.pdf"), minutes(24 * 60 - 20))?;
+    file_at(&docs.join("budget.xlsx"), minutes(24 * 60 - 40))?;
+    // Séance de ce matin, 3 h plus tard que la précédente au moins.
+    file_at(&docs.join("cours.md"), minutes(120))?;
+    // Ignorés : trop vieux, caché, dans le futur.
+    file_at(&docs.join("vieux.txt"), minutes(30 * 24 * 60))?;
+    file_at(&docs.join(".brouillon"), minutes(100))?;
+    file_at(&docs.join("futur.txt"), now + Duration::from_secs(3600))?;
+    let rules = rules_for(&home)?;
+
+    let (sessions, complete) = work_sessions(
+        &[docs],
+        &rules,
+        now - Duration::from_secs(14 * 86_400),
+        now,
+        Duration::from_secs(45 * 60),
+        None,
+    );
+
+    assert!(complete);
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(
+        names(sessions[0].files.iter().map(|(p, _)| p.clone())),
+        vec!["cours.md"]
+    );
+    assert_eq!(
+        names(sessions[1].files.iter().map(|(p, _)| p.clone())),
+        vec!["budget.xlsx", "annexes.pdf", "rapport.docx"]
+    );
+    assert!(sessions[1].start < sessions[1].end);
+    Ok(())
+}
+
 // Scenario: Un vieux dossier encore utilisé n'est pas oublié
 #[test]
 fn a_folder_used_recently_is_not_forgotten() -> TestResult {

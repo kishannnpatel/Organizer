@@ -43,10 +43,12 @@
   import Summary from "./tabs/Summary.svelte";
   import Search from "./tabs/Search.svelte";
   import Sensitive from "./tabs/Sensitive.svelte";
+  import WorkSessions from "./tabs/WorkSessions.svelte";
 
   type PageId =
     | "ranger"
     | "nouveaux"
+    | "travail"
     | "historique"
     | "recherche"
     | "doublons"
@@ -65,6 +67,7 @@
   const PAGES: Record<PageId, { title: string; lead: string; folder: boolean }> = {
     ranger: { title: "Ranger un dossier", lead: "Tu vois où chaque fichier irait, tu décoches ce que tu veux garder, tu appliques. Tout s'annule.", folder: true },
     nouveaux: { title: "Nouveaux fichiers", lead: "Organizer surveille le dossier et te propose de ranger chaque fichier qui arrive.", folder: true },
+    travail: { title: "Reprendre mon travail", lead: "Ce sur quoi tu as travaillé ces derniers jours, séance par séance. Un clic rouvre tous les documents d'une séance.", folder: false },
     historique: { title: "Où sont mes fichiers", lead: "La place actuelle de tout ce qu'Organizer a rangé, archivé, mis à la corbeille ou laissé en place.", folder: false },
     recherche: { title: "Recherche", lead: "Par mots et par sens, dans les noms des fichiers de tes dossiers habituels ou d'un dossier choisi.", folder: false },
     doublons: { title: "Doublons", lead: "Les fichiers en double dans tes dossiers, trouvés tout seuls : on garde le plus ancien, les copies vont à la corbeille.", folder: false },
@@ -83,7 +86,7 @@
   /** Menu des fichiers, rangé par intention. */
   const MENU: { label: string; pages: [PageId, string][] }[] = [
     { label: "Ranger", pages: [["ranger", "Ranger un dossier"], ["nouveaux", "Nouveaux fichiers"]] },
-    { label: "Retrouver", pages: [["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
+    { label: "Retrouver", pages: [["travail", "Reprendre mon travail"], ["historique", "Où sont mes fichiers"], ["recherche", "Recherche"]] },
     { label: "Faire le ménage", pages: [["doublons", "Doublons"], ["telechargements", "Vieux téléchargements"], ["oublies", "Dossiers oubliés"], ["vides", "Dossiers vides"], ["sensibles", "Documents sensibles"], ["disque", "Espace disque"]] },
     { label: "Réglages", pages: [["apparence", "Apparence"], ["regles", "Règles et apprentissage"], ["bilan", "Bilan"], ["confidentialite", "Confidentialité"]] },
   ];
@@ -377,7 +380,9 @@
         <p class="notice danger" role="alert">{tb(error)}</p>
       {/if}
 
-      {#if tab === "historique"}
+      {#if tab === "travail"}
+        <WorkSessions />
+      {:else if tab === "historique"}
         <HistoryTab />
       {:else if tab === "mac"}
         <MacControl />

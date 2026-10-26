@@ -27,6 +27,7 @@ import Forgotten from "./Forgotten.svelte";
 import HealthTab from "./HealthTab.svelte";
 import NewFiles from "./NewFiles.svelte";
 import OldDownloads from "./OldDownloads.svelte";
+import WorkSessions from "./WorkSessions.svelte";
 import Rules from "./Rules.svelte";
 import Search from "./Search.svelte";
 import Sensitive from "./Sensitive.svelte";
@@ -281,6 +282,41 @@ describe("onglets", () => {
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await settle();
     expect(invoke).toHaveBeenLastCalledWith("old_downloads", { months: 12 });
+  });
+
+  it("reprendre mon travail : séances par jour ; « Tout rouvrir » ouvre chaque document, avec confirmation au-delà de 8", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const file = (name: string, at: number) => ({ path: `/Users/k/Documents/Stage/${name}`, shown: `Documents/Stage/${name}`, modified: at });
+    const big = Array.from({ length: 9 }, (_, i) => file(`note-${i}.md`, now - 3 * 86_400 + i * 60));
+    invoke.mockImplementation(async (command: string) =>
+      command === "work_sessions"
+        ? {
+            root: "/Users/k",
+            scope: ["Documents"],
+            complete: true,
+            rows: [
+              { start: now - 3600, end: now - 1800, files: [file("rapport.docx", now - 1800), file("annexes.pdf", now - 3600)] },
+              { start: now - 3 * 86_400, end: now - 3 * 86_400 + 480, files: big },
+            ],
+          }
+        : null,
+    );
+    const view = await render(WorkSessions as never);
+    expect(invoke).toHaveBeenCalledWith("work_sessions", { days: 14 });
+    expect(view.textContent).toContain("Aujourd'hui");
+    expect(view.textContent).toContain("2 fichiers · Documents/Stage");
+    expect(view.textContent).toContain("3 autres fichiers");
+    click(view, "Tout rouvrir (2)");
+    await settle();
+    expect(invoke).toHaveBeenCalledWith("open_path", { path: "/Users/k/Documents/Stage/rapport.docx" });
+    expect(invoke).toHaveBeenCalledWith("open_path", { path: "/Users/k/Documents/Stage/annexes.pdf" });
+    click(view, "Tout rouvrir (9)");
+    await settle();
+    expect(invoke.mock.calls.filter(([c]) => c === "open_path")).toHaveLength(2);
+    click(view, "Oui, tout rouvrir");
+    for (let i = 0; i < 4; i += 1) await settle();
+    expect(invoke.mock.calls.filter(([c]) => c === "open_path")).toHaveLength(11);
+    expect(view.textContent).toContain("Séance rouverte");
   });
 
   it("documents sensibles : RIB et autres trouvés seuls, mis à l'abri dans Documents", async () => {

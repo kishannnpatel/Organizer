@@ -782,6 +782,82 @@ fn find_old_downloads(
     })
 }
 
+/// Un fichier d'une séance de travail.
+#[derive(Debug, Serialize)]
+struct SessionFile {
+    /// Chemin complet (pour l'ouvrir).
+    path: String,
+    /// Chemin depuis le dossier personnel (pour l'afficher).
+    shown: String,
+    /// Date de modification (secondes depuis 1970) : l'interface l'affiche à l'heure locale.
+    modified: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct SessionDto {
+    start: u64,
+    end: u64,
+    files: Vec<SessionFile>,
+}
+
+fn unix(time: std::time::SystemTime) -> u64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Reprendre mon travail : les séances de travail des `days` derniers jours, d'après les
+/// dates de modification des fichiers des dossiers habituels. Lecture seule.
+#[tauri::command(async)]
+fn work_sessions(
+    state: tauri::State<'_, AppState>,
+    days: u32,
+) -> Result<Found<SessionDto>, String> {
+    find_work_sessions(&state, days, std::time::SystemTime::now())
+}
+
+fn find_work_sessions(
+    state: &AppState,
+    days: u32,
+    now: std::time::SystemTime,
+) -> Result<Found<SessionDto>, String> {
+    if !(1..=90).contains(&days) {
+        return Err("La période doit être comprise entre 1 et 90 jours.".into());
+    }
+    let (home, roots) = scope(state, None)?;
+    let rules = state.rules()?;
+    let since = now - std::time::Duration::from_secs(u64::from(days) * 86_400);
+    let (sessions, complete) = analysis::work_sessions(
+        &roots,
+        &rules,
+        since,
+        now,
+        // Une pause de plus de 45 minutes ouvre une nouvelle séance.
+        std::time::Duration::from_secs(45 * 60),
+        Some(std::time::Instant::now() + SUGGESTION_BUDGET),
+    );
+    Ok(Found {
+        root: home.to_string_lossy().into_owned(),
+        scope: scope_names(&home, &roots),
+        complete,
+        rows: sessions
+            .into_iter()
+            .map(|s| SessionDto {
+                start: unix(s.start),
+                end: unix(s.end),
+                files: s
+                    .files
+                    .into_iter()
+                    .map(|(path, modified)| SessionFile {
+                        shown: relative(&home, &path),
+                        path: path.to_string_lossy().into_owned(),
+                        modified: unix(modified),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    })
+}
+
 #[derive(Debug, Serialize)]
 struct EmptyRow {
     path: String,
@@ -1600,6 +1676,7 @@ pub fn run() {
             create_demo,
             forgotten,
             old_downloads,
+            work_sessions,
             empty_folders,
             duplicates,
             versions,
@@ -1828,6 +1905,26 @@ mod tests {
         assert_eq!(found.rows[0].older.len(), 1);
         assert_eq!(found.rows[0].older[0].path, "Downloads/devis.pdf");
         assert!(found.rows[0].older[0].refused.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn work_sessions_are_found_in_the_usual_folders() -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, home) = temp_home()?;
+        std::fs::create_dir(home.join("Documents"))?;
+        std::fs::write(home.join("Documents/rapport.docx"), "x")?;
+        std::fs::write(home.join("Documents/annexes.pdf"), "x")?;
+        let state = test_state(&home)?;
+        let found = find_work_sessions(&state, 14, std::time::SystemTime::now())?;
+        assert_eq!(found.rows.len(), 1);
+        assert_eq!(found.rows[0].files.len(), 2);
+        assert!(
+            found.rows[0]
+                .files
+                .iter()
+                .all(|f| f.shown.starts_with("Documents/"))
+        );
+        assert!(find_work_sessions(&state, 0, std::time::SystemTime::now()).is_err());
         Ok(())
     }
 

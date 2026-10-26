@@ -519,6 +519,75 @@ pub fn versions_in(
     (groups, complete)
 }
 
+/// Une séance de travail : des fichiers modifiés les uns à la suite des autres, sans pause
+/// plus longue que l'écart choisi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkSession {
+    pub start: SystemTime,
+    pub end: SystemTime,
+    /// Du plus récemment modifié au plus ancien.
+    pub files: Vec<(PathBuf, SystemTime)>,
+}
+
+/// Séances de travail retrouvées d'après les dates de modification des fichiers des dossiers
+/// donnés, depuis `since` : deux modifications séparées de plus de `gap` ouvrent une nouvelle
+/// séance. La plus récente d'abord. Lecture seule ; ni fichier caché ni zone interdite. Une
+/// date de modification dans le futur est ignorée. `true` si la recherche est allée au bout.
+pub fn work_sessions(
+    roots: &[PathBuf],
+    rules: &ForbiddenRules,
+    since: SystemTime,
+    now: SystemTime,
+    gap: Duration,
+    deadline: Option<std::time::Instant>,
+) -> (Vec<WorkSession>, bool) {
+    let mut touched: Vec<(PathBuf, SystemTime)> = Vec::new();
+    let mut complete = true;
+    for root in roots {
+        let Ok(report) = scan(root, rules, Depth::Recursive) else {
+            continue;
+        };
+        for file in report.files {
+            if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+                complete = false;
+                break;
+            }
+            if let Ok(modified) = fs::metadata(&file.path).and_then(|m| m.modified())
+                && modified >= since
+                && modified <= now
+            {
+                touched.push((file.path, modified));
+            }
+        }
+    }
+    touched.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    touched.dedup_by(|a, b| a.0 == b.0);
+    let mut sessions: Vec<WorkSession> = Vec::new();
+    for (path, modified) in touched {
+        match sessions.last_mut() {
+            Some(session)
+                if modified
+                    .duration_since(session.end)
+                    .unwrap_or(Duration::ZERO)
+                    <= gap =>
+            {
+                session.end = modified;
+                session.files.push((path, modified));
+            }
+            _ => sessions.push(WorkSession {
+                start: modified,
+                end: modified,
+                files: vec![(path, modified)],
+            }),
+        }
+    }
+    for session in &mut sessions {
+        session.files.reverse();
+    }
+    sessions.reverse();
+    (sessions, complete)
+}
+
 /// Ce qui rend un document sensible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sensitive {

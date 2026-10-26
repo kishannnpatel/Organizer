@@ -2,6 +2,7 @@
   /* Bilan d'une action de ménage, avec l'annulation à portée de main (sans changer de page). */
   import { undo, type ActResult, type Outcome } from "../lib/api";
   import { pl, t, tb } from "../lib/i18n.svelte";
+  import { undoneSummary } from "../lib/outcome";
 
   let { result, onconfirm, onundone }: { result: ActResult; onconfirm?: () => void; onundone?: () => void } = $props();
   // L'annulation et son erreur valent pour le résultat affiché à ce moment-là : une nouvelle
@@ -41,7 +42,7 @@
   {/if}
   {#if result.done.length > 0}
     {#if undone}
-      <p class="small ok">{t(undone.moved.length === 1 ? "Annulé : {n} à sa place." : "Annulé : {n} à leur place.", { n: pl(undone.moved.length, "élément revenu", "éléments revenus") })}</p>
+      <p class="small ok">{t("Annulé : {d}.", { d: undoneSummary(undone.moved.length, undone.removed?.length ?? 0) })}</p>
     {:else}
       <div class="row">
         <button class="ghost" onclick={cancel} disabled={busy}>{busy ? t("Annulation…") : t("Annuler")}</button>

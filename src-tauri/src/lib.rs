@@ -73,6 +73,8 @@ struct ResultDto {
     /// Laissés à leur place, avec la raison (applications, dépôts git, décochés…).
     left: Vec<Item>,
     kept_dirs: Vec<String>,
+    /// Mis à la corbeille par une annulation : copies et archives que le lot avait créées.
+    removed: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -211,6 +213,11 @@ fn result_dto(root: &Path, report: &BatchReport, refused: Vec<Item>, left: Vec<I
             .collect(),
         refused,
         kept_dirs: report.kept_dirs.iter().map(|d| relative(root, d)).collect(),
+        removed: report
+            .trashed
+            .iter()
+            .map(|t| relative(root, &t.original))
+            .collect(),
     }
 }
 
@@ -1929,6 +1936,33 @@ mod tests {
         );
         assert!(find_work_sessions(&state, 0, std::time::SystemTime::now()).is_err());
         Ok(())
+    }
+
+    // Bug : annuler un dossier constitué affichait « 0 éléments revenus à leur place » ; les
+    // copies retirées (mises à la corbeille par l'annulation) n'étaient pas rapportées.
+    #[test]
+    fn an_undo_reports_what_it_put_in_the_trash() {
+        let report = BatchReport {
+            batch: 2,
+            moved: Vec::new(),
+            failed: Vec::new(),
+            kept_dirs: Vec::new(),
+            trashed: vec![organizer_core::trash::TrashedItem {
+                original: PathBuf::from("/k/Desktop/Dossier de location - 2026-10-26/01 - RIB.pdf"),
+                in_trash: None,
+                os_id: None,
+                identity: None,
+                at_unix: 0,
+            }],
+            archives: Vec::new(),
+            copied: Vec::new(),
+        };
+        let dto = result_dto(Path::new(""), &report, Vec::new(), Vec::new());
+        assert!(dto.moved.is_empty());
+        assert_eq!(
+            dto.removed,
+            vec!["/k/Desktop/Dossier de location - 2026-10-26/01 - RIB.pdf".to_owned()]
+        );
     }
 
     #[test]

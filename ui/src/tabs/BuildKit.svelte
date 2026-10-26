@@ -26,8 +26,9 @@
   const chosen = (piece: KitPiece) => piece.candidates.filter((c) => picked.has(key(piece, c.path)));
   const total = $derived(found ? found.pieces.reduce((s, p) => s + chosen(p).length, 0) : 0);
   const missing = $derived(found ? found.pieces.filter((p) => p.candidates.length === 0).length : 0);
-  /** Une pièce est prête quand on a joint tout ce que l'on a trouvé, jusqu'au nombre demandé. */
-  const ready = $derived(found ? found.pieces.filter((p) => p.candidates.length > 0 && chosen(p).length >= Math.min(p.wanted, p.candidates.length)).length : 0);
+  /** Complète : autant de documents joints que la pièce en demande. */
+  const complete = $derived(found ? found.pieces.filter((p) => chosen(p).length >= p.wanted).length : 0);
+  const partial = $derived(found ? found.pieces.length - complete - missing : 0);
 
   async function load(id = kit) {
     kit = id;
@@ -75,7 +76,7 @@
     if (piece.candidates.length === 0) return t("introuvable");
     if (n === 0) return t("non jointe");
     if (n < piece.wanted) return t("{n} sur {w}", { n, w: piece.wanted });
-    return t("prête");
+    return t("complète");
   }
 </script>
 
@@ -101,7 +102,7 @@
 
   {#if found}
     <h3>
-      {t("{r} sur {n} prêtes", { r: pl(ready, "pièce"), n: found.pieces.length })}{missing > 0 ? ` · ${pl(missing, "introuvable", "introuvables")}` : ""}
+      {t("{r} sur {n} complètes", { r: pl(complete, "pièce"), n: found.pieces.length })}{partial > 0 ? ` · ${t("{n} à compléter", { n: partial })}` : ""}{missing > 0 ? ` · ${pl(missing, "introuvable", "introuvables")}` : ""}
     </h3>
     <ol class="pieces">
       {#each found.pieces as piece, i (piece.id)}

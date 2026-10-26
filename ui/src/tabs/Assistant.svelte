@@ -68,9 +68,11 @@
 
   const claudeReady = $derived(!!settings?.key_hint && !!settings?.consent);
 
-  async function scrollDown() {
+  /** Fait défiler le fil jusqu'à la question `id` : la réponse se lit depuis son début. */
+  async function showTurn(id: number) {
     await tick();
-    thread?.scrollTo?.({ top: thread.scrollHeight });
+    const asked = thread?.querySelector<HTMLElement>(`[data-turn="${id}"]`);
+    if (thread && asked) thread.scrollTop = Math.max(0, asked.offsetTop - 12);
   }
 
   async function run(text = question) {
@@ -80,11 +82,11 @@
     turns = [...turns, turn];
     question = "";
     busy = true;
-    scrollDown();
+    showTurn(turn.id);
     const r = await ask(root, asked);
     busy = false;
     turns = turns.map((x) => (x.id === turn.id ? { ...x, answer: r.ok ? r.value : null, error: r.ok ? "" : r.error } : x));
-    await scrollDown();
+    await showTurn(turn.id);
     field?.focus();
   }
 
@@ -124,7 +126,7 @@
       </div>
     {/if}
     {#each turns as turn (turn.id)}
-      <p class="asked">{turn.question}</p>
+      <p class="asked" data-turn={turn.id}>{turn.question}</p>
       {#if turn.error}
         <p class="notice" role="alert">{tb(turn.error)}</p>
       {:else if turn.answer}
@@ -162,7 +164,7 @@
         class="path"
         type="search"
         bind:this={field}
-        placeholder={t("Où est… ? Quel fichier contient « … » ?")}
+        placeholder={t("Pose ta question")}
         bind:value={question}
         onkeydown={(e) => e.key === "Enter" && run()}
         aria-label={t("Question à l'assistant")}
@@ -223,6 +225,7 @@
     min-height: 0;
   }
   .thread {
+    position: relative;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

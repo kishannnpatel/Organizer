@@ -43,6 +43,8 @@ export interface Outcome {
   /** Laissés à leur place, avec la raison (applications, dépôts git, décochés…). */
   left: Item[];
   kept_dirs: string[];
+  /** Mis à la corbeille par une annulation : copies et archives que l'action avait créées. */
+  removed?: string[];
 }
 
 /** État au démarrage : reprise éventuelle d'un rangement interrompu. */

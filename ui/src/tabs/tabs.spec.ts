@@ -353,12 +353,12 @@ describe("onglets", () => {
     const view = await render(BuildKit as never);
     expect(invoke).toHaveBeenCalledWith("kit_find", { kit: "location" });
     expect(view.textContent).toContain("décret n° 2015-1437");
-    expect(view.textContent).toContain("2 pièces sur 3 prêtes · 1 introuvable");
+    expect(view.textContent).toContain("1 pièce sur 3 complètes · 1 à compléter · 1 introuvable");
     expect(view.textContent).toContain("Introuvable sur ce Mac");
     // Les deux bulletins trouvés sont joints d'office (il en faut 3, on prend tout ce qu'il y a).
     view.querySelector<HTMLInputElement>('input[aria-label="Joindre Downloads/Fiche de paie août.pdf"]')?.click();
     await settle();
-    expect(view.textContent).toContain("1 pièce sur 3 prêtes");
+    expect(view.textContent).toContain("1 pièce sur 3 complètes · 1 à compléter");
     click(view, "Créer le dossier sur le Bureau (2)");
     await settle();
     expect(invoke).toHaveBeenCalledWith("kit_build", {
@@ -823,6 +823,17 @@ describe("onglets", () => {
     await trashAll();
     expect(target.textContent).not.toContain("Annulé");
     expect([...target.querySelectorAll("button")].some((b) => b.textContent === "Annuler")).toBe(true);
+  });
+
+  it("annuler un dossier constitué dit combien de copies sont parties à la corbeille", async () => {
+    invoke.mockResolvedValue({ root: "", moved: [], failed: [], refused: [], left: [], kept_dirs: [], removed: ["/k/Desktop/D/01 - RIB.pdf", "/k/Desktop/D/02 - Avis.pdf"] });
+    const target = document.createElement("div");
+    document.body.append(target);
+    app = mount(ActOutcome, { target, props: { result: DONE } });
+    await settle();
+    click(target, "Annuler");
+    await settle();
+    expect(target.textContent).toContain("Annulé : 2 fichiers créés mis à la corbeille.");
   });
 
   it("corbeille à la main : un dossier choisi, une confirmation, puis la corbeille (annulable)", async () => {

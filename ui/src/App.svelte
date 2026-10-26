@@ -25,6 +25,7 @@
   } from "./lib/api";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { formatSize, groupBy } from "./lib/format";
+  import { undoneSummary } from "./lib/outcome";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
   import BuildKit from "./tabs/BuildKit.svelte";
   import PrivacyTab from "./tabs/PrivacyTab.svelte";
@@ -512,7 +513,7 @@
       <h2>
         {outcome.kind === "apply"
           ? pl(outcome.data.moved.length, "fichier rangé", "fichiers rangés")
-          : t(outcome.data.moved.length === 1 ? "{n} à sa place" : "{n} à leur place", { n: pl(outcome.data.moved.length, "élément revenu", "éléments revenus") })}
+          : undoneSummary(outcome.data.moved.length, outcome.data.removed?.length ?? 0)}
       </h2>
       {#if outcome.data.failed.length + outcome.data.refused.length > 0}
         <ul class="failures">

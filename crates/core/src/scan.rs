@@ -87,8 +87,31 @@ impl fmt::Display for ScanError {
 
 impl std::error::Error for ScanError {}
 
+/// Profondeur à laquelle le parcours se partage entre plusieurs fils : chaque dossier de ce
+/// niveau est parcouru par un fil (`parallel`), puis tout est remis dans l'ordre.
+const SPLIT_DEPTH: usize = 2;
+
 /// Inventorie `root` sans rien modifier.
 pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanReport, ScanError> {
+    scan_with(root, rules, depth, true)
+}
+
+/// Le même inventaire, parcouru par un seul fil (référence des tests du parcours parallèle).
+#[doc(hidden)]
+pub fn scan_one_thread(
+    root: &Path,
+    rules: &ForbiddenRules,
+    depth: Depth,
+) -> Result<ScanReport, ScanError> {
+    scan_with(root, rules, depth, false)
+}
+
+fn scan_with(
+    root: &Path,
+    rules: &ForbiddenRules,
+    depth: Depth,
+    parallel: bool,
+) -> Result<ScanReport, ScanError> {
     let root = root
         .canonicalize()
         .map_err(|error| ScanError::RootUnreadable {
@@ -109,20 +132,90 @@ pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanRep
         Depth::TopLevel => 1,
         Depth::Recursive => usize::MAX,
     };
-    let mut walker = WalkDir::new(&root)
+    // Le partage suppose de savoir sur quel volume est un dossier (Unix) ; ailleurs, un fil.
+    let split = (parallel && depth == Depth::Recursive && cfg!(unix)).then_some(SPLIT_DEPTH);
+    let mut subtrees = Vec::new();
+    walk(
+        walker(&root, max_depth),
+        &root,
+        rules,
+        &mut report,
+        split,
+        &mut subtrees,
+    );
+    if subtrees.is_empty() {
+        return Ok(report);
+    }
+    let volume = device(&root);
+    let stop = crate::parallel::Stop::default();
+    let (parts, _) = crate::parallel::map(&subtrees, stop, |dir| {
+        let mut part = ScanReport {
+            root: dir.clone(),
+            files: Vec::new(),
+            skipped: Vec::new(),
+        };
+        // Comme le parcours d'un seul fil : on n'entre pas dans un autre volume.
+        if device(dir) == volume {
+            walk(
+                walker(dir, usize::MAX),
+                dir,
+                rules,
+                &mut part,
+                None,
+                &mut Vec::new(),
+            );
+        }
+        Some(part)
+    });
+    for part in parts.into_iter().flatten() {
+        report.files.extend(part.files);
+        report.skipped.extend(part.skipped);
+    }
+    // L'ordre d'un parcours trié par nom, dossier avant son contenu, est l'ordre des chemins.
+    report.files.sort_by(|a, b| a.path.cmp(&b.path));
+    report.skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(report)
+}
+
+fn walker(dir: &Path, max_depth: usize) -> walkdir::IntoIter {
+    WalkDir::new(dir)
         .min_depth(1)
         .max_depth(max_depth)
         .follow_links(false)
         // Ne traverse ni volume externe, ni partage réseau, ni montage cloud (FUSE).
         .same_file_system(true)
         .sort_by_file_name()
-        .into_iter();
+        .into_iter()
+}
 
+#[cfg(unix)]
+fn device(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).ok().map(|meta| meta.dev())
+}
+
+#[cfg(not(unix))]
+fn device(_path: &Path) -> Option<u64> {
+    None
+}
+
+/// Parcourt `walker` (sous `root`) et remplit `report`. Avec `split`, un dossier permis
+/// trouvé à cette profondeur n'est pas parcouru : il est ajouté à `subtrees`.
+fn walk(
+    mut walker: walkdir::IntoIter,
+    root: &Path,
+    rules: &ForbiddenRules,
+    report: &mut ScanReport,
+    split: Option<usize>,
+    subtrees: &mut Vec<PathBuf>,
+) {
     while let Some(next) = walker.next() {
         let entry = match next {
             Ok(entry) => entry,
             Err(error) => {
-                let path = error.path().map_or_else(|| root.clone(), Path::to_path_buf);
+                let path = error
+                    .path()
+                    .map_or_else(|| root.to_path_buf(), Path::to_path_buf);
                 report.skipped.push(Skipped {
                     path,
                     reason: SkipReason::Unreadable(error.to_string()),
@@ -166,6 +259,10 @@ pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanRep
             continue;
         }
         if file_type.is_dir() {
+            if split == Some(entry.depth()) {
+                walker.skip_current_dir();
+                subtrees.push(path);
+            }
             continue;
         }
         if !file_type.is_file() {
@@ -186,7 +283,6 @@ pub fn scan(root: &Path, rules: &ForbiddenRules, depth: Depth) -> Result<ScanRep
             }),
         }
     }
-    Ok(report)
 }
 
 /// Règles de §3.11 qui dépendent du contenu d'un dossier.

@@ -305,30 +305,33 @@ pub fn content_search(
     let report = scan(root, rules, Depth::Recursive)?;
     // Un dossier immense (tout le dossier personnel…) ne doit pas bloquer la réponse : on lit
     // au plus 30 s, en commençant par les fichiers les plus récents (les plus souvent cherchés).
+    // Lecture en parallèle ; les `limit` premiers trouvés sont les plus récents, comme un
+    // parcours un par un.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut files = report.files;
     files.sort_by_key(|f| std::cmp::Reverse(f.identity.modified));
-    let mut found = Vec::new();
-    for file in files {
-        if std::time::Instant::now() > deadline {
-            break;
-        }
-        let Some(content) = readable_text(&file.path, file.identity.size) else {
-            continue;
-        };
-        if let Some(snippet) = find_in_text(&content, &needle) {
-            found.push(Finding {
+    let stop = crate::parallel::Stop {
+        deadline: Some(deadline),
+        limit: Some(limit),
+    };
+    let (hits, _) = crate::parallel::map(&files, stop, |file| {
+        let content = readable_text(&file.path, file.identity.size)?;
+        let snippet = find_in_text(&content, &needle)?;
+        Some((snippet, crate::analysis::detect(&content).is_some()))
+    });
+    Ok(files
+        .into_iter()
+        .zip(hits)
+        .filter_map(|(file, hit)| {
+            hit.map(|(snippet, sensitive)| Finding {
                 path: file.path,
                 detail: format!("contient : « {snippet} »"),
                 source: Source::Content,
-                sensitive: crate::analysis::detect(&content).is_some(),
-            });
-            if found.len() >= limit {
-                break;
-            }
-        }
-    }
-    Ok(found)
+                sensitive,
+            })
+        })
+        .take(limit)
+        .collect())
 }
 
 // ---------------------------------------------------------------------------------------

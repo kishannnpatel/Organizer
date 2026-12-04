@@ -17,6 +17,7 @@ pub mod journal;
 pub mod kits;
 pub mod learn;
 pub mod papers;
+pub mod parallel;
 pub mod pdf;
 pub mod plan;
 pub mod policy;

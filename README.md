@@ -26,6 +26,7 @@ npm install          # dépendances + hook git pre-commit
 npm run tauri dev    # lance l'application
 npm run check        # tout le filet : garde-fous, fmt, clippy, tests Rust (dont crash réel), types, eslint, vitest
 npm run audit        # failles connues des dépendances (npm + RustSec)
+cargo run --release -p organizer-core --example bench   # vitesse des analyses sur 40 000 faux fichiers
 ```
 
 Pour essayer sans risque : **« Créer un dossier de démo en désordre »** dans l'app.

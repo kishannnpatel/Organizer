@@ -322,52 +322,146 @@ pub fn duplicates_in(
     group_duplicates(local_files(roots, rules, cloud), deadline)
 }
 
+/// Taille du début de fichier comparé en premier : deux fichiers de même taille au début
+/// différent (deux vidéos d'un même appareil…) sont écartés sans être lus en entier.
+const PREFIX: usize = 64 * 1024;
+
+type Candidate = (PathBuf, FileIdentity);
+
+/// Regroupe `groups` selon une empreinte calculée en parallèle ; seuls les sous-groupes d'au
+/// moins deux fichiers restent. Un fichier illisible est écarté. `false` si l'heure limite
+/// est passée avant la fin.
+fn split_by(
+    groups: Vec<(u64, Vec<Candidate>)>,
+    deadline: Option<std::time::Instant>,
+    key: impl Fn(&Path, u64) -> io::Result<u64> + Sync,
+) -> (Vec<(u64, Vec<Candidate>)>, bool) {
+    let flat: Vec<(usize, &Candidate)> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(g, (_, files))| files.iter().map(move |f| (g, f)))
+        .collect();
+    let stop = crate::parallel::Stop {
+        deadline,
+        limit: None,
+    };
+    let (keys, complete) = crate::parallel::map(&flat, stop, |(_, (path, identity))| {
+        key(path, identity.size).ok()
+    });
+    let mut by_key: HashMap<(usize, u64), Vec<Candidate>> = HashMap::new();
+    for ((g, file), k) in flat.iter().zip(keys) {
+        if let Some(k) = k {
+            by_key.entry((*g, k)).or_default().push((*file).clone());
+        }
+    }
+    let mut out: Vec<(u64, Vec<Candidate>)> = by_key
+        .into_iter()
+        .filter(|(_, same)| same.len() > 1)
+        .map(|((g, _), same)| (groups[g].0, same))
+        .collect();
+    out.sort_by(|a, b| (a.0, &a.1[0].0).cmp(&(b.0, &b.1[0].0)));
+    (out, complete)
+}
+
 fn group_duplicates(
     files: Vec<crate::scan::FileEntry>,
     deadline: Option<std::time::Instant>,
 ) -> (Vec<DuplicateGroup>, bool) {
     let late = || deadline.is_some_and(|d| std::time::Instant::now() > d);
-    let mut complete = true;
-    let mut by_size: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
+    let mut by_size: HashMap<u64, Vec<Candidate>> = HashMap::new();
     for file in files.into_iter().filter(|f| f.identity.size > 0) {
         by_size
             .entry(file.identity.size)
             .or_default()
             .push((file.path, file.identity));
     }
-    let mut groups = Vec::new();
-    for (size, candidates) in by_size.into_iter().filter(|(_, c)| c.len() > 1) {
-        if late() {
-            complete = false;
-            break;
-        }
-        let mut by_hash: HashMap<u64, Vec<(PathBuf, FileIdentity)>> = HashMap::new();
-        for (path, identity) in candidates {
-            if let Ok(hash) = content_hash(&path) {
-                by_hash.entry(hash).or_default().push((path, identity));
-            }
-        }
-        for (_, mut same) in by_hash.into_iter().filter(|(_, s)| s.len() > 1) {
+    let same_size: Vec<(u64, Vec<Candidate>)> =
+        by_size.into_iter().filter(|(_, c)| c.len() > 1).collect();
+    // 1. Le début du fichier (le fichier entier s'il est petit).
+    let (same_start, mut complete) = split_by(same_size, deadline, |path, size| {
+        prefix_hash(path, size.min(PREFIX as u64) as usize)
+    });
+    // 2. Le contenu entier, seulement pour les gros fichiers en groupe de trois ou plus : un
+    //    groupe de deux est comparé directement (une lecture de chacun au lieu de deux).
+    let (small, big): (Vec<_>, Vec<_>) = same_start
+        .into_iter()
+        .partition(|(size, files)| *size <= PREFIX as u64 || files.len() == 2);
+    let (big, complete_big) = if late() {
+        (Vec::new(), big.is_empty())
+    } else {
+        split_by(big, deadline, |path, _| content_hash(path))
+    };
+    complete &= complete_big;
+    // 3. L'égalité est prouvée octet par octet, jamais déduite d'une empreinte.
+    let mut candidates: Vec<(u64, Candidate, Vec<Candidate>)> = small
+        .into_iter()
+        .chain(big)
+        .map(|(size, mut same)| {
             same.sort_by_key(|(path, identity)| (identity.modified, path.clone()));
-            let (keep, _) = same.remove(0);
-            // Le hachage n'est qu'un tri : l'égalité est prouvée octet par octet.
-            let copies: Vec<_> = same
-                .into_iter()
-                .filter(|(path, _)| same_bytes(&keep, path).unwrap_or(false))
-                .collect();
-            if !copies.is_empty() {
-                groups.push(DuplicateGroup { keep, copies, size });
-            }
+            let keep = same.remove(0);
+            (size, keep, same)
+        })
+        .collect();
+    candidates.sort_by(|a, b| (a.0, &a.1.0).cmp(&(b.0, &b.1.0)));
+    let pairs: Vec<(usize, &Candidate)> = candidates
+        .iter()
+        .enumerate()
+        .flat_map(|(g, (_, _, copies))| copies.iter().map(move |c| (g, c)))
+        .collect();
+    let stop = crate::parallel::Stop {
+        deadline,
+        limit: None,
+    };
+    let (equal, complete_bytes) = crate::parallel::map(&pairs, stop, |(g, (path, _))| {
+        same_bytes(&candidates[*g].1.0, path)
+            .ok()
+            .filter(|same| *same)
+    });
+    complete &= complete_bytes;
+    let mut copies: Vec<Vec<Candidate>> = vec![Vec::new(); candidates.len()];
+    for ((g, copy), same) in pairs.iter().zip(equal) {
+        if same.is_some() {
+            copies[*g].push((*copy).clone());
         }
     }
-    groups.sort_by_key(|g| std::cmp::Reverse(g.size * g.copies.len() as u64));
+    let mut groups: Vec<DuplicateGroup> = candidates
+        .iter()
+        .zip(copies)
+        .filter(|(_, copies)| !copies.is_empty())
+        .map(|((size, (keep, _), _), copies)| DuplicateGroup {
+            keep: keep.clone(),
+            copies,
+            size: *size,
+        })
+        .collect();
+    groups.sort_by(|a, b| {
+        (std::cmp::Reverse(a.size * a.copies.len() as u64), &a.keep)
+            .cmp(&(std::cmp::Reverse(b.size * b.copies.len() as u64), &b.keep))
+    });
     (groups, complete)
+}
+
+/// Empreinte des `limit` premiers octets (la taille connue évite un tampon trop grand).
+fn prefix_hash(path: &Path, limit: usize) -> io::Result<u64> {
+    let mut hasher = DefaultHasher::new();
+    let mut buf = vec![0u8; limit];
+    let mut file = File::open(path)?;
+    let mut filled = 0;
+    while filled < limit {
+        let n = file.read(&mut buf[filled..])?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    hasher.write(&buf[..filled]);
+    Ok(hasher.finish())
 }
 
 fn content_hash(path: &Path) -> io::Result<u64> {
     let mut hasher = DefaultHasher::new();
     let mut file = File::open(path)?;
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; 256 * 1024];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {
@@ -744,29 +838,32 @@ fn find_sensitive(
     files: Vec<crate::scan::FileEntry>,
     deadline: Option<std::time::Instant>,
 ) -> (Vec<SensitiveFile>, bool) {
-    let mut out = Vec::new();
-    let mut complete = true;
-    for file in files {
-        if deadline.is_some_and(|d| std::time::Instant::now() > d) {
-            complete = false;
-            break;
-        }
-        if already_put_away(&file.path) {
-            continue;
-        }
-        // Le contenu d'abord (IBAN vérifié, carte valide, secret), Word et Excel compris ;
-        // sinon le nom (« RIB.pdf », un scan de passeport…).
-        let kind = crate::assistant::readable_text(&file.path, file.identity.size)
+    let files: Vec<crate::scan::FileEntry> = files
+        .into_iter()
+        .filter(|file| !already_put_away(&file.path))
+        .collect();
+    // Le contenu d'abord (IBAN vérifié, carte valide, secret), Word et Excel compris ;
+    // sinon le nom (« RIB.pdf », un scan de passeport…). Fichiers lus en parallèle.
+    let stop = crate::parallel::Stop {
+        deadline,
+        limit: None,
+    };
+    let (kinds, complete) = crate::parallel::map(&files, stop, |file| {
+        crate::assistant::readable_text(&file.path, file.identity.size)
             .and_then(|text| detect(&text))
-            .or_else(|| sensitive_name(&file.path).map(Sensitive::Named));
-        if let Some(kind) = kind {
-            out.push(SensitiveFile {
+            .or_else(|| sensitive_name(&file.path).map(Sensitive::Named))
+    });
+    let out = files
+        .into_iter()
+        .zip(kinds)
+        .filter_map(|(file, kind)| {
+            kind.map(|kind| SensitiveFile {
                 path: file.path,
                 identity: file.identity,
                 kind,
-            });
-        }
-    }
+            })
+        })
+        .collect();
     (out, complete)
 }
 

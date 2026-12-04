@@ -26,5 +26,6 @@ trap 'rm -r "$staging"' EXIT
 ditto "$app" "$staging/Organizer.app"
 ln -s /Applications "$staging/Applications"
 hdiutil create -quiet -ov -volname Organizer -srcfolder "$staging" -fs HFS+ -format ULFO "$dmg"
-hdiutil verify -quiet "$dmg"
+
+bash scripts/verify-dist.sh "$app" "$dmg"
 echo "$dmg"

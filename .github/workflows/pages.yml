@@ -30,3 +30,17 @@ jobs:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v4
+      # La page en ligne répond, ses images aussi, et le bouton mène bien au dmg de la Release.
+      - name: vérifier la page en ligne et le téléchargement
+        env:
+          PAGE: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            curl -fsS "$PAGE" | grep -q "Télécharger pour Mac" && break
+            sleep 10
+          done
+          curl -fsS "$PAGE" | grep -q "Télécharger pour Mac"
+          for file in logo.svg apercu.jpg icone.png sitemap.xml; do
+            curl -fsSI -o /dev/null "$PAGE$file"
+          done
+          curl -fsSIL -o /dev/null https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg

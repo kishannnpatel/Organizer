@@ -403,9 +403,10 @@
 
 <script>
   // Hors d'un Mac (Windows, Linux, téléphone), on le dit plutôt que de télécharger un fichier inutile.
-  // Un iPad se présente comme un Mac : on le reconnaît à son écran tactile.
+  // Un iPad se présente comme un Mac : on le reconnaît à son écran tactile (un vieux navigateur
+  // sans maxTouchPoints compte comme sans écran tactile).
   const ua = navigator.userAgent;
-  const mac = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) && navigator.maxTouchPoints < 2;
+  const mac = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) && (navigator.maxTouchPoints || 0) < 2;
   if (!mac) for (const el of document.querySelectorAll(".not-mac")) el.hidden = false;
 </script>
 </body>

@@ -12,9 +12,13 @@ le Mac (températures, ventilateur). En français ou en anglais. Tauri 2 : cœur
 
 ## Installer
 
-- **Le plus simple** : ouvrir `Organizer.dmg` (page [Releases](../../releases)), glisser
-  Organizer dans Applications. L'app n'est pas signée : au premier lancement, Réglages Système
-  → Confidentialité et sécurité → « Ouvrir quand même ». Mac avec puce Apple (M1 à M4).
+- **Le plus simple** : la page de téléchargement
+  **[kishannnpatel.github.io/Organizer](https://kishannnpatel.github.io/Organizer/)**, à ouvrir
+  dans n'importe quel navigateur, ou le lien direct
+  [Organizer.dmg](https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg)
+  (13 Mo). Ouvrir le fichier, glisser Organizer dans Applications. L'app n'est pas signée par Apple : au
+  premier lancement, Réglages Système → Confidentialité et sécurité → « Ouvrir quand même ».
+  Tous les Mac récents, puce Apple ou Intel (version universelle, `npm run dist:mac`).
 - **Depuis le code** (Rust stable, Node 24) :
 
 ```bash

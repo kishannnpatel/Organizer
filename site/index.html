@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organizer pour Mac - téléchargement</title>
+  <meta name="description" content="Organizer range tes dossiers, trouve les doublons, les dossiers vides et oubliés, sans jamais rien supprimer définitivement. Gratuit, pour Mac, tout reste sur ton ordinateur.">
+  <link rel="icon" href="icone.png" type="image/png">
+  <link rel="apple-touch-icon" href="icone.png">
+  <meta property="og:title" content="Organizer pour Mac">
+  <meta property="og:description" content="Range tes dossiers sans rien perdre. Gratuit, tout reste sur ton Mac.">
+  <meta property="og:image" content="apercu.jpg">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: oklch(98.5% 0.004 250);
+      --paper-2: oklch(95.5% 0.006 252);
+      --rule: oklch(89% 0.008 255);
+      --muted: oklch(50% 0.014 255);
+      --ink: oklch(24% 0.02 258);
+      --accent: oklch(52% 0.2 256);
+      --accent-ink: oklch(99% 0.004 256);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: oklch(20% 0.016 260);
+        --paper-2: oklch(24% 0.017 260);
+        --rule: oklch(34% 0.016 258);
+        --muted: oklch(72% 0.012 255);
+        --ink: oklch(95% 0.006 255);
+        --accent: oklch(68% 0.17 256);
+        --accent-ink: oklch(16% 0.02 258);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    }
+    main { max-width: 54rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+    header { display: flex; align-items: center; gap: 0.9rem; }
+    header img { width: 64px; height: 64px; }
+    h1 { margin: 0; font-size: 2rem; letter-spacing: -0.01em; }
+    .lead { margin: 1.1rem 0 1.6rem; font-size: 1.15rem; max-width: 40rem; }
+    .download { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+    .button {
+      display: inline-block;
+      padding: 0.8rem 1.4rem;
+      border-radius: 10px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    .meta { color: var(--muted); font-size: 0.95rem; }
+    .notice {
+      margin: 1rem 0 0;
+      padding: 0.7rem 0.9rem;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: var(--paper-2);
+      font-size: 0.95rem;
+    }
+    figure { margin: 2.2rem 0; }
+    figure img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--rule); }
+    figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
+    h2 { font-size: 1.25rem; margin: 2.2rem 0 0.7rem; }
+    ol, ul { padding-left: 1.3rem; margin: 0; }
+    li { margin: 0.35rem 0; }
+    a { color: var(--accent); }
+    footer { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.9rem; }
+    @media (max-width: 520px) {
+      body { font-size: 16px; }
+      h1 { font-size: 1.6rem; }
+      header img { width: 52px; height: 52px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo.svg" alt="" width="64" height="64">
+    <h1>Organizer</h1>
+  </header>
+
+  <p class="lead">Range tes dossiers, trouve les doublons, les dossiers vides et ceux que tu n'ouvres plus. Tu vois tout avant que rien ne bouge, rien n'est supprimé définitivement (tout passe par la corbeille), et chaque rangement s'annule.</p>
+
+  <div class="download">
+    <a class="button" id="download" href="https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg">Télécharger pour Mac</a>
+    <span class="meta">Gratuit · 13 Mo · Mac Apple Silicon et Intel · version 1.0.0</span>
+  </div>
+  <p class="notice" id="not-mac" hidden>Organizer existe pour l'instant seulement sur Mac. Ouvre cette page depuis un Mac pour l'installer.</p>
+
+  <figure>
+    <img src="apercu.jpg" alt="Organizer montre où chaque fichier d'un dossier en désordre irait, avant de ranger." width="1400" height="916">
+    <figcaption>Ranger un dossier : l'aperçu montre où va chaque fichier ; tu décoches ce que tu veux garder.</figcaption>
+  </figure>
+
+  <h2>Installer</h2>
+  <ol>
+    <li>Ouvre <strong>Organizer.dmg</strong> dans ton dossier Téléchargements.</li>
+    <li>Glisse <strong>Organizer</strong> sur le dossier <strong>Applications</strong>.</li>
+    <li>Ouvre Organizer depuis Applications.</li>
+  </ol>
+  <p class="notice">La première fois, macOS bloque l'ouverture parce que l'app n'est pas signée par Apple (cela demande un compte développeur payant). Ouvre <strong>Réglages Système › Confidentialité et sécurité</strong>, descends jusqu'à « Organizer a été bloqué » et clique <strong>Ouvrir quand même</strong>. Les fois suivantes, l'app s'ouvre normalement.</p>
+
+  <h2>Ce qu'il fait</h2>
+  <ul>
+    <li><strong>Ranger un dossier</strong> : chaque fichier va dans le bon sous-dossier, avec la raison affichée.</li>
+    <li><strong>Doublons, dossiers vides, dossiers oubliés, documents sensibles</strong> : trouvés tout seuls ; rien ne bouge sans ta confirmation.</li>
+    <li><strong>Où sont mes fichiers</strong> et <strong>Demander à l'IA</strong> : retrouver un fichier par son nom ou son contenu.</li>
+    <li><strong>Espace disque</strong> et <strong>Mon Mac</strong> : ce qui prend de la place, températures, batterie, ventilateur.</li>
+  </ul>
+
+  <h2>Tes données</h2>
+  <p>Tout se passe sur ton Mac : pas de compte, pas de statistiques, rien n'est envoyé. L'IA en ligne (Claude) ne sert que si tu ajoutes ta propre clé et donnes ton accord. Réglages › Confidentialité montre ce que l'app garde et l'efface en un clic.</p>
+
+  <h2>Désinstaller</h2>
+  <p>Mets Organizer (dans Applications) à la corbeille. Pour tout effacer avant, utilise Réglages › Confidentialité › Effacer mes données.</p>
+
+  <footer>
+    <a href="https://github.com/kishannnpatel/Organizer">Code source</a> ·
+    <a href="https://github.com/kishannnpatel/Organizer/releases">Toutes les versions</a> ·
+    Testé sur macOS 27.
+  </footer>
+</main>
+<script>
+  // Hors d'un Mac (Windows, Linux, téléphone), on le dit plutôt que de télécharger un fichier inutile.
+  // Un iPad se présente comme un Mac : on le reconnaît à son écran tactile.
+  const ua = navigator.userAgent;
+  const mac = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) && navigator.maxTouchPoints < 2;
+  if (!mac) document.getElementById("not-mac").hidden = false;
+</script>
+</body>
+</html>

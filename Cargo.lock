@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "organizer-app"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "notify",
  "organizer-core",
@@ -2570,7 +2570,7 @@ dependencies = [
 
 [[package]]
 name = "organizer-cli"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "organizer-core",
  "organizer-os",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "organizer-core"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2593,11 +2593,11 @@ dependencies = [
 
 [[package]]
 name = "organizer-fan"
-version = "0.0.0"
+version = "1.0.0"
 
 [[package]]
 name = "organizer-os"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "keyring",
  "objc2",

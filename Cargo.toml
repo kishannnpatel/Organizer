@@ -5,7 +5,7 @@ members = ["crates/core", "crates/os", "crates/cli", "crates/fan-helper", "src-t
 [workspace.package]
 edition = "2024"
 license = "MIT"
-version = "0.0.0"
+version = "1.0.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

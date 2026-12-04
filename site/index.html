@@ -3,136 +3,410 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Organizer pour Mac - téléchargement</title>
-  <meta name="description" content="Organizer range tes dossiers, trouve les doublons, les dossiers vides et oubliés, sans jamais rien supprimer définitivement. Gratuit, pour Mac, tout reste sur ton ordinateur.">
+  <title>Organizer pour Mac : ranger, trouver les doublons, nettoyer sans rien perdre</title>
+  <meta name="description" content="Organizer est une application gratuite pour Mac qui range vos dossiers et trouve les doublons, les dossiers vides ou oubliés et les documents sensibles. Aperçu avant chaque action, corbeille uniquement, tout s'annule. Puce Apple et Intel.">
+  <link rel="canonical" href="https://kishannnpatel.github.io/Organizer/">
   <link rel="icon" href="icone.png" type="image/png">
   <link rel="apple-touch-icon" href="icone.png">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:url" content="https://kishannnpatel.github.io/Organizer/">
   <meta property="og:title" content="Organizer pour Mac">
-  <meta property="og:description" content="Range tes dossiers sans rien perdre. Gratuit, tout reste sur ton Mac.">
-  <meta property="og:image" content="apercu.jpg">
+  <meta property="og:description" content="Rangement de fichiers pour Mac, avec aperçu avant chaque action et annulation. Gratuit.">
+  <meta property="og:image" content="https://kishannnpatel.github.io/Organizer/apercu.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Organizer",
+    "operatingSystem": "macOS",
+    "applicationCategory": "UtilitiesApplication",
+    "softwareVersion": "1.0.0",
+    "fileSize": "13 MB",
+    "inLanguage": ["fr", "en"],
+    "downloadUrl": "https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg",
+    "screenshot": "https://kishannnpatel.github.io/Organizer/apercu.jpg",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+  }
+  </script>
   <style>
     :root {
       color-scheme: light dark;
       --paper: oklch(98.5% 0.004 250);
-      --paper-2: oklch(95.5% 0.006 252);
-      --rule: oklch(89% 0.008 255);
-      --muted: oklch(50% 0.014 255);
-      --ink: oklch(24% 0.02 258);
+      --paper-2: oklch(96% 0.006 252);
+      --card: oklch(100% 0 0);
+      --rule: oklch(90% 0.008 255);
+      --muted: oklch(48% 0.014 255);
+      --ink: oklch(23% 0.02 258);
       --accent: oklch(52% 0.2 256);
+      --accent-hover: oklch(47% 0.2 256);
       --accent-ink: oklch(99% 0.004 256);
+      --shadow: 0 1px 2px oklch(20% 0.02 258 / 0.06), 0 12px 32px oklch(20% 0.02 258 / 0.1);
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --paper: oklch(20% 0.016 260);
-        --paper-2: oklch(24% 0.017 260);
-        --rule: oklch(34% 0.016 258);
+        --paper: oklch(19% 0.015 260);
+        --paper-2: oklch(22% 0.016 260);
+        --card: oklch(23.5% 0.017 260);
+        --rule: oklch(32% 0.016 258);
         --muted: oklch(72% 0.012 255);
         --ink: oklch(95% 0.006 255);
         --accent: oklch(68% 0.17 256);
+        --accent-hover: oklch(73% 0.16 256);
         --accent-ink: oklch(16% 0.02 258);
+        --shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 12px 32px oklch(0% 0 0 / 0.35);
       }
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
     body {
       margin: 0;
       background: var(--paper);
       color: var(--ink);
-      font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 54rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
-    header { display: flex; align-items: center; gap: 0.9rem; }
-    header img { width: 64px; height: 64px; }
-    h1 { margin: 0; font-size: 2rem; letter-spacing: -0.01em; }
-    .lead { margin: 1.1rem 0 1.6rem; font-size: 1.15rem; max-width: 40rem; }
-    .download { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+    a { color: var(--accent); }
+    .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+
+    /* Barre du haut */
+    .topbar {
+      position: sticky; top: 0; z-index: 10;
+      background: color-mix(in oklch, var(--paper) 88%, transparent);
+      backdrop-filter: saturate(1.4) blur(12px);
+      -webkit-backdrop-filter: saturate(1.4) blur(12px);
+      border-bottom: 1px solid var(--rule);
+    }
+    .topbar .wrap { display: flex; align-items: center; gap: 1.5rem; height: 3.75rem; }
+    .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--ink); text-decoration: none; font-weight: 650; font-size: 1.05rem; }
+    .brand img { width: 28px; height: 28px; }
+    .topbar nav { display: flex; gap: 1.4rem; margin-left: auto; }
+    .topbar nav a { color: var(--muted); text-decoration: none; font-size: 0.93rem; }
+    .topbar nav a:hover { color: var(--ink); }
+
     .button {
-      display: inline-block;
-      padding: 0.8rem 1.4rem;
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      padding: 0.78rem 1.35rem;
       border-radius: 10px;
+      border: 1px solid transparent;
       background: var(--accent);
       color: var(--accent-ink);
       font-weight: 600;
       text-decoration: none;
+      white-space: nowrap;
     }
-    .button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-    .meta { color: var(--muted); font-size: 0.95rem; }
+    .button:hover { background: var(--accent-hover); }
+    .button.small { padding: 0.45rem 0.9rem; font-size: 0.9rem; border-radius: 8px; }
+    .button.secondary { background: transparent; color: var(--ink); border-color: var(--rule); }
+    .button.secondary:hover { background: var(--paper-2); }
+    .button:focus-visible, .topbar a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .button svg { width: 18px; height: 18px; }
+
+    /* En-tête */
+    .hero { padding: 4.5rem 0 2.5rem; text-align: center; }
+    .eyebrow { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.9rem; font-weight: 500; }
+    h1 { margin: 0 auto; max-width: 20em; font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.15; letter-spacing: -0.02em; }
+    .lead { margin: 1.25rem auto 2rem; max-width: 38rem; color: var(--muted); font-size: 1.15rem; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+    .meta { margin: 1rem 0 0; color: var(--muted); font-size: 0.88rem; }
     .notice {
-      margin: 1rem 0 0;
-      padding: 0.7rem 0.9rem;
-      border: 1px solid var(--rule);
-      border-radius: 8px;
+      margin: 1.25rem auto 0; max-width: 38rem;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--rule); border-radius: 10px;
       background: var(--paper-2);
-      font-size: 0.95rem;
+      font-size: 0.95rem; text-align: left;
     }
-    figure { margin: 2.2rem 0; }
-    figure img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--rule); }
-    figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
-    h2 { font-size: 1.25rem; margin: 2.2rem 0 0.7rem; }
-    ol, ul { padding-left: 1.3rem; margin: 0; }
-    li { margin: 0.35rem 0; }
-    a { color: var(--accent); }
-    footer { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.9rem; }
-    @media (max-width: 520px) {
+
+    .shot { margin: 0 auto; max-width: 60rem; }
+    .shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--rule); box-shadow: var(--shadow); }
+    .shot figcaption { margin-top: 0.75rem; color: var(--muted); font-size: 0.88rem; text-align: center; }
+
+    /* Sections */
+    section.block { padding: 4.5rem 0 0; }
+    h2 { margin: 0; font-size: 1.75rem; letter-spacing: -0.015em; line-height: 1.25; }
+    .section-lead { margin: 0.6rem 0 2rem; color: var(--muted); max-width: 40rem; }
+    h3 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
+    .card {
+      padding: 1.35rem 1.4rem;
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+    }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .card ul { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.95rem; }
+    .card li { margin: 0.25rem 0; }
+    .card li strong { color: var(--ink); font-weight: 600; }
+
+    .install { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1rem; align-items: start; }
+    .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li { position: relative; padding: 0 0 1.1rem 2.6rem; counter-increment: step; }
+    .steps li::before {
+      content: counter(step);
+      position: absolute; left: 0; top: 0;
+      width: 1.75rem; height: 1.75rem; border-radius: 50%;
+      display: grid; place-items: center;
+      background: var(--paper-2); border: 1px solid var(--rule);
+      font-size: 0.85rem; font-weight: 600;
+    }
+    .steps li:last-child { padding-bottom: 0; }
+    .steps p { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.95rem; }
+    dl.specs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.55rem 1.25rem; font-size: 0.95rem; }
+    dl.specs dt { color: var(--muted); }
+    dl.specs dd { margin: 0; }
+
+    .faq { max-width: 46rem; }
+    details { border-bottom: 1px solid var(--rule); }
+    details:first-of-type { border-top: 1px solid var(--rule); }
+    summary {
+      cursor: pointer; list-style: none;
+      display: flex; justify-content: space-between; gap: 1rem;
+      padding: 1rem 0; font-weight: 600;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--muted); font-weight: 400; font-size: 1.2rem; line-height: 1; }
+    details[open] summary::after { content: "−"; }
+    details p { margin: 0 0 1rem; color: var(--muted); }
+
+    .closing { margin: 4.5rem 0 0; padding: 2.5rem 1.5rem; text-align: center; border: 1px solid var(--rule); border-radius: 16px; background: var(--paper-2); }
+    .closing h2 { font-size: 1.5rem; }
+    .closing .meta { margin-top: 0.9rem; }
+    .closing .actions { margin-top: 1.4rem; }
+
+    footer { margin-top: 4rem; border-top: 1px solid var(--rule); }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; padding-top: 1.5rem; padding-bottom: 2rem; color: var(--muted); font-size: 0.88rem; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+    footer a { color: var(--muted); }
+    footer a:hover { color: var(--ink); }
+
+    @media (max-width: 880px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+      .install { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .topbar nav { display: none; }
+      .topbar .button { margin-left: auto; }
+    }
+    @media (max-width: 560px) {
       body { font-size: 16px; }
-      h1 { font-size: 1.6rem; }
-      header img { width: 52px; height: 52px; }
+      .wrap { padding: 0 1.1rem; }
+      .hero { padding-top: 3rem; }
+      .grid { grid-template-columns: 1fr; }
+      section.block { padding-top: 3.5rem; }
     }
   </style>
 </head>
 <body>
-<main>
-  <header>
-    <img src="logo.svg" alt="" width="64" height="64">
-    <h1>Organizer</h1>
-  </header>
 
-  <p class="lead">Range tes dossiers, trouve les doublons, les dossiers vides et ceux que tu n'ouvres plus. Tu vois tout avant que rien ne bouge, rien n'est supprimé définitivement (tout passe par la corbeille), et chaque rangement s'annule.</p>
-
-  <div class="download">
-    <a class="button" id="download" href="https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg">Télécharger pour Mac</a>
-    <span class="meta">Gratuit · 13 Mo · Mac Apple Silicon et Intel · version 1.0.0</span>
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="logo.svg" alt="" width="28" height="28">Organizer</a>
+    <nav aria-label="Sections">
+      <a href="#fonctionnalites">Fonctionnalités</a>
+      <a href="#securite">Sécurité</a>
+      <a href="#installation">Installation</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="button small" href="https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg">Télécharger</a>
   </div>
-  <p class="notice" id="not-mac" hidden>Organizer existe pour l'instant seulement sur Mac. Ouvre cette page depuis un Mac pour l'installer.</p>
+</header>
 
-  <figure>
-    <img src="apercu.jpg" alt="Organizer montre où chaque fichier d'un dossier en désordre irait, avant de ranger." width="1400" height="916">
-    <figcaption>Ranger un dossier : l'aperçu montre où va chaque fichier ; tu décoches ce que tu veux garder.</figcaption>
-  </figure>
+<main>
+  <div class="wrap">
 
-  <h2>Installer</h2>
-  <ol>
-    <li>Ouvre <strong>Organizer.dmg</strong> dans ton dossier Téléchargements.</li>
-    <li>Glisse <strong>Organizer</strong> sur le dossier <strong>Applications</strong>.</li>
-    <li>Ouvre Organizer depuis Applications.</li>
-  </ol>
-  <p class="notice">La première fois, macOS bloque l'ouverture parce que l'app n'est pas signée par Apple (cela demande un compte développeur payant). Ouvre <strong>Réglages Système › Confidentialité et sécurité</strong>, descends jusqu'à « Organizer a été bloqué » et clique <strong>Ouvrir quand même</strong>. Les fois suivantes, l'app s'ouvre normalement.</p>
+    <section class="hero">
+      <p class="eyebrow">Application gratuite pour macOS</p>
+      <h1>Rangez les fichiers de votre Mac, avec un aperçu avant chaque action</h1>
+      <p class="lead">Organizer classe vos dossiers et repère les doublons, les dossiers vides ou oubliés et les documents sensibles. Rien ne bouge sans votre validation, rien n'est supprimé définitivement, et chaque action s'annule.</p>
+      <div class="actions">
+        <a class="button" id="download" href="https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
+          Télécharger pour Mac
+        </a>
+        <a class="button secondary" href="https://github.com/kishannnpatel/Organizer">Code source</a>
+      </div>
+      <p class="meta">Version 1.0.0 · 13 Mo · puce Apple et Intel · français et anglais</p>
+      <p class="notice not-mac" hidden>Organizer est disponible uniquement sur Mac. Ouvrez cette page depuis un Mac pour l'installer.</p>
+    </section>
 
-  <h2>Ce qu'il fait</h2>
-  <ul>
-    <li><strong>Ranger un dossier</strong> : chaque fichier va dans le bon sous-dossier, avec la raison affichée.</li>
-    <li><strong>Doublons, dossiers vides, dossiers oubliés, documents sensibles</strong> : trouvés tout seuls ; rien ne bouge sans ta confirmation.</li>
-    <li><strong>Où sont mes fichiers</strong> et <strong>Demander à l'IA</strong> : retrouver un fichier par son nom ou son contenu.</li>
-    <li><strong>Espace disque</strong> et <strong>Mon Mac</strong> : ce qui prend de la place, températures, batterie, ventilateur.</li>
-  </ul>
+    <figure class="shot">
+      <img src="apercu.jpg" alt="Fenêtre d'Organizer : l'aperçu d'un rangement liste chaque fichier, son dossier de destination et la raison du déplacement." width="1400" height="916">
+      <figcaption>Aperçu d'un rangement : chaque fichier, sa destination et la raison. Ce que vous décochez reste à sa place.</figcaption>
+    </figure>
 
-  <h2>Tes données</h2>
-  <p>Tout se passe sur ton Mac : pas de compte, pas de statistiques, rien n'est envoyé. L'IA en ligne (Claude) ne sert que si tu ajoutes ta propre clé et donnes ton accord. Réglages › Confidentialité montre ce que l'app garde et l'efface en un clic.</p>
+    <section class="block" id="fonctionnalites">
+      <h2>Fonctionnalités</h2>
+      <p class="section-lead">Les rubriques sont celles du menu de l'application.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Ranger</h3>
+          <ul>
+            <li><strong>Ranger un dossier</strong> : chaque fichier dans le bon sous-dossier, avec la raison.</li>
+            <li><strong>Nouveaux fichiers</strong> : une destination proposée pour chaque arrivée.</li>
+            <li>Règles apprises de vos propres rangements.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Retrouver</h3>
+          <ul>
+            <li><strong>Demander à l'IA</strong> : où est un fichier, lequel contient une phrase.</li>
+            <li><strong>Où sont mes fichiers</strong> : l'historique de chaque déplacement.</li>
+            <li><strong>Reprendre mon travail</strong> et recherche par mots ou par sens.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Faire le ménage</h3>
+          <ul>
+            <li><strong>Doublons</strong> comparés octet par octet, et versions d'un même fichier.</li>
+            <li>Dossiers vides, dossiers oubliés, vieux téléchargements.</li>
+            <li><strong>Espace disque</strong> : ce qui prend de la place.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Documents</h3>
+          <ul>
+            <li><strong>Documents sensibles</strong> qui traînent : RIB, pièces d'identité.</li>
+            <li><strong>Mes papiers</strong> : dates d'expiration et rappel dans Calendrier.</li>
+            <li><strong>Envoyer sans traces</strong> : position GPS et auteur retirés des copies.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Sauvegarde</h3>
+          <ul>
+            <li>Ce que vous perdriez si le Mac tombait en panne aujourd'hui.</li>
+            <li>Les fichiers restés dans iCloud, à télécharger avant un trajet.</li>
+            <li><strong>Mes disques</strong> : le contenu des disques externes, même débranchés.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Mon Mac et réglages</h3>
+          <ul>
+            <li><strong>Mon Mac</strong> : températures, charge et batterie.</li>
+            <li>Ventilateur en automatique ou réglé à la main.</li>
+            <li><strong>Apparence</strong> : thème clair ou sombre, couleur, taille du texte.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
 
-  <h2>Désinstaller</h2>
-  <p>Mets Organizer (dans Applications) à la corbeille. Pour tout effacer avant, utilise Réglages › Confidentialité › Effacer mes données.</p>
+    <section class="block" id="securite">
+      <h2>Sécurité et confidentialité</h2>
+      <p class="section-lead">Ces règles sont vérifiées par les tests automatiques du projet, y compris en arrêtant l'application en plein travail.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Aperçu avant chaque action</h3>
+          <p>Vous voyez chaque fichier concerné et vous décochez ce que vous voulez garder. Rien ne bouge sans votre validation.</p>
+        </div>
+        <div class="card">
+          <h3>Corbeille uniquement</h3>
+          <p>Aucune suppression définitive : ce que vous écartez va dans la corbeille après confirmation. L'application ne vide jamais la corbeille.</p>
+        </div>
+        <div class="card">
+          <h3>Tout s'annule</h3>
+          <p>Un journal est écrit avant chaque action. Un rangement interrompu est repris ou annulé proprement au lancement suivant.</p>
+        </div>
+        <div class="card">
+          <h3>Zones protégées</h3>
+          <p>Le système, la Bibliothèque, les applications, les projets de code et les fichiers cachés ne sont jamais déplacés.</p>
+        </div>
+        <div class="card">
+          <h3>Données sur votre Mac</h3>
+          <p>Pas de compte, pas de statistiques. L'IA en ligne (Claude) ne sert que si vous ajoutez votre propre clé et donnez votre accord ; aucun extrait de fichier n'est envoyé.</p>
+        </div>
+        <div class="card">
+          <h3>RGPD</h3>
+          <p>Réglages › Confidentialité affiche ce que l'application garde, l'exporte et l'efface en un clic.</p>
+        </div>
+      </div>
+    </section>
 
-  <footer>
-    <a href="https://github.com/kishannnpatel/Organizer">Code source</a> ·
-    <a href="https://github.com/kishannnpatel/Organizer/releases">Toutes les versions</a> ·
-    Testé sur macOS 27.
-  </footer>
+    <section class="block" id="installation">
+      <h2>Installation</h2>
+      <p class="section-lead">Environ une minute. Aucun compte n'est demandé.</p>
+      <div class="install">
+        <div class="card">
+          <ol class="steps">
+            <li><strong>Téléchargez Organizer.dmg</strong><p>Le fichier arrive dans le dossier Téléchargements.</p></li>
+            <li><strong>Ouvrez-le et glissez Organizer sur Applications</strong><p>Vous pouvez ensuite éjecter le disque « Organizer » et mettre le fichier .dmg à la corbeille.</p></li>
+            <li><strong>Autorisez la première ouverture</strong><p>macOS bloque la première ouverture, car l'application n'est pas signée par Apple. Ouvrez Réglages Système › Confidentialité et sécurité, puis cliquez sur « Ouvrir quand même » en face d'Organizer. Les fois suivantes, l'application s'ouvre normalement.</p></li>
+          </ol>
+        </div>
+        <div class="card">
+          <h3>Configuration requise</h3>
+          <dl class="specs">
+            <dt>Système</dt><dd>macOS récent (testé sur macOS 27)</dd>
+            <dt>Processeur</dt><dd>Puce Apple (M1 et suivantes) ou Intel</dd>
+            <dt>Espace disque</dt><dd>37 Mo</dd>
+            <dt>Langues</dt><dd>Français, anglais</dd>
+            <dt>Prix</dt><dd>Gratuit</dd>
+            <dt>Version</dt><dd>1.0.0 · <a href="https://github.com/kishannnpatel/Organizer/releases/tag/v1.0.0">notes de version</a></dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="questions">
+      <h2>Questions fréquentes</h2>
+      <p class="section-lead">Ce qu'il faut savoir avant d'installer.</p>
+      <div class="faq">
+        <details>
+          <summary>Pourquoi macOS bloque-t-il la première ouverture ?</summary>
+          <p>Faire signer une application par Apple demande un compte développeur payant. Organizer n'en a pas : macOS demande donc votre accord une fois, dans Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ». Le code source est public et peut être vérifié.</p>
+        </details>
+        <details>
+          <summary>Organizer peut-il effacer mes fichiers ?</summary>
+          <p>Non. Ce que vous choisissez d'écarter va dans la corbeille de macOS, après confirmation, et l'application ne vide jamais la corbeille. Tant que vous ne la videz pas vous-même, tout se récupère, et « Annuler le dernier rangement » remet chaque fichier à sa place.</p>
+        </details>
+        <details>
+          <summary>Mes fichiers sont-ils envoyés sur Internet ?</summary>
+          <p>Non. L'analyse se fait sur votre Mac. La seule connexion possible est l'IA en ligne (Claude), désactivée par défaut : elle demande votre propre clé et votre accord, et même alors aucun extrait de fichier n'est envoyé.</p>
+        </details>
+        <details>
+          <summary>Comment le ventilateur est-il réglé ?</summary>
+          <p>En automatique, rien n'est modifié. Le réglage manuel demande le mot de passe administrateur une fois par ouverture de l'application, et le ventilateur revient en automatique à la fermeture.</p>
+        </details>
+        <details>
+          <summary>Comment désinstaller Organizer ?</summary>
+          <p>Pour effacer d'abord vos données, utilisez Réglages › Confidentialité › Effacer mes données. Mettez ensuite Organizer, dans le dossier Applications, à la corbeille.</p>
+        </details>
+        <details>
+          <summary>Existe-t-il une version Windows ou Linux ?</summary>
+          <p>Pas pour l'instant : seule la version Mac est proposée au téléchargement.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="closing">
+      <h2>Télécharger Organizer</h2>
+      <p class="meta">Version 1.0.0 · 13 Mo · puce Apple et Intel · gratuit</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/kishannnpatel/Organizer/releases/latest/download/Organizer.dmg">Télécharger pour Mac</a>
+      </div>
+      <p class="notice not-mac" hidden>Organizer est disponible uniquement sur Mac.</p>
+    </section>
+
+  </div>
 </main>
+
+<footer>
+  <div class="wrap">
+    <span>Organizer 1.0.0</span>
+    <nav aria-label="Liens">
+      <a href="https://github.com/kishannnpatel/Organizer">Code source</a>
+      <a href="https://github.com/kishannnpatel/Organizer/releases">Toutes les versions</a>
+      <a href="https://github.com/kishannnpatel/Organizer/issues">Signaler un problème</a>
+    </nav>
+  </div>
+</footer>
+
 <script>
   // Hors d'un Mac (Windows, Linux, téléphone), on le dit plutôt que de télécharger un fichier inutile.
   // Un iPad se présente comme un Mac : on le reconnaît à son écran tactile.
   const ua = navigator.userAgent;
   const mac = /Macintosh|Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) && navigator.maxTouchPoints < 2;
-  if (!mac) document.getElementById("not-mac").hidden = false;
+  if (!mac) for (const el of document.querySelectorAll(".not-mac")) el.hidden = false;
 </script>
 </body>
 </html>
